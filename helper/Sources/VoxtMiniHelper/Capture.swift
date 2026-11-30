@@ -18,10 +18,12 @@ import Foundation
 //   single callback): no callback within 1.2 s rebuilds the engine; the
 //   second time on the default input; after that the job ends (an error
 //   when no audio came at all).
-// - A configuration change (default device switched, AirPods connected)
-//   rebuilds the engine; the chosen device going away ends the recording
-//   (deviceLost), unless it was the default input, which follows the new
-//   default.
+// - A configuration change (explicit device stream format settling,
+//   default device switched, AirPods connected) reconfigures the active
+//   engine in place without re-setting CurrentDevice, capped when no audio
+//   arrives so it cannot loop; the chosen device going away ends the
+//   recording (deviceLost), unless it was the default input, which follows
+//   the new default.
 // - Tests only: VOXTMINI_HELPER_CAPTURE_FILE names an audio file that
 //   stands in for the microphone (CaptureFileConfig): the same conversion,
 //   framing, notifications and endings, at a microphone's pace, without
@@ -242,6 +244,7 @@ private final class CaptureRun: @unchecked Sendable {
     private var callbacksThisEngine = 0
     private var restarts = 0
     private var noCallbackRestarts = 0
+    private var configChangePolicy = CaptureConfigChangePolicy()
     private var ended = false
     private var startedSent = false
     /// Where begin()'s time went, per engine (logged when it was slow).
@@ -331,7 +334,8 @@ private final class CaptureRun: @unchecked Sendable {
         }
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        if uid != nil, let unit = input.audioUnit {
+        if CaptureConfigChangePolicy.shouldSetCurrentDevice(requestedUID: uid, resolvedDevice: device, defaultDevice: def),
+           let unit = input.audioUnit {
             var id = device
             let status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
                                               &id, UInt32(MemoryLayout<AudioObjectID>.size))
@@ -426,6 +430,7 @@ private final class CaptureRun: @unchecked Sendable {
 
     /// Rebuilds the engine (on the queue).
     private func restart(reason: String, toDefault: Bool = false) {
+        guard !lock.withLock({ ended }) else { return }
         let (attempt, preferred, wasDefault) = lock.withLock { () -> (Int, String?, Bool) in
             restarts += 1
             return (restarts, usingDefault ? nil : deviceUID, usingDefault)
@@ -442,21 +447,115 @@ private final class CaptureRun: @unchecked Sendable {
                 return
             }
         }
+        if lock.withLock({ ended }) {
+            stopEngine()
+            return
+        }
         if !wasDefault && lock.withLock({ usingDefault }) {
             lock.withLock {
                 if !startedSent {
                     fellBack = true
-                    fallbackReason = "\(preferred ?? "the input") gave no audio"
+                    fallbackReason = reason == CaptureReason.configurationChange
+                        ? "\(preferred ?? "the input") kept reconfiguring without audio"
+                        : "\(preferred ?? "the input") gave no audio"
                 }
             }
         }
         out.notify(Method.captureRestarted, RestartedParams(job: job, reason: reason, attempt: attempt, device: lock.withLock { deviceUID }))
     }
 
+    /// Handles AVAudioEngineConfigurationChange on the queue: reconfigures the
+    /// same engine in place when the device is alive instead of destroying it
+    /// and re-setting CurrentDevice (which would trigger another config change).
+    private func handleConfigurationChange(for target: AVAudioEngine) {
+        let state = lock.withLock { () -> (deviceID: AudioObjectID, usingDefault: Bool, valid: Bool) in
+            let valid = (self.engine === target && !self.ended)
+            return (self.deviceID, self.usingDefault, valid)
+        }
+        guard state.valid else { return }
+        let alive = state.deviceID != 0 && isAlive(state.deviceID)
+        let action = lock.withLock {
+            self.configChangePolicy.onConfigurationChange(deviceAlive: alive, usingDefault: state.usingDefault)
+        }
+        switch action {
+        case .restartDeviceLost:
+            restart(reason: CaptureReason.deviceLost)
+        case .endDeviceLost:
+            endAsync(noAudio: "input \(deviceName(state.deviceID)) was disconnected", reason: CaptureReason.deviceLost)
+        case .reconfigureInPlace:
+            reconfigureInPlace(engine: target)
+        case .fallbackToDefault:
+            restart(reason: CaptureReason.configurationChange, toDefault: true)
+        case .abortNoAudio:
+            endAsync(noAudio: "No input gave audio: \(deviceName(state.deviceID)) kept reconfiguring without delivering audio")
+        }
+    }
+
+    /// Reconfigures the active engine in place after a configuration change.
+    private func reconfigureInPlace(engine target: AVAudioEngine) {
+        let input = target.inputNode
+        input.removeTap(onBus: 0)
+        if target.isRunning {
+            target.stop()
+        }
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            handleInPlaceFailure(message: "\(deviceName(lock.withLock { deviceID })) has no usable format after configuration change")
+            return
+        }
+        guard let res = MonoResampler(inputRate: format.sampleRate, rate: rate) else {
+            handleInPlaceFailure(message: "cannot convert \(Int(format.sampleRate)) Hz after configuration change")
+            return
+        }
+        let (attempt, gen, uid): (Int, Int, String) = lock.withLock {
+            guard self.engine === target, !self.ended else { return (0, 0, "") }
+            restarts += 1
+            generation += 1
+            callbacksThisEngine = 0
+            resampler = res
+            inputFormat = format
+            return (restarts, generation, deviceUID)
+        }
+        guard gen > 0 else { return }
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            self?.receive(buffer, generation: gen)
+        }
+        target.prepare()
+        do {
+            try target.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            handleInPlaceFailure(message: "\(deviceName(lock.withLock { deviceID })) did not restart after configuration change (\((error as NSError).code))")
+            return
+        }
+        if lock.withLock({ self.ended || self.engine !== target }) {
+            input.removeTap(onBus: 0)
+            target.stop()
+            target.reset()
+            return
+        }
+        out.notify(Method.captureRestarted, RestartedParams(job: job, reason: CaptureReason.configurationChange, attempt: attempt, device: uid))
+        armWatchdog(generation: gen)
+    }
+
+    private func handleInPlaceFailure(message: String) {
+        let (usingDefault, ended) = lock.withLock { (self.usingDefault, self.ended) }
+        guard !ended else { return }
+        let action = lock.withLock {
+            self.configChangePolicy.onInPlaceReconfigureFailure(usingDefault: usingDefault)
+        }
+        switch action {
+        case .restart(let toDefault):
+            restart(reason: CaptureReason.configurationChange, toDefault: toDefault)
+        case .abortNoAudio:
+            endAsync(noAudio: message)
+        }
+    }
+
     private func startWatchers() {
         configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak self] n in
             guard let self, let e = n.object as? AVAudioEngine, self.lock.withLock({ e === self.engine && !self.ended }) else { return }
-            self.queue.async { self.restart(reason: CaptureReason.configurationChange) }
+            self.queue.async { [weak self] in self?.handleConfigurationChange(for: e) }
         }
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now() + 0.25, repeating: 0.25)
@@ -501,6 +600,7 @@ private final class CaptureRun: @unchecked Sendable {
         let mono: AVAudioFormat? = lock.withLock {
             guard gen == generation, !ended else { return nil }
             callbacksThisEngine += 1
+            configChangePolicy.recordAudioCallback()
             return resampler?.mono
         }
         guard let mono, let copy = MonoResampler.downmix(buffer, into: mono) else { return }
@@ -567,11 +667,11 @@ private final class CaptureRun: @unchecked Sendable {
     }
 
     /// Ends because no audio came: an error when none came at all, else
-    /// the recording so far (noCallback).
-    private func endAsync(noAudio message: String) {
+    /// the recording so far (reason, default noCallback).
+    private func endAsync(noAudio message: String, reason: String = CaptureReason.noCallback) {
         DispatchQueue.global(qos: .userInitiated).async {
             if self.lock.withLock({ self.startedSent }) {
-                _ = self.finish(reason: CaptureReason.noCallback)
+                _ = self.finish(reason: reason)
             } else if self.markEnded() {
                 self.teardown()
                 self.out.fail(self.job, RPCError(Code.deviceUnavailable, message, data: .object(["device": .string(self.lock.withLock { self.deviceUID })])))

@@ -4,6 +4,18 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0-beta.11] - 2026-11-30
+
+### Fixed
+
+- Fixed an infinite `AVAudioEngine` restart loop (0 audio frames) when explicitly selecting a non-default microphone (such as a 1-channel USB mic): the helper now skips setting `CurrentDevice` when the chosen mic is already the system default, reconfigures the active engine in place on `AVAudioEngineConfigurationChange` instead of rebuilding it, and caps repeated zero-frame configuration changes (#164).
+
+### 中文
+
+#### 修复
+
+- 修复手动指定非默认麦克风（如单声道 USB 麦克风）时触发 `AVAudioEngine` 无限重启循环导致录不到音频的问题：辅助进程在所选麦克风已是系统默认设备时不再重复设置 `CurrentDevice`，收到 `AVAudioEngineConfigurationChange` 时改为原地重新配置当前引擎，并对连续无音频帧的配置变更设置上限（#164）。
+
 ## [0.1.0-beta.10] - 2026-11-27
 
 ### Added
