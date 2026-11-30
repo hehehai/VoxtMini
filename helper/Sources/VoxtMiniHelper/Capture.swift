@@ -341,8 +341,8 @@ private final class CaptureRun: @unchecked Sendable {
                                               &id, UInt32(MemoryLayout<AudioObjectID>.size))
             if status != noErr { throw RPCError(Code.deviceUnavailable, "\(deviceName(device)) cannot be selected (\(status))") }
         }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
+        let format = usableInputFormat(for: input)
+        guard let format else {
             throw RPCError(Code.deviceUnavailable, "\(deviceName(device)) has no usable format")
         }
         guard let res = MonoResampler(inputRate: format.sampleRate, rate: rate) else {
@@ -359,7 +359,10 @@ private final class CaptureRun: @unchecked Sendable {
             inputFormat = format
             return generation
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        // Pass format: nil so AVAudioEngine uses the input node's live hardware
+        // format instead of raising an uncaught ObjC NSException when the cached
+        // outputFormat lags behind a CurrentDevice channel/rate switch.
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             self?.receive(buffer, generation: gen)
         }
         engine.prepare()
@@ -498,8 +501,8 @@ private final class CaptureRun: @unchecked Sendable {
         if target.isRunning {
             target.stop()
         }
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
+        let format = usableInputFormat(for: input)
+        guard let format else {
             handleInPlaceFailure(message: "\(deviceName(lock.withLock { deviceID })) has no usable format after configuration change")
             return
         }
@@ -517,7 +520,7 @@ private final class CaptureRun: @unchecked Sendable {
             return (restarts, generation, deviceUID)
         }
         guard gen > 0 else { return }
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             self?.receive(buffer, generation: gen)
         }
         target.prepare()
@@ -594,6 +597,17 @@ private final class CaptureRun: @unchecked Sendable {
         e.reset()
     }
 
+    /// Returns the input node's hardware format when valid, falling back to
+    /// its output bus format. After CurrentDevice or a configuration change,
+    /// outputFormat(forBus: 0) can lag behind the new hardware channel count.
+    private func usableInputFormat(for input: AVAudioInputNode) -> AVAudioFormat? {
+        let hw = input.inputFormat(forBus: 0)
+        if hw.sampleRate > 0, hw.channelCount > 0 { return hw }
+        let out = input.outputFormat(forBus: 0)
+        if out.sampleRate > 0, out.channelCount > 0 { return out }
+        return nil
+    }
+
     /// The tap (or the file input): downmix to mono at the input's rate,
     /// then convert on the queue.
     private func receive(_ buffer: AVAudioPCMBuffer, generation gen: Int) {
@@ -601,6 +615,16 @@ private final class CaptureRun: @unchecked Sendable {
             guard gen == generation, !ended else { return nil }
             callbacksThisEngine += 1
             configChangePolicy.recordAudioCallback()
+            let actual = buffer.format
+            if actual.sampleRate > 0, actual.channelCount > 0 {
+                if inputFormat?.sampleRate != actual.sampleRate || inputFormat?.channelCount != actual.channelCount {
+                    inputFormat = actual
+                }
+                if resampler?.mono.sampleRate != actual.sampleRate,
+                   let updated = MonoResampler(inputRate: actual.sampleRate, rate: rate) {
+                    resampler = updated
+                }
+            }
             return resampler?.mono
         }
         guard let mono, let copy = MonoResampler.downmix(buffer, into: mono) else { return }
