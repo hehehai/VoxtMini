@@ -4,6 +4,18 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0-beta.12] - 2026-11-30
+
+### Fixed
+
+- Fixed a helper crash (`NSInternalInconsistencyException` in `AVAudioNode.installTap`) when switching to an explicit non-default microphone whose channel count differs from the system default input (e.g. a 1-channel USB mic while the default is 2-channel): `installTap` now uses `format: nil` to bind the live hardware format, prefers `inputFormat(forBus: 0)`, and syncs the resampler if the live buffer format changes (#164, #165).
+
+### 中文
+
+#### 修复
+
+- 修复切换到与系统默认输入声道数不同的非默认麦克风（例如系统默认 2 声道、指定 1 声道 USB 麦克风）时辅助进程崩溃的问题（`AVAudioNode.installTap` 抛出 `NSInternalInconsistencyException`）：`installTap` 改为传入 `format: nil` 自动匹配硬件真实格式，优先读取 `inputFormat(forBus: 0)`，并在回调中按真实音频格式同步更新重采样器（#164、#165）。
+
 ## [0.1.0-beta.11] - 2026-11-30
 
 ### Fixed
