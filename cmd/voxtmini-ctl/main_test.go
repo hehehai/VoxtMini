@@ -69,8 +69,15 @@ func TestCLITriggerDevicesStatus(t *testing.T) {
 					}}
 				case "status":
 					resp = ctlbridge.ControlResponse{OK: true, State: "idle"}
+				case "focus":
+					resp = ctlbridge.ControlResponse{OK: true, Focus: &ctlbridge.FocusInfo{
+						PID: 42, App: "Notes", BundleID: "com.apple.Notes", Role: "AXTextArea", Editable: true,
+					}}
 				case "trigger":
-					resp = ctlbridge.ControlResponse{OK: true, SessionID: "s1", Feature: req.Feature, State: "recording"}
+					resp = ctlbridge.ControlResponse{
+						OK: true, SessionID: "s1", Feature: req.Feature, State: "recording",
+						Focus: &ctlbridge.FocusInfo{PID: 42, App: "Notes", Editable: true},
+					}
 				}
 				b, _ := json.Marshal(resp)
 				_, _ = c.Write(append(b, '\n'))
@@ -92,10 +99,20 @@ func TestCLITriggerDevicesStatus(t *testing.T) {
 	}
 
 	out.Reset()
+	if code := run([]string{"focus"}, home, "", nil, &out, &errOut); code != 0 || strings.TrimSpace(out.String()) != "editable\tNotes (AXTextArea)" {
+		t.Fatalf("focus exit=%d out=%q err=%s", code, out.String(), errOut.String())
+	}
+
+	out.Reset()
+	if code := run([]string{"focus", "--json"}, home, "", nil, &out, &errOut); code != 0 || !strings.Contains(out.String(), `"editable":true`) {
+		t.Fatalf("focus json exit=%d out=%q err=%s", code, out.String(), errOut.String())
+	}
+
+	out.Reset()
 	if code := run([]string{"trigger", "transcribe", "--action", "start", "--device", "usb-1", "--wait-device", "500", "--json"}, home, "", nil, &out, &errOut); code != 0 {
 		t.Fatalf("trigger exit=%d err=%s", code, errOut.String())
 	}
-	if !strings.Contains(out.String(), `"recording"`) {
+	if !strings.Contains(out.String(), `"recording"`) || !strings.Contains(out.String(), `"editable":true`) {
 		t.Fatalf("trigger json: %s", out.String())
 	}
 }

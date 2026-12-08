@@ -129,7 +129,15 @@ func newTestService(t *testing.T, s *settings.Settings) (*Service, *stubAudio, *
 			}, nil
 		},
 		Frontmost: func(context.Context) (proto.App, error) {
-			return proto.App{PID: 42, BundleID: "com.apple.Notes"}, nil
+			return proto.App{PID: 42, BundleID: "com.apple.Notes", Name: "Notes"}, nil
+		},
+		Focus: func(context.Context) (proto.FocusResult, error) {
+			return proto.FocusResult{
+				PID:      42,
+				App:      &proto.App{PID: 42, BundleID: "com.apple.Notes", Name: "Notes"},
+				Role:     "AXTextArea",
+				Editable: true,
+			}, nil
 		},
 	})
 	return svc, audio, mgr
@@ -262,11 +270,17 @@ func TestSocketServerEndToEnd(t *testing.T) {
 		t.Fatalf("status: resp=%+v err=%v", sresp, err)
 	}
 
+	// focus
+	focResp, err := ctlbridge.CallControl(ctlbridge.ControlOptions{Home: home}, ctlbridge.ControlRequest{Method: "focus"})
+	if err != nil || !focResp.OK || focResp.Focus == nil || !focResp.Focus.Editable || focResp.Focus.App != "Notes" || focResp.Focus.Role != "AXTextArea" {
+		t.Fatalf("focus: resp=%+v err=%v", focResp, err)
+	}
+
 	// trigger start -> stop --wait
 	tresp, err := ctlbridge.CallControl(ctlbridge.ControlOptions{Home: home}, ctlbridge.ControlRequest{
 		Method: "trigger", Feature: "transcribe", Action: "start", Source: "cli",
 	})
-	if err != nil || !tresp.OK || tresp.State != "recording" {
+	if err != nil || !tresp.OK || tresp.State != "recording" || tresp.Focus == nil || !tresp.Focus.Editable {
 		t.Fatalf("trigger start: resp=%+v err=%v", tresp, err)
 	}
 	wresp, err := ctlbridge.CallControl(ctlbridge.ControlOptions{Home: home}, ctlbridge.ControlRequest{

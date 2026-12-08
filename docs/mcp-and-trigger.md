@@ -183,7 +183,8 @@ URL Scheme 的局限是**没有返回值**（不知道是否触发成功、用�
        立即返回 `{"ok": true, "session_id": "...", "state": "recording", "device": {"id": "...", "name": "MyMic Pro", "fell_back": false}}`
      - 松开按键：`voxtmini-ctl trigger stop --json`（可加 `--wait` 阻塞等到本次识别/翻译/转写完成，直接返回 `{"ok": true, "text": "...", "delivered": true}`，硬件 App 就能在自己的界面或硬件屏幕上同步显示结果）。
   3. **查询状态**：`voxtmini-ctl status --json` → 返回当前是 `idle` / `recording` / `processing` 以及当前使用的麦克风。
-  4. **单次静默监听（可选二期）**：`voxtmini-ctl watch --json` 输出 JSONL 事件流（录音开始、电平、结束、结果），让硬件 LED 灯或伴侣 App 实时同步录音状态（例如硬件灯变红表示正在录音、变绿表示识别完成）。
+  4. **查询输入焦点**：`voxtmini-ctl focus --json` → 返回当前前台应用是否有可编辑文本焦点（`editable`、`app`、`bundle_id`、`role`、`subrole`）；`trigger ... --action start --json` 也会在响应中附带触发瞬间的 `focus` 快照，方便外部集成方决定自动粘贴或路由到其他工作流。
+  5. **单次静默监听（可选二期）**：`voxtmini-ctl watch --json` 输出 JSONL 事件流（录音开始、电平、结束、结果），让硬件 LED 灯或伴侣 App 实时同步录音状态（例如硬件灯变红表示正在录音、变绿表示识别完成）。
 
 ---
 

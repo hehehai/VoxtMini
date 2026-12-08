@@ -94,6 +94,7 @@ type Result struct {
 	Delivered bool
 	Debounced bool
 	Device    *ctlbridge.DeviceInfo
+	Focus     *ctlbridge.FocusInfo
 }
 
 // Config wires Service to the session manager and platform lookups.
@@ -103,6 +104,7 @@ type Config struct {
 	Start     func(session.StartRequest) (string, error) // optional; defaults to Session.Start
 	Devices   func(ctx context.Context) ([]proto.CaptureDevice, error)
 	Frontmost func(ctx context.Context) (proto.App, error)
+	Focus     func(ctx context.Context) (proto.FocusResult, error)
 	Log       func(level, msg string)
 	Now       func() time.Time
 }
@@ -230,7 +232,18 @@ func (s *Service) doStart(ctx context.Context, req Request) (Result, error) {
 		Card:           req.Deliver == "card",
 		Clipboard:      req.Deliver == "clipboard",
 	}
-	if s.cfg.Frontmost != nil {
+	var focusInfo *ctlbridge.FocusInfo
+	if s.cfg.Focus != nil {
+		fctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		if fr, err := s.cfg.Focus(fctx); err == nil {
+			focusInfo = focusFromProto(fr)
+			if fr.App != nil && fr.App.PID != 0 {
+				startReq.Target = *fr.App
+			}
+		}
+		cancel()
+	}
+	if startReq.Target.PID == 0 && s.cfg.Frontmost != nil {
 		fctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 		if app, err := s.cfg.Frontmost(fctx); err == nil {
 			startReq.Target = app
@@ -262,7 +275,9 @@ func (s *Service) doStart(ctx context.Context, req Request) (Result, error) {
 		return Result{Error: err.Error()}, err
 	}
 	if req.Wait {
-		return s.waitForEnd(ctx, id)
+		res, err := s.waitForEnd(ctx, id)
+		res.Focus = focusInfo
+		return res, err
 	}
 	cur := s.cfg.Session.Current()
 	return Result{
@@ -271,6 +286,7 @@ func (s *Service) doStart(ctx context.Context, req Request) (Result, error) {
 		Feature:   req.Feature,
 		State:     string(cur.State),
 		Device:    deviceFromSnap(cur),
+		Focus:     focusInfo,
 	}, nil
 }
 
@@ -427,6 +443,40 @@ func deviceFromSnap(sn session.Snapshot) *ctlbridge.DeviceInfo {
 		Name:     sn.Device,
 		FellBack: sn.FellBack,
 	}
+}
+
+// Focus returns the focused UI element of the frontmost app.
+func (s *Service) Focus(ctx context.Context) (*ctlbridge.FocusInfo, error) {
+	if !s.cfg.Settings().Trigger.Enabled {
+		return nil, ErrDisabled
+	}
+	if s.cfg.Focus == nil {
+		return nil, errors.New("focus query unavailable")
+	}
+	fctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	fr, err := s.cfg.Focus(fctx)
+	if err != nil {
+		return nil, err
+	}
+	return focusFromProto(fr), nil
+}
+
+func focusFromProto(fr proto.FocusResult) *ctlbridge.FocusInfo {
+	info := &ctlbridge.FocusInfo{
+		PID:      fr.PID,
+		Role:     fr.Role,
+		Subrole:  fr.Subrole,
+		Editable: fr.Editable,
+	}
+	if fr.App != nil {
+		if info.PID == 0 {
+			info.PID = fr.App.PID
+		}
+		info.App = fr.App.Name
+		info.BundleID = fr.App.BundleID
+	}
+	return info
 }
 
 // ParseAction parses a CLI action string.

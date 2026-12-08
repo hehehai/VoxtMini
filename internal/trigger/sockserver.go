@@ -127,6 +127,7 @@ func (s *SocketServer) handle(conn net.Conn) {
 			Delivered: res.Delivered,
 			Debounced: res.Debounced,
 			Device:    res.Device,
+			Focus:     res.Focus,
 		}
 		if err != nil && resp.Error == "" {
 			resp.Error = err.Error()
@@ -137,6 +138,13 @@ func (s *SocketServer) handle(conn net.Conn) {
 			resp = ctlbridge.ControlResponse{OK: false, Error: err.Error()}
 		} else {
 			resp = ctlbridge.ControlResponse{OK: true, Devices: devs}
+		}
+	case "focus":
+		focus, err := s.svc.Focus(s.ctx)
+		if err != nil {
+			resp = ctlbridge.ControlResponse{OK: false, Error: err.Error()}
+		} else {
+			resp = ctlbridge.ControlResponse{OK: true, Focus: focus}
 		}
 	case "status":
 		if !s.svc.cfg.Settings().Trigger.Enabled {
