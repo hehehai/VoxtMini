@@ -1,10 +1,14 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
@@ -107,4 +111,242 @@ func TestColdStartWarmsAfterAudio(t *testing.T) {
 	if len(model.prefills) != 1 {
 		t.Errorf("%d warm-ups", len(model.prefills))
 	}
+}
+
+// gatedAudio holds the microphone's first audio until gate is closed,
+// so tests can deterministically verify nothing resolves or loads
+// models before heardCh fires.
+type gatedAudio struct {
+	*fakeAudio
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+func (g *gatedAudio) Record(ctx context.Context, id string, p proto.CaptureParams, fn func(AudioEvent)) (proto.CaptureResult, error) {
+	close(g.entered)
+	select {
+	case <-g.gate:
+	case <-ctx.Done():
+		return proto.CaptureResult{}, &proto.Error{Code: proto.CodeCancelled, Message: "cancelled"}
+	}
+	return g.fakeAudio.Record(ctx, id, p, fn)
+}
+
+// TestColdStartDefersResolveUntilFirstAudio proves that a recording
+// session does not resolve (and thus does not start loading local
+// ASR/VAD/LLM models) until the microphone delivers its first audio
+// frame, and that once audio starts every frame from frame 0 reaches
+// ASR and the LLM warms up.
+func TestColdStartDefersResolveUntilFirstAudio(t *testing.T) {
+	st := &fakeStreamer{final: "hello world"}
+	model := &prefillLLM{fakeLLM: &fakeLLM{text: "Hello world."}}
+	ga := &gatedAudio{
+		fakeAudio: newFakeAudio(),
+		entered:   make(chan struct{}),
+		gate:      make(chan struct{}),
+	}
+	var resolveCalls atomic.Int32
+	resolveCalled := make(chan struct{}, 1)
+	h := newHarness(t, st, model, func(c *Config, s *settings.Settings) {
+		c.Audio = ga
+		c.WaitNote = 20 * time.Millisecond
+		// Turn off VAD/DSP so we can assert exact byte count from frame 0.
+		s.Audio.VAD.Off = true
+		s.Audio.Clean.Off = true
+		base := c.Resolve
+		c.Resolve = func(ctx context.Context, kind Kind, set settings.Settings) (Services, error) {
+			if resolveCalls.Add(1) == 1 {
+				close(resolveCalled)
+			}
+			return base(ctx, kind, set)
+		}
+	})
+	h.audio = ga.fakeAudio
+
+	id := h.start()
+	<-ga.entered
+	// Wait past WaitNote so WaitMic is shown and any eager resolve would have fired.
+	h.rec.waitFor(t, "waiting for mic", func(s Snapshot) bool { return s.Waiting == WaitMic })
+
+	if n := resolveCalls.Load(); n != 0 {
+		t.Fatalf("Resolve called %d times before first mic audio", n)
+	}
+	st.mu.Lock()
+	openedBefore := len(st.streams)
+	st.mu.Unlock()
+	if openedBefore != 0 {
+		t.Fatalf("ASR stream opened %d times before first mic audio", openedBefore)
+	}
+	model.mu.Lock()
+	prefillsBefore := len(model.prefills)
+	model.mu.Unlock()
+	if prefillsBefore != 0 {
+		t.Fatalf("LLM prefilled %d times before first mic audio", prefillsBefore)
+	}
+
+	// Now let the microphone deliver its first audio frame.
+	close(ga.gate)
+	select {
+	case <-resolveCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Resolve was not called after first mic audio")
+	}
+	h.speak(id, 5)
+	end := h.rec.wait(t)
+	if end.State != Done || end.Result != "Hello world." {
+		t.Fatalf("end %+v", end)
+	}
+
+	// Every recorded frame from frame 0 must have been fed to ASR.
+	recorded := ga.fakeAudio.recorded()
+	st.mu.Lock()
+	if len(st.streams) != 1 {
+		st.mu.Unlock()
+		t.Fatalf("got %d ASR streams, want 1", len(st.streams))
+	}
+	stream := st.streams[0]
+	st.mu.Unlock()
+	stream.mu.Lock()
+	gotBytes := stream.bytes
+	stream.mu.Unlock()
+	if wantBytes := recorded * len(frame); gotBytes != wantBytes {
+		t.Errorf("ASR received %d bytes, want %d (%d frames)", gotBytes, wantBytes, recorded)
+	}
+
+	model.mu.Lock()
+	prefills := len(model.prefills)
+	model.mu.Unlock()
+	if prefills != 1 {
+		t.Errorf("LLM prefilled %d times, want 1", prefills)
+	}
+}
+
+// TestColdStartStopWhileResolveInFlight proves that if the user stops
+// recording right after first audio while service resolution is still
+// in flight, listen() waits for resolution and recognizes all buffered
+// PCM cleanly.
+func TestColdStartStopWhileResolveInFlight(t *testing.T) {
+	st := &fakeStreamer{final: "quick note"}
+	model := &fakeLLM{text: "Quick note."}
+	resolveStarted := make(chan struct{}, 1)
+	releaseResolve := make(chan struct{})
+	h := newHarness(t, st, model, func(c *Config, s *settings.Settings) {
+		c.WaitNote = 20 * time.Millisecond
+		s.Audio.VAD.Off = true
+		s.Audio.Clean.Off = true
+		base := c.Resolve
+		c.Resolve = func(ctx context.Context, kind Kind, set settings.Settings) (Services, error) {
+			select {
+			case resolveStarted <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseResolve:
+			case <-ctx.Done():
+				return Services{}, ctx.Err()
+			}
+			return base(ctx, kind, set)
+		}
+	})
+
+	id := h.start()
+	select {
+	case <-resolveStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Resolve never started after mic audio")
+	}
+	// Stop recording while Resolve is still blocked.
+	h.speak(id, 5)
+	h.rec.waitFor(t, "recognizing while waiting for resolve", func(s Snapshot) bool {
+		return s.State == Recognizing && s.Waiting == WaitModel
+	})
+	close(releaseResolve)
+
+	end := h.rec.wait(t)
+	if end.State != Done || end.Result != "Quick note." {
+		t.Fatalf("end %+v", end)
+	}
+	recorded := h.audio.recorded()
+	st.mu.Lock()
+	if len(st.streams) != 1 {
+		st.mu.Unlock()
+		t.Fatalf("got %d ASR streams, want 1", len(st.streams))
+	}
+	stream := st.streams[0]
+	st.mu.Unlock()
+	stream.mu.Lock()
+	gotBytes := stream.bytes
+	stream.mu.Unlock()
+	if wantBytes := recorded * len(frame); gotBytes != wantBytes {
+		t.Errorf("ASR received %d bytes, want %d (%d frames)", gotBytes, wantBytes, recorded)
+	}
+}
+
+// noRecordAudio fails if Record is ever invoked (for non-recording sessions).
+type noRecordAudio struct{ t *testing.T }
+
+func (a noRecordAudio) Record(context.Context, string, proto.CaptureParams, func(AudioEvent)) (proto.CaptureResult, error) {
+	a.t.Error("Record called for non-recording session")
+	return proto.CaptureResult{}, errors.New("unexpected record")
+}
+
+func (noRecordAudio) Stop(context.Context, string) error { return nil }
+
+// TestColdStartNonRecordingResolvesImmediately proves that sessions
+// that do not record (req.Text != nil, or Translate of selected text)
+// resolve services immediately without waiting for microphone audio.
+func TestColdStartNonRecordingResolvesImmediately(t *testing.T) {
+	t.Run("text input", func(t *testing.T) {
+		var resolveCalls atomic.Int32
+		model := &fakeLLM{text: "Bonjour."}
+		h := newHarness(t, nil, model, func(c *Config, _ *settings.Settings) {
+			c.Audio = noRecordAudio{t}
+			base := c.Resolve
+			c.Resolve = func(ctx context.Context, kind Kind, s settings.Settings) (Services, error) {
+				resolveCalls.Add(1)
+				return base(ctx, kind, s)
+			}
+		})
+		if _, err := h.m.Start(StartRequest{
+			Kind:   store.KindTranslate,
+			Target: slack,
+			Text:   &TextInput{Raw: "hello"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		end := h.rec.wait(t)
+		if end.State != Done || end.Result != "Bonjour." {
+			t.Fatalf("end %+v", end)
+		}
+		if resolveCalls.Load() != 1 {
+			t.Errorf("Resolve called %d times, want 1", resolveCalls.Load())
+		}
+	})
+
+	t.Run("translate selection", func(t *testing.T) {
+		var resolveCalls atomic.Int32
+		model := &fakeLLM{text: "Hello."}
+		h := newHarness(t, nil, model, func(c *Config, _ *settings.Settings) {
+			c.Audio = noRecordAudio{t}
+			c.Select = &fakeSelector{text: "bonjour"}
+			base := c.Resolve
+			c.Resolve = func(ctx context.Context, kind Kind, s settings.Settings) (Services, error) {
+				resolveCalls.Add(1)
+				return base(ctx, kind, s)
+			}
+		})
+		if _, err := h.m.Start(StartRequest{
+			Kind:   store.KindTranslate,
+			Target: slack,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		end := h.rec.wait(t)
+		if end.State != Done || end.Result != "Hello." {
+			t.Fatalf("end %+v", end)
+		}
+		if resolveCalls.Load() != 1 {
+			t.Errorf("Resolve called %d times, want 1", resolveCalls.Load())
+		}
+	})
 }

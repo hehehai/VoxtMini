@@ -4,6 +4,26 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0-beta.13] - 2026-12-08
+
+### Added
+
+- External trigger CLI (`voxtmini-ctl`) now exposes `voxtmini-ctl focus [--json]` to query whether the frontmost app has an editable text input focus (`pid`, `app`, `bundle_id`, `role`, `subrole`, `editable`), and `trigger ... --action start --json` includes the trigger-time `focus` snapshot (#166).
+
+### Fixed
+
+- Recording sessions now wait for the microphone's first audio frame before resolving and cold-loading local speech, VAD, and language models, preventing multi-gigabyte MLX loads from stalling Core Audio initialization and dropping opening words on a cold start.
+
+### 中文
+
+#### 新增
+
+- 外部触发命令行工具新增 `voxtmini-ctl focus [--json]`，可只读查询当前前台应用是否具有可编辑文本焦点（`pid`、`app`、`bundle_id`、`role`、`subrole`、`editable`），同时 `trigger ... --action start --json` 也会附带触发瞬间的 `focus` 快照（#166）。
+
+#### 修复
+
+- 录音会话现改为在麦克风产出首帧音频后再解析并冷加载本地语音、VAD 和语言模型，避免冷启动时数 GB 的 MLX 模型同时加载阻塞 Core Audio 初始化而丢失开头的话。
+
 ## [0.1.0-beta.12] - 2026-11-30
 
 ### Fixed

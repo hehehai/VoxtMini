@@ -14,12 +14,33 @@ import (
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
+// startServices resolves the speech and language models and loads the
+// dictionary on a goroutine. Idempotent. Recording sessions call it
+// only after the microphone has delivered its first audio frame, so
+// cold-loading heavy local models does not contend with Core Audio.
+func (r *run) startServices() {
+	if r.svcDone != nil {
+		return
+	}
+	cfg, kind := r.m.cfg, r.req.Kind
+	r.svcDone = make(chan svcResult, 1)
+	go func() {
+		svc, err := cfg.Resolve(r.ctx, kind, r.settings)
+		var terms []store.Term
+		if err == nil && r.settings.Dictionary.Enabled && cfg.Glossary != nil {
+			terms, _ = cfg.Glossary(r.ctx)
+		}
+		r.svcDone <- svcResult{svc, terms, err}
+	}()
+}
+
 // awaitServices waits for the services; false when the session ended
 // (cancelled, or the services failed).
 func (r *run) awaitServices() bool {
 	if r.resolved {
 		return true
 	}
+	r.startServices()
 	select {
 	case s := <-r.svcDone:
 		if s.err != nil {
@@ -147,18 +168,20 @@ func (r *run) listen() (string, bool) {
 	// Until the speech model's stream is open, the session waits for it
 	// (Snapshot.Waiting, after Config.WaitNote).
 	r.opening.Store(true)
-	waitNote := r.waitTimer(r.m.Current().StartedAt)
-	if waitNote == nil {
+	micWaitNote := r.waitTimer(r.m.Current().StartedAt)
+	if micWaitNote == nil {
 		r.noteWait()
 	}
+	var modelWaitNote <-chan time.Time
 	if r.req.MicPrompt {
 		r.logf("info", "macOS asks for the microphone: the recording starts once the user answers")
 	}
-	// The microphone gets MicStartLimit for its first audio. The
-	// language model warms up once it gave some (and the services are
-	// there): on a cold start the microphone, the speech model and the
-	// language model all start at once, and the microphone comes first
-	// (11-14: 5 s without audio while three models loaded).
+	// The microphone gets MicStartLimit for its first audio. Resolving
+	// the services (which warms the local speech, VAD and language
+	// models) waits until the microphone gave its first audio frame: on
+	// a cold start, loading several GB of MLX models concurrently with
+	// AVAudioEngine initialization stalls Core Audio for seconds and
+	// drops the user's opening words.
 	micLimit, heardCh, warmed := r.micTimer(), r.heardCh, false
 	warm := func() {
 		if !warmed && r.resolved && r.micOn.Load() {
@@ -179,7 +202,14 @@ func (r *run) listen() (string, bool) {
 			r.endCancelled(stream)
 			return "", false
 		case <-heardCh:
-			heardCh, micLimit = nil, nil
+			heardCh, micLimit, micWaitNote = nil, nil, nil
+			if !r.resolved {
+				r.startServices()
+				svcDone = r.svcDone
+			}
+			if r.opening.Load() && !r.modelWaitDue.Load() {
+				modelWaitNote = time.After(r.m.cfg.WaitNote)
+			}
 			warm()
 		case <-micLimit:
 			micLimit = nil
@@ -210,9 +240,13 @@ func (r *run) listen() (string, bool) {
 			r.setOpening(false)
 			stream = o.st
 			finals = r.feed(stream)
-		case <-waitNote:
-			waitNote = nil
-			r.waitDue.Store(true)
+		case <-micWaitNote:
+			micWaitNote = nil
+			r.micWaitDue.Store(true)
+			r.noteWait()
+		case <-modelWaitNote:
+			modelWaitNote = nil
+			r.modelWaitDue.Store(true)
 			r.noteWait()
 		case e := <-finals:
 			finals = nil
@@ -288,8 +322,26 @@ func (r *run) listen() (string, bool) {
 
 	// The services, if they are still on their way.
 	if !r.resolved {
-		if !r.awaitServices() {
-			return "", false
+		r.startServices()
+		if modelWaitNote == nil && !r.modelWaitDue.Load() {
+			modelWaitNote = time.After(r.m.cfg.WaitNote)
+		}
+		for !r.resolved {
+			select {
+			case s := <-r.svcDone:
+				if s.err != nil {
+					r.fail(ProblemOf(s.err))
+					return "", false
+				}
+				r.useServices(s)
+			case <-modelWaitNote:
+				modelWaitNote = nil
+				r.modelWaitDue.Store(true)
+				r.noteWait()
+			case <-r.ctx.Done():
+				r.endCancelled(nil)
+				return "", false
+			}
 		}
 		if p := r.lacks(); p != nil {
 			r.fail(p)
@@ -318,9 +370,9 @@ func (r *run) listen() (string, bool) {
 				r.setOpening(false)
 				stream = o.st
 				finals = r.feed(stream)
-			case <-waitNote:
-				waitNote = nil
-				r.waitDue.Store(true)
+			case <-modelWaitNote:
+				modelWaitNote = nil
+				r.modelWaitDue.Store(true)
 				r.noteWait()
 			case <-actx.Done():
 				r.recognitionFailed = true

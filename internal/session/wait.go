@@ -38,14 +38,15 @@ func (r *run) waitOf(s *Snapshot) Wait {
 	if r.req.MicPrompt && s.State == Recording && s.HeardAt.IsZero() {
 		return WaitPermission
 	}
-	if !r.waitDue.Load() {
-		return WaitNone
-	}
 	switch {
 	case s.State == Recording && s.HeardAt.IsZero():
-		return WaitMic
+		if r.micWaitDue.Load() {
+			return WaitMic
+		}
 	case (s.State == Recording || s.State == Recognizing) && r.opening.Load():
-		return WaitModel
+		if r.modelWaitDue.Load() {
+			return WaitModel
+		}
 	}
 	return WaitNone
 }
@@ -72,7 +73,7 @@ func (r *run) setOpening(v bool) {
 func (r *run) waitTimer(started time.Time) <-chan time.Time {
 	left := r.m.cfg.WaitNote - r.now().Sub(started)
 	if left <= 0 {
-		r.waitDue.Store(true)
+		r.micWaitDue.Store(true)
 		return nil
 	}
 	return time.After(left)

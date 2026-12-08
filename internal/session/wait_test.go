@@ -24,7 +24,7 @@ func TestWaiting(t *testing.T) {
 		{name: "quick", want: []Wait{WaitNone}},
 		{name: "the microphone", micWait: 150 * time.Millisecond, want: []Wait{WaitNone, WaitMic, WaitNone}},
 		{name: "the speech model", modelWait: 250 * time.Millisecond, want: []Wait{WaitNone, WaitModel, WaitNone}},
-		{name: "both", micWait: 150 * time.Millisecond, modelWait: 300 * time.Millisecond, want: []Wait{WaitNone, WaitMic, WaitModel, WaitNone}},
+		{name: "both", micWait: 150 * time.Millisecond, modelWait: 300 * time.Millisecond, want: []Wait{WaitNone, WaitMic, WaitNone, WaitModel, WaitNone}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := &fakeStreamer{final: "hello", openWait: tc.modelWait}

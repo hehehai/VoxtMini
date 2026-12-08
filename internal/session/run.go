@@ -56,9 +56,10 @@ type run struct {
 	// asrDegraded: the Final failed and the session goes on with the
 	// text the stream had (listen); its notice wins over a clean-up's.
 	asrDegraded *Problem
-	// opening: the speech model is still starting (wait.go); waitDue:
-	// Config.WaitNote has passed since the start.
-	opening, waitDue atomic.Bool
+	// opening: the speech model is still starting (wait.go); micWaitDue
+	// and modelWaitDue: Config.WaitNote has passed while waiting for the
+	// microphone's first audio, or for the speech model after it.
+	opening, micWaitDue, modelWaitDue atomic.Bool
 	// micOn: the microphone gave its first audio (capture.started);
 	// heardCh closes then.
 	micOn   atomic.Bool
@@ -157,7 +158,6 @@ func (r *run) canSelect() bool {
 // recognition, composition, delivery, history.
 func (r *run) main() {
 	defer r.cancel()
-	cfg := r.m.cfg
 	kind := r.req.Kind
 	switch kind {
 	case store.KindTranscribe, store.KindTranslate, store.KindRewrite:
@@ -167,18 +167,8 @@ func (r *run) main() {
 	}
 	r.logf("info", "start %s in %s", kind, r.req.Target.BundleID)
 
-	// The services and the dictionary, meanwhile.
-	r.svcDone = make(chan svcResult, 1)
-	go func() {
-		svc, err := cfg.Resolve(r.ctx, kind, r.settings)
-		var terms []store.Term
-		if err == nil && r.settings.Dictionary.Enabled && cfg.Glossary != nil {
-			terms, _ = cfg.Glossary(r.ctx)
-		}
-		r.svcDone <- svcResult{svc, terms, err}
-	}()
-
 	if t := r.req.Text; t != nil {
+		r.startServices()
 		if r.awaitServices() {
 			r.write(r.spoken(strings.TrimSpace(t.Raw)), t.Selection)
 		}
@@ -193,6 +183,7 @@ func (r *run) main() {
 			return
 		}
 		if sel != "" {
+			r.startServices()
 			if r.awaitServices() {
 				r.write("", sel)
 			}
