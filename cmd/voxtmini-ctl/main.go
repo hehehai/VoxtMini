@@ -9,6 +9,7 @@
 //	voxtmini-ctl trigger <transcribe|translate|rewrite|stop|cancel> [flags]
 //	voxtmini-ctl devices [--json]
 //	voxtmini-ctl status [--json]
+//	voxtmini-ctl focus [--json]
 package main
 
 import (
@@ -45,6 +46,8 @@ func run(args []string, home, cache string, in io.Reader, out, errOut io.Writer)
 		return runDevices(args[1:], home, cache, out, errOut)
 	case "status":
 		return runStatus(args[1:], home, cache, out, errOut)
+	case "focus":
+		return runFocus(args[1:], home, cache, out, errOut)
 	default:
 		fmt.Fprintf(errOut, "voxtmini-ctl: unknown command %q\n", args[0])
 		printUsage(errOut)
@@ -58,6 +61,7 @@ func printUsage(w io.Writer) {
   voxtmini-ctl trigger <transcribe|translate|rewrite|stop|cancel> [flags]
   voxtmini-ctl devices [--json]
   voxtmini-ctl status [--json]
+  voxtmini-ctl focus [--json]
 
 Trigger flags:
   --action <toggle|start|stop|cancel>
@@ -227,6 +231,53 @@ func runStatus(args []string, home, cache string, out, errOut io.Writer) int {
 		return 0
 	}
 	fmt.Fprintln(out, resp.State)
+	return 0
+}
+
+func runFocus(args []string, home, cache string, out, errOut io.Writer) int {
+	fs := flag.NewFlagSet("focus", flag.ContinueOnError)
+	fs.SetOutput(errOut)
+	asJSON := fs.Bool("json", false, "output JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	resp, err := ctlbridge.CallControl(ctlbridge.ControlOptions{Home: home, Cache: cache}, ctlbridge.ControlRequest{Method: "focus"})
+	if err != nil {
+		return emitError(out, errOut, *asJSON, err)
+	}
+	if *asJSON {
+		writeJSON(out, resp)
+		if !resp.OK {
+			return 1
+		}
+		return 0
+	}
+	if !resp.OK {
+		fmt.Fprintf(errOut, "voxtmini-ctl: %s\n", resp.Error)
+		return 1
+	}
+	if resp.Focus == nil {
+		fmt.Fprintln(out, "not-editable")
+		return 0
+	}
+	state := "not-editable"
+	if resp.Focus.Editable {
+		state = "editable"
+	}
+	app := resp.Focus.App
+	if app == "" {
+		app = resp.Focus.BundleID
+	}
+	switch {
+	case app != "" && resp.Focus.Role != "":
+		fmt.Fprintf(out, "%s\t%s (%s)\n", state, app, resp.Focus.Role)
+	case app != "":
+		fmt.Fprintf(out, "%s\t%s\n", state, app)
+	case resp.Focus.Role != "":
+		fmt.Fprintf(out, "%s\t%s\n", state, resp.Focus.Role)
+	default:
+		fmt.Fprintln(out, state)
+	}
 	return 0
 }
 

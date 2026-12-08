@@ -40,6 +40,7 @@ func (a *app) openIntegrations() {
 		Start:     a.startTriggerSession,
 		Devices:   a.triggerDevices,
 		Frontmost: a.triggerFrontmost,
+		Focus:     a.triggerFocus,
 		Log:       a.logTrigger,
 	})
 	a.openMCP()
@@ -109,6 +110,13 @@ func (a *app) triggerFrontmost(ctx context.Context) (proto.App, error) {
 	ch := make(chan proto.App, 1)
 	a.post(func() { ch <- a.front })
 	return <-ch, nil
+}
+
+func (a *app) triggerFocus(ctx context.Context) (proto.FocusResult, error) {
+	if a.host != nil && a.host.sup != nil && a.helperReady() {
+		return session.HelperText{H: a.host.sup}.Focus(ctx)
+	}
+	return proto.FocusResult{}, errors.New("helper unavailable")
 }
 
 // syncIntegrations writes run/mcp.json and starts or stops run/control.sock

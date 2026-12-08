@@ -14,7 +14,7 @@ var ErrTriggerOff = errors.New("VoxtMini's external trigger is off: VoxtMini →
 
 // ControlRequest is one newline-delimited JSON request over run/control.sock.
 type ControlRequest struct {
-	Method         string `json:"method"` // "trigger" | "devices" | "status"
+	Method         string `json:"method"` // "trigger" | "devices" | "status" | "focus"
 	Feature        string `json:"feature,omitempty"`
 	Action         string `json:"action,omitempty"`
 	Device         string `json:"device,omitempty"`
@@ -38,6 +38,16 @@ type DeviceInfo struct {
 	FellBack   bool   `json:"fell_back,omitempty"`
 }
 
+// FocusInfo describes the focused UI element of the frontmost app in control responses.
+type FocusInfo struct {
+	PID      int    `json:"pid,omitempty"`
+	App      string `json:"app,omitempty"`
+	BundleID string `json:"bundle_id,omitempty"`
+	Role     string `json:"role,omitempty"`
+	Subrole  string `json:"subrole,omitempty"`
+	Editable bool   `json:"editable"`
+}
+
 // ControlResponse is one newline-delimited JSON response over run/control.sock.
 type ControlResponse struct {
 	OK        bool         `json:"ok"`
@@ -50,6 +60,7 @@ type ControlResponse struct {
 	Debounced bool         `json:"debounced,omitempty"`
 	Device    *DeviceInfo  `json:"device,omitempty"`
 	Devices   []DeviceInfo `json:"devices,omitempty"`
+	Focus     *FocusInfo   `json:"focus,omitempty"`
 }
 
 // ControlOptions configures CallControl.
