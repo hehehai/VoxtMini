@@ -47,6 +47,7 @@ func TestHistoryPlayback(t *testing.T) {
 		t.Fatal("not playing")
 	}
 	r.pos = 3 * time.Second
+	a.bump()
 	frames(tt)
 	if !has(tt, "0:03 / 0:07") || !has(tt, "Pause") {
 		t.Errorf("while playing: %q", tt.Texts())

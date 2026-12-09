@@ -16,7 +16,7 @@ import (
 // then the remote services; Local and Remote leave out the others.
 func TestModelsFilter(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 6000) // every card on screen
+	tt.Resize(windowWidth, 6000) // every card on screen
 	a.navigate(modelsPath)
 	if !has(tt, "Whisper small") || !has(tt, "OpenAI Transcribe") || has(tt, "DeepSeek") {
 		t.Fatalf("speech, all: %q", firstTexts(tt))
@@ -82,14 +82,15 @@ func TestModelsRoutes(t *testing.T) {
 // Show hidden brings it back, Show un-hides it; nothing is deleted.
 func TestHideModels(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 6000)
+	tt.Resize(windowWidth, 6000)
 	seedModels(t, a, models.ASRAccurate, models.ASRFast, models.VADSilero)
 	a.navigate(modelsPath)
 	chooseMenu(t, tt, "More actions for Fast speech recognition", "Hide")
 	if !a.prefs.Models.IsHidden(models.ASRFast) || !slices.Equal(a.settings.Get().Models.Hidden, []string{models.ASRFast}) {
 		t.Fatalf("hidden %v", a.settings.Get().Models.Hidden)
 	}
-	if hasExact(tt, "Fast speech recognition") || !has(tt, "Show hidden 1") || !a.models.Installed(models.ASRFast) {
+	_, showHiddenOK := tt.Find("Show hidden 1")
+	if hasExact(tt, "Fast speech recognition") || !showHiddenOK || !a.models.Installed(models.ASRFast) {
 		t.Errorf("after Hide: %q", firstTexts(tt))
 	}
 	if !has(tt, "Fast speech recognition is hidden. Show hidden on the Models page brings it back.") {

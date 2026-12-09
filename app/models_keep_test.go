@@ -54,7 +54,7 @@ func TestLLMConfigCacheLimit(t *testing.T) {
 // elsewhere shows too.
 func TestKeepLoadedRow(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 3200) // the section under every card
+	tt.Resize(windowWidth, 3200) // the section under every card
 	a.navigate(modelsPath + "/local")
 	if !hasExact(tt, "Advanced") || has(tt, "Keep models loaded") {
 		t.Fatalf("the section is not folded: %q", tt.Texts())

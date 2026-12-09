@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
@@ -23,9 +24,11 @@ func (a *app) loadApps() {
 	p := &a.aePage
 	if !a.helperReady() {
 		p.appsErr = i18n.T("The helper is not running: add an app by its bundle ID.")
+		a.bump()
 		return
 	}
 	p.appsLoading, p.appsErr = true, ""
+	a.bump()
 	helperCall(a, proto.MethodAppList, proto.AppListParams{Installed: true}, 10*time.Second, func(res proto.AppListResult, err error) {
 		p := &a.aePage
 		p.appsLoading = false
@@ -37,8 +40,9 @@ func (a *app) loadApps() {
 	})
 }
 
-func (a *app) aeAppsDialog(c *ui.Context) {
-	t := c.Theme()
+func (a *app) aeAppsDialog() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := &a.aePage
 	if !p.appsOpen {
@@ -49,18 +53,20 @@ func (a *app) aeAppsDialog(c *ui.Context) {
 		p.appsOpen = false
 		return
 	}
-	dialogFrame(c, "ae-apps-dlg", &p.appsOpen, i18n.T("Add apps to %s", g.Name), i18n.T("Running apps first, then the ones in Applications."), 480, func() {
-		ui.Row(c).Children(func() { searchField(c, "ae-apps-search", &p.appsQuery, i18n.T("Search apps"), 0) })
+	openSig := bindSig(a, &p.appsOpen)
+	querySig := bindSig(a, &p.appsQuery)
+	bundleSig := bindSig(a, &p.bundleIn)
+	dialogFrame("ae-apps-dlg", openSig, i18n.T("Add apps to %s", g.Name), i18n.T("Running apps first, then the ones in Applications."), 480, func() {
+		ui.Row().Children(func() { searchField("ae-apps-search", querySig, i18n.T("Search apps"), 0) })
 		switch {
 		case p.appsLoading:
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Size(px(t, 16), px(t, 16))
-				caption(c, i18n.T("Looking for apps…"))
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+				ui.Spinner().Style(style.Width(px(t, 16)), style.Height(px(t, 16)))
+				caption(i18n.T("Looking for apps…"))
 			})
 		case p.appsErr != "":
-			warnLine(c, p.appsErr)
+			warnLine(p.appsErr)
 		}
-		q := strings.ToLower(strings.TrimSpace(p.appsQuery))
 		apps := slices.Clone(p.apps)
 		slices.SortStableFunc(apps, func(x, y proto.AppInfo) int {
 			switch {
@@ -71,73 +77,101 @@ func (a *app) aeAppsDialog(c *ui.Context) {
 			}
 			return 1
 		})
-		shown := 0
-		ui.Column(c.Key("ae-apps-list")).Gap(px(t, 2)).Children(func() {
-			// Icons load as rows show: the first screenful at once, the
-			// others as they scroll into view.
-			const eager = 12
-			for _, app := range apps {
-				if q != "" && !strings.Contains(strings.ToLower(app.Name), q) && !strings.Contains(strings.ToLower(app.BundleID), q) {
-					continue
-				}
-				shown++
-				member := g.HasApp(app.BundleID)
-				row := ui.ButtonBase(c.Key("ae-pick-"+app.BundleID)).Padding(px(t, 6), px(t, sp2)).Radius(px(t, radiusControl)).
-					Label(app.Name).Gap(px(t, sp2)).AlignItems(ui.Center).Checked(member)
-				if row.Hovered() {
-					row.Background(k.Hover)
-				}
-				if row.Clicked() {
+		ui.Dynamic(func() {
+			q := strings.ToLower(strings.TrimSpace(querySig.Get()))
+			p.appsQuery = querySig.Get()
+			shown := 0
+			ui.Column().Key("ae-apps-list").Style(style.Gap(px(t, 2))).Children(func() {
+				// Icons load as rows show: the first screenful at once, the
+				// others as they scroll into view.
+				const eager = 12
+				for _, app := range apps {
+					if q != "" && !strings.Contains(strings.ToLower(app.Name), q) && !strings.Contains(strings.ToLower(app.BundleID), q) {
+						continue
+					}
+					shown++
+					member := g.HasApp(app.BundleID)
 					info := app
-					a.updateGroup(g.ID, func(g *appctx.Group) {
-						if g.HasApp(info.BundleID) {
-							g.Apps = slices.DeleteFunc(g.Apps, func(m appctx.App) bool { return strings.EqualFold(m.BundleID, info.BundleID) })
+					row := ui.ButtonBase().Key("ae-pick-"+app.BundleID).Style(
+						style.Padding(px(t, 6), px(t, sp2)),
+						style.Radius(px(t, radiusControl)),
+						style.Gap(px(t, sp2)),
+						style.Align(style.Center),
+						style.Hover(style.Background(k.Hover)),
+					).Label(app.Name).Checked(member)
+					row.OnClick(func() {
+						a.updateGroup(g.ID, func(g *appctx.Group) {
+							if g.HasApp(info.BundleID) {
+								g.Apps = slices.DeleteFunc(g.Apps, func(m appctx.App) bool { return strings.EqualFold(m.BundleID, info.BundleID) })
+							} else {
+								g.Apps = append(g.Apps, appctx.App{BundleID: info.BundleID, Name: info.Name})
+							}
+						})
+					})
+					inView := row.InView(ui.InViewOptions{})
+					eagerRow := shown <= eager
+					row.Children(func() {
+						if eagerRow {
+							a.appIcon(proto.AppRef{BundleID: info.BundleID, Path: info.Path}, 20, true)
 						} else {
-							g.Apps = append(g.Apps, appctx.App{BundleID: info.BundleID, Name: info.Name})
+							ui.Dynamic(func() {
+								vis := inView.Get()
+								a.appIcon(proto.AppRef{BundleID: info.BundleID, Path: info.Path}, 20, vis)
+								if vis {
+									a.flushIcons()
+								}
+							})
+						}
+						ui.Text(app.Name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+						truncText(app.BundleID).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.Grow(1))
+						if app.Running {
+							tagChip(i18n.T("Running"))
+						}
+						// In the group: a check at the end (the room kept for
+						// the others, so the rows line up).
+						mark := ui.Box().Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+						if member {
+							mark.Children(func() {
+								ui.Icon(icons.CheckCircle.Bold).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Success))
+							})
 						}
 					})
 				}
-				visible := shown <= eager || row.InView()
-				row.Children(func() {
-					a.appIcon(c, proto.AppRef{BundleID: app.BundleID, Path: app.Path}, 20, visible)
-					ui.Text(c, app.Name).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-					truncText(c, app.BundleID).FontSize(px(t, fsCaption)).TextColor(k.Text3).Grow(1)
-					if app.Running {
-						tagChip(c, i18n.T("Running"))
-					}
-					// In the group: a check at the end (the room kept for
-					// the others, so the rows line up).
-					mark := ui.Box(c).Size(px(t, 16), px(t, 16)).Center().Shrink(0)
-					if member {
-						mark.Children(func() {
-							ui.Icon(c, icons.CheckCircle.Bold).Size(px(t, 16), px(t, 16)).TextColor(k.Success)
-						})
-					}
-				})
+			})
+			if shown == 0 && !p.appsLoading && len(p.apps) > 0 {
+				caption(i18n.T("No app matches."))
 			}
 		})
-		if shown == 0 && !p.appsLoading && len(p.apps) > 0 {
-			caption(c, i18n.T("No app matches."))
-		}
-		ui.Box(c).Height(1).Background(k.Line).Shrink(0).Margin(px(t, sp1), 0)
-		caption(c, i18n.T("Not listed? Add it by its bundle ID:"))
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			in := ui.TextInput(c.Key("ae-bundle-in"), &p.bundleIn).Label(i18n.T("Bundle ID")).Placeholder("com.example.app").Font("monospace").Grow(1).MinWidth(0)
-			id := strings.TrimSpace(p.bundleIn)
-			if (ui.Button(c.Key("ae-bundle-add"), i18n.T("Add")).Label(i18n.T("Add the bundle ID")).Disabled(id == "" || strings.ContainsAny(id, " /")).Clicked() || in.Submitted()) && id != "" && !strings.ContainsAny(id, " /") {
-				a.updateGroup(g.ID, func(g *appctx.Group) {
-					if !g.HasApp(id) {
-						g.Apps = append(g.Apps, appctx.App{BundleID: id})
-					}
-				})
-				p.bundleIn = ""
+		ui.Box().Style(style.Height(1), style.Background(k.Line), style.NoShrink(true), style.Margin(px(t, sp1), 0))
+		caption(i18n.T("Not listed? Add it by its bundle ID:"))
+		addBundle := func() {
+			id := strings.TrimSpace(bundleSig.Get())
+			if id == "" || strings.ContainsAny(id, " /") {
+				return
 			}
+			a.updateGroup(g.ID, func(g *appctx.Group) {
+				if !g.HasApp(id) {
+					g.Apps = append(g.Apps, appctx.App{BundleID: id})
+				}
+			})
+			p.bundleIn = ""
+			bundleSig.Set("")
+		}
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+			ui.TextInput(bundleSig).Placeholder("com.example.app").OnChange(func() {
+				p.bundleIn = bundleSig.Get()
+			}).OnSubmit(addBundle).Key("ae-bundle-in").Label(i18n.T("Bundle ID")).Style(style.Font("monospace"), style.Grow(1), style.MinWidth(0))
+			ui.Button(i18n.T("Add")).Key("ae-bundle-add").Label(i18n.T("Add the bundle ID")).Disabled(func() bool {
+				id := strings.TrimSpace(bundleSig.Get())
+				return id == "" || strings.ContainsAny(id, " /")
+			}).OnClick(addBundle)
 		})
 	}, func() {
-		ui.Spacer(c)
-		if ui.Button(c.Key("ae-apps-done"), i18n.T("Done")).Clicked() {
+		ui.Spacer()
+		ui.Button(i18n.T("Done")).Key("ae-apps-done").OnClick(func() {
 			p.appsOpen = false
-		}
+			a.bump()
+		})
 	})
 }
 
@@ -167,15 +201,19 @@ func (a *app) browserState(b appctx.Browser) (string, noticeKind) {
 	return i18n.T("Not tried yet"), noticeInfo
 }
 
-func (a *app) aeBrowsersDialog(c *ui.Context) {
-	t := c.Theme()
+func (a *app) aeBrowsersDialog() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := &a.aePage
 	if !p.browsersOpen {
 		return
 	}
 	custom := a.prefs.AppEnhancement.Browsers
-	dialogFrame(c, "ae-browsers-dlg", &p.browsersOpen, i18n.T("Browsers"),
+	openSig := bindSig(a, &p.browsersOpen)
+	brIDSig := bindSig(a, &p.brID)
+	brNameSig := bindSig(a, &p.brName)
+	dialogFrame("ae-browsers-dlg", openSig, i18n.T("Browsers"),
 		i18n.T("At each shortcut, VoxtMini reads the tab's address through Accessibility."), 520, func() {
 			// The browsers on this Mac (once the helper listed the apps),
 			// the others in a line.
@@ -192,9 +230,9 @@ func (a *app) aeBrowsersDialog(c *ui.Context) {
 					others = append(others, b.Name)
 				}
 			}
-			ui.Column(c.Key("ae-browser-list")).Gap(px(t, 2)).Children(func() {
+			ui.Column().Key("ae-browser-list").Style(style.Gap(px(t, 2))).Children(func() {
 				for _, b := range shown {
-					ui.Row(c.Key("ae-browser-" + b.BundleID)).Gap(px(t, sp2)).AlignItems(ui.Center).MinHeight(px(t, 30)).Children(func() {
+					ui.Row().Key("ae-browser-"+b.BundleID).Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.MinHeight(px(t, 30))).Children(func() {
 						text, kind := a.browserState(b)
 						col := k.Text3
 						switch kind {
@@ -203,52 +241,65 @@ func (a *app) aeBrowsersDialog(c *ui.Context) {
 						case noticeWarn:
 							col = k.Warning
 						}
-						a.appIcon(c, proto.AppRef{BundleID: b.BundleID, Path: a.appPath(b.BundleID)}, 24, true)
-						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, b.Name).SingleLine().Ellipsis("…").MinWidth(0)
-							truncText(c, b.BundleID).FontSize(px(t, fsMicro)).TextColor(k.Text3)
+						a.appIcon(proto.AppRef{BundleID: b.BundleID, Path: a.appPath(b.BundleID)}, 24, true)
+						ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+							ui.Text(b.Name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+							truncText(b.BundleID).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text3))
 						})
-						statusDot(c, col).Tooltip(text)
-						truncText(c, text).FontSize(px(t, fsCaption)).TextColor(k.Text2).MaxWidth(px(t, 200))
+						statusDot(col).Tooltip(text)
+						truncText(text).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.MaxWidth(px(t, 200)))
 						if !appctx.IsBuiltin(b.BundleID) {
-							if iconButton(c.Key("remove"), icons.Close, i18n.T("Remove %s", b.Name)).Clicked() {
-								id := b.BundleID
+							id := b.BundleID
+							iconButton(icons.Close, i18n.T("Remove %s", b.Name)).Key("ae-br-rm-" + b.BundleID).OnClick(func() {
 								a.updateSettings(func(s *settings.Settings) {
 									s.AppEnhancement.Browsers = slices.DeleteFunc(slices.Clone(s.AppEnhancement.Browsers), func(x settings.Browser) bool {
 										return strings.EqualFold(x.BundleID, id)
 									})
 								})
-							}
+							})
 						}
 					})
 				}
 			})
 			if len(others) > 0 {
-				caption(c, i18n.T("Also known when installed: %s.", strings.Join(others, i18n.T(", ")))).TextColor(k.Text3)
+				caption(i18n.T("Also known when installed: %s.", strings.Join(others, i18n.T(", ")))).Style(style.TextColor(k.Text3))
 			}
-			ui.Box(c).Height(1).Background(k.Line).Shrink(0).Margin(px(t, sp1), 0)
-			caption(c, i18n.T("Another browser: its bundle ID (and a name)."))
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
-				ui.TextInput(c.Key("ae-br-id"), &p.brID).Label(i18n.T("Bundle ID")).Placeholder("com.example.browser").Font("monospace").Grow(1).Basis(px(t, 180)).MinWidth(0)
-				ui.TextInput(c.Key("ae-br-name"), &p.brName).Label(i18n.T("Name")).Placeholder(i18n.T("Name")).Width(px(t, 140))
-				id := strings.TrimSpace(p.brID)
-				if ui.Button(c.Key("ae-br-add"), i18n.T("Add")).Label(i18n.T("Add the browser")).Disabled(id == "" || strings.ContainsAny(id, " /") || appctx.IsBrowser(id, custom)).Clicked() {
-					b := settings.Browser{BundleID: id, Name: strings.TrimSpace(p.brName)}
+			ui.Box().Style(style.Height(1), style.Background(k.Line), style.NoShrink(true), style.Margin(px(t, sp1), 0))
+			caption(i18n.T("Another browser: its bundle ID (and a name)."))
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				ui.TextInput(brIDSig).Placeholder("com.example.browser").OnChange(func() {
+					p.brID = brIDSig.Get()
+				}).Key("ae-br-id").Label(i18n.T("Bundle ID")).Style(style.Font("monospace"), style.Grow(1), style.Basis(px(t, 180)), style.MinWidth(0))
+				ui.TextInput(brNameSig).Placeholder(i18n.T("Name")).OnChange(func() {
+					p.brName = brNameSig.Get()
+				}).Key("ae-br-name").Label(i18n.T("Name")).Style(style.Width(px(t, 140)))
+				ui.Button(i18n.T("Add")).Key("ae-br-add").Label(i18n.T("Add the browser")).Disabled(func() bool {
+					id := strings.TrimSpace(brIDSig.Get())
+					return id == "" || strings.ContainsAny(id, " /") || appctx.IsBrowser(id, custom)
+				}).OnClick(func() {
+					id := strings.TrimSpace(brIDSig.Get())
+					if id == "" || strings.ContainsAny(id, " /") || appctx.IsBrowser(id, custom) {
+						return
+					}
+					b := settings.Browser{BundleID: id, Name: strings.TrimSpace(brNameSig.Get())}
 					a.updateSettings(func(s *settings.Settings) {
 						s.AppEnhancement.Browsers = append(slices.Clone(s.AppEnhancement.Browsers), b)
 					})
 					p.brID, p.brName = "", ""
-				}
+					brIDSig.Set("")
+					brNameSig.Set("")
+				})
 			})
 		}, func() {
-			ui.Spacer(c)
-			if ui.Button(c.Key("ae-browsers-done"), i18n.T("Done")).Clicked() {
+			ui.Spacer()
+			ui.Button(i18n.T("Done")).Key("ae-browsers-done").OnClick(func() {
 				p.browsersOpen = false
-			}
+				a.bump()
+			})
 		})
 }
 
-func (a *app) aeDeleteDialog(c *ui.Context) {
+func (a *app) aeDeleteDialog() {
 	p := &a.aePage
 	if !p.delAsk {
 		return
@@ -258,16 +309,17 @@ func (a *app) aeDeleteDialog(c *ui.Context) {
 		p.delAsk = false
 		return
 	}
-	dialogFrame(c, "ae-del", &p.delAsk, i18n.T("Delete “%s”?", g.Name), "", 420, func() {
-		ui.Text(c, i18n.T("Its apps and websites go back to the features' own rules. This cannot be undone."))
+	dialogFrame("ae-del", bindSig(a, &p.delAsk), i18n.T("Delete “%s”?", g.Name), "", 420, func() {
+		ui.Text(i18n.T("Its apps and websites go back to the features' own rules. This cannot be undone."))
 	}, func() {
-		ui.Spacer(c)
-		if ui.Button(c.Key("ae-del-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+		ui.Spacer()
+		ui.Button(i18n.T("Cancel")).Key("ae-del-cancel").AutoFocus().OnClick(func() {
 			p.delAsk = false
-		}
-		if recordButton(c.Key("ae-del-ok"), i18n.T("Delete")).Clicked() {
+			a.bump()
+		})
+		recordButton(i18n.T("Delete")).Key("ae-del-confirm").OnClick(func() {
 			p.delAsk = false
 			a.deleteGroup(g.ID)
-		}
+		})
 	})
 }

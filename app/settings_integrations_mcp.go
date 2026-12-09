@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/agentsetup"
 	"github.com/hehehai/VoxtMini/internal/ctlbridge"
@@ -20,32 +21,37 @@ import (
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
-func (a *app) integrationsMCPTab(c *ui.Context) {
-	a.mcpMainAndStatus(c)
-	a.mcpPermissionsCard(c)
-	a.mcpConnectAgentsCard(c)
-	a.mcpKnownAgentsCard(c)
-	a.mcpAuditCard(c)
-	a.mcpEnableConfirmDialog(c)
-	a.mcpPreviewDialog(c)
+func (a *app) integrationsMCPTab() {
+	a.mcpMainAndStatus()
+	a.mcpPermissionsCard()
+	a.mcpConnectAgentsCard()
+	a.mcpKnownAgentsCard()
+	a.mcpAuditCard()
+	a.mcpEnableConfirmDialog()
+	a.mcpPreviewDialog()
 }
 
-func (a *app) mcpMainAndStatus(c *ui.Context) {
-	t := c.Theme()
+func (a *app) mcpMainAndStatus() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 
-	settingRow(c, "integ-mcp-on", i18n.T("Enable MCP server"),
+	settingRow("integ-mcp-on", i18n.T("Enable MCP server"),
 		i18n.T("Local Unix socket only; no network port is opened."),
 		func() {
-			if ui.Switch(c.Key("integ-mcp-on"), &a.settingsForm.mcpEnabled).Label(i18n.T("Enable MCP server")).Changed() {
-				on := a.settingsForm.mcpEnabled
+			sig := bindSig(a, &a.settingsForm.mcpEnabled)
+			ui.Switch(sig, "").Key("integ-mcp-on").Label(i18n.T("Enable MCP server")).OnChange(func() {
+				on := sig.Peek()
 				if on && !a.prefs.MCP.Acknowledged {
 					a.settingsForm.mcpEnabled = false
+					sig.Set(false)
 					a.mcpEnableAsk = true
+					a.bump()
 					return
 				}
+				a.settingsForm.mcpEnabled = on
 				a.updateSettings(func(s *settings.Settings) { s.MCP.Enabled = on })
-			}
+			})
 		})
 
 	on := a.prefs.MCP.Enabled
@@ -65,109 +71,112 @@ func (a *app) mcpMainAndStatus(c *ui.Context) {
 		statusText = i18n.T("Starting…")
 	}
 
-	ui.Row(c.Key("integ-mcp-status")).AlignItems(ui.Center).Gap(px(t, sp2)).
-		Padding(px(t, sp2), px(t, sp3)).Radius(px(t, radiusControl)).Background(k.Subtle).Border(1, k.Line).
+	ui.Row().Key("integ-mcp-status").Style(style.Align(style.Center), style.Gap(px(t, sp2)), style.Padding(px(t, sp2), px(t, sp3)), style.Radius(px(t, radiusControl)), style.Background(k.Subtle), style.BorderWidth(1), style.BorderColor(k.Line)).
 		Children(func() {
-			statusDot(c, statusColor)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-				truncText(c, statusText).FontSize(px(t, fsCaption))
+			statusDot(statusColor)
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
+				truncText(statusText).Style(style.FontSize(px(t, fsCaption)))
 				if a.mcpTestText != "" {
 					col := k.Success
 					if a.mcpTestErr {
 						col = k.Danger
 					}
-					truncText(c, a.mcpTestText).FontSize(px(t, fsMicro)).TextColor(col)
+					truncText(a.mcpTestText).Style(style.FontSize(px(t, fsMicro)), style.TextColor(col))
 				}
 			})
 			btnLabel := i18n.T("Test connection")
 			if a.mcpTestBusy {
 				btnLabel = i18n.T("Testing…")
 			}
-			if ui.Button(c.Key("integ-mcp-test"), btnLabel).Disabled(!on || a.mcpTestBusy).Shrink(0).Clicked() {
+			ui.Button(btnLabel).Key("integ-mcp-test").Disabled(!on || a.mcpTestBusy).Style(style.NoShrink(true)).OnClick(func() {
 				a.runMCPSelfTest()
-			}
+			})
 		})
 }
 
-func (a *app) mcpPermissionsCard(c *ui.Context) {
-	t := c.Theme()
+func (a *app) mcpPermissionsCard() {
+	c := ui.Current()
+	t := curTheme(c)
 	on := a.prefs.MCP.Enabled
 
-	sectionTitle(c, i18n.T("Permissions"))
-	card(c).Padding(px(t, sp2), px(t, sp3)).Gap(px(t, sp2)).Children(func() {
-		mcpPermCheck(c, "integ-mcp-perm-read", &a.settingsForm.mcpRead,
+	sectionTitle(i18n.T("Permissions"))
+	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
+		a.mcpPermCheck("integ-mcp-perm-read", &a.settingsForm.mcpRead,
 			i18n.T("Read"),
 			i18n.T("Read status, history, dictionary, app groups, models and microphones. API keys are never exposed."),
-			true)
+			true, nil)
 
-		if mcpPermCheck(c, "integ-mcp-perm-manage", &a.settingsForm.mcpManage,
+		a.mcpPermCheck("integ-mcp-perm-manage", &a.settingsForm.mcpManage,
 			i18n.T("Manage dictionary, history & rules"),
 			i18n.T("Add, edit or delete terms, categories, app groups, or delete individual history entries."),
-			!on) {
-			v := a.settingsForm.mcpManage
-			a.updateSettings(func(s *settings.Settings) { s.MCP.AllowManage = v })
-		}
+			!on, func(v bool) {
+				a.updateSettings(func(s *settings.Settings) { s.MCP.AllowManage = v })
+			})
 
-		if mcpPermCheck(c, "integ-mcp-perm-local", &a.settingsForm.mcpLocalModels,
+		a.mcpPermCheck("integ-mcp-perm-local", &a.settingsForm.mcpLocalModels,
 			i18n.T("Call local models"),
 			i18n.T("Invoke installed local speech and language models (including Apple models) for transcription, translation, rewrite or chat."),
-			!on) {
-			v := a.settingsForm.mcpLocalModels
-			a.updateSettings(func(s *settings.Settings) {
-				s.MCP.AllowLocalModels = v
-				if !v {
-					s.MCP.AllowRemoteModels = false
-				}
+			!on, func(v bool) {
+				a.updateSettings(func(s *settings.Settings) {
+					s.MCP.AllowLocalModels = v
+					if !v {
+						s.MCP.AllowRemoteModels = false
+					}
+				})
 			})
-		}
 
-		if mcpPermCheck(c, "integ-mcp-perm-remote", &a.settingsForm.mcpRemoteModels,
+		a.mcpPermCheck("integ-mcp-perm-remote", &a.settingsForm.mcpRemoteModels,
 			i18n.T("Allow remote models"),
 			i18n.T("Allow agents to call configured remote model services. Audio or text will leave this Mac."),
-			!on || !a.prefs.MCP.AllowLocalModels) {
-			v := a.settingsForm.mcpRemoteModels
-			a.updateSettings(func(s *settings.Settings) { s.MCP.AllowRemoteModels = v })
-		}
+			!on || !a.prefs.MCP.AllowLocalModels, func(v bool) {
+				a.updateSettings(func(s *settings.Settings) { s.MCP.AllowRemoteModels = v })
+			})
 
-		if mcpPermCheck(c, "integ-mcp-perm-trigger", &a.settingsForm.mcpTrigger,
+		a.mcpPermCheck("integ-mcp-perm-trigger", &a.settingsForm.mcpTrigger,
 			i18n.T("Trigger recording sessions"),
 			i18n.T("Start, stop, toggle or cancel a recording session and inspect session state."),
-			!on) {
-			v := a.settingsForm.mcpTrigger
-			a.updateSettings(func(s *settings.Settings) { s.MCP.AllowTrigger = v })
-		}
+			!on, func(v bool) {
+				a.updateSettings(func(s *settings.Settings) { s.MCP.AllowTrigger = v })
+			})
 	})
 }
 
-func mcpPermCheck(c *ui.Context, key string, val *bool, label, tip string, disabled bool) bool {
-	t := c.Theme()
-	var changed bool
-	ui.Row(c.Key(key + "-row")).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-		changed = ui.Checkbox(c.Key(key), val, "").Label(label).Disabled(disabled).Changed()
-		labelTip(c, ui.Text(c, label).FontSize(px(t, fsBody)), label, px(t, fsBody), 400, tip)
+func (a *app) mcpPermCheck(key string, val *bool, label, tip string, disabled bool, onChange func(bool)) {
+	c := ui.Current()
+	t := curTheme(c)
+	sig := bindSig(a, val)
+	ui.Row().Key(key+"-row").Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+		ui.Checkbox(sig, "").Key(key).Label(label).Disabled(disabled).OnChange(func() {
+			v := sig.Peek()
+			*val = v
+			if onChange != nil {
+				onChange(v)
+			}
+		})
+		labelTip(ui.Text(label).Style(style.FontSize(px(t, fsBody))), label, px(t, fsBody), 400, tip)
 	})
-	return changed
 }
 
-func (a *app) mcpConnectAgentsCard(c *ui.Context) {
-	t := c.Theme()
+func (a *app) mcpConnectAgentsCard() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 
-	ui.Row(c).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-		sectionTitle(c, i18n.T("Connect agents"))
-		ui.Spacer(c)
-		if iconButton(c.Key("integ-mcp-setup-refresh"), icons.Refresh, i18n.T("Refresh")).Clicked() {
+	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+		sectionTitle(i18n.T("Connect agents"))
+		ui.Spacer()
+		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(func() {
 			a.loadMCPSetup()
-		}
+		})
 	})
 
 	ctlPath := ctlbridge.CtlPath(a.resourcesDir)
 	cmd := agentsetup.DefaultCommand(ctlPath)
 
-	card(c).Padding(px(t, sp2), px(t, sp3)).Gap(px(t, sp2)).Children(func() {
+	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
 		for i, cl := range a.mcpClients {
 			if i > 0 {
-				ui.Divider(c)
+				ui.Divider()
 			}
 			status := i18n.T("Not detected")
 			statusCol := k.Text3
@@ -178,34 +187,35 @@ func (a *app) mcpConnectAgentsCard(c *ui.Context) {
 				status = i18n.T("Detected")
 				statusCol = k.Text2
 			}
-			ui.Row(c.Key("integ-mcp-cl-" + cl.ID)).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-					truncText(c, cl.Name).FontSize(px(t, fsBody))
-					truncText(c, status).FontSize(px(t, fsMicro)).TextColor(statusCol)
+			ui.Row().Key("integ-mcp-cl-"+cl.ID).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
+					truncText(cl.Name).Style(style.FontSize(px(t, fsBody)))
+					truncText(status).Style(style.FontSize(px(t, fsMicro)), style.TextColor(statusCol))
 				})
 				addLabel := i18n.T("Add")
 				if cl.Configured {
 					addLabel = i18n.T("Update")
 				}
-				if ui.Button(c.Key("integ-mcp-add-"+cl.ID), addLabel).Shrink(0).Clicked() {
+				ui.Button(addLabel).Key("integ-mcp-add-" + cl.ID).Style(style.NoShrink(true)).OnClick(func() {
 					a.openMCPConfigPreview(cl.ID, cl.Name, cmd)
-				}
-				if ui.Button(c.Key("integ-mcp-copy-"+cl.ID), i18n.T("Copy")).Shrink(0).Clicked() {
-					c.Services().WriteClipboard(mcpConfigSnippet(cl.ID, cmd))
+				})
+				ui.Button(i18n.T("Copy")).Key("integ-mcp-copy-" + cl.ID).Style(style.NoShrink(true)).OnClick(func() {
+					c.WriteClipboard(mcpConfigSnippet(cl.ID, cmd))
 					a.toast(i18n.T("Copied"))
-				}
+				})
 			})
 		}
 
 		if len(a.mcpClients) > 0 {
-			ui.Divider(c)
+			ui.Divider()
 		}
-		a.mcpSkillRow(c)
+		a.mcpSkillRow()
 	})
 }
 
-func (a *app) mcpSkillRow(c *ui.Context) {
-	t := c.Theme()
+func (a *app) mcpSkillRow() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 
 	anyInstalled, allCurrent := false, true
@@ -236,24 +246,25 @@ func (a *app) mcpSkillRow(c *ui.Context) {
 		btnLabel = i18n.T("Update")
 	}
 
-	ui.Row(c.Key("integ-mcp-skill")).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-			labelTip(c, ui.Text(c, i18n.T("VoxtMini skill")).FontSize(px(t, fsBody)),
+	ui.Row().Key("integ-mcp-skill").Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
+			labelTip(ui.Text(i18n.T("VoxtMini skill")).Style(style.FontSize(px(t, fsBody))),
 				i18n.T("VoxtMini skill"), px(t, fsBody), 400,
 				i18n.T("Installs SKILL.md so agents know how to use VoxtMini's tools cleanly."))
-			truncText(c, status).FontSize(px(t, fsMicro)).TextColor(statusCol)
+			truncText(status).Style(style.FontSize(px(t, fsMicro)), style.TextColor(statusCol))
 		})
-		if ui.Button(c.Key("integ-mcp-skill-install"), btnLabel).Shrink(0).Clicked() {
+		ui.Button(btnLabel).Key("integ-mcp-skill-install").Style(style.NoShrink(true)).OnClick(func() {
 			a.installMCPSkills(targets)
-		}
+		})
 	})
 }
 
-func (a *app) mcpKnownAgentsCard(c *ui.Context) {
-	t := c.Theme()
+func (a *app) mcpKnownAgentsCard() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 
-	sectionTitle(c, i18n.T("Connected agents"))
+	sectionTitle(i18n.T("Connected agents"))
 	liveSet := make(map[string]mcp.Client, len(a.mcpLive))
 	for _, l := range a.mcpLive {
 		liveSet[l.Key] = l
@@ -302,22 +313,22 @@ func (a *app) mcpKnownAgentsCard(c *ui.Context) {
 	}
 
 	if len(items) == 0 {
-		ui.Text(c, i18n.T("No agents connected yet.")).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+		ui.Text(i18n.T("No agents connected yet.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
 		return
 	}
-	card(c).Padding(px(t, sp2), px(t, sp3)).Gap(px(t, sp2)).Children(func() {
+	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
 		for i, it := range items {
 			if i > 0 {
-				ui.Divider(c)
+				ui.Divider()
 			}
-			ui.Row(c.Key(fmt.Sprintf("integ-mcp-ag-%d", i))).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
+			ui.Row().Key(fmt.Sprintf("integ-mcp-ag-%d", i)).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
 				if it.live {
-					statusDot(c, k.Success)
+					statusDot(k.Success)
 				} else {
-					statusDot(c, k.Text3)
+					statusDot(k.Text3)
 				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-					truncText(c, it.name).FontSize(px(t, fsBody))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
+					truncText(it.name).Style(style.FontSize(px(t, fsBody)))
 					sub := i18n.T("Connected")
 					if !it.live {
 						sub = i18n.T("Allowed")
@@ -325,41 +336,46 @@ func (a *app) mcpKnownAgentsCard(c *ui.Context) {
 					if it.grants != "" {
 						sub += " · " + it.grants
 					}
-					truncText(c, sub).FontSize(px(t, fsMicro)).TextColor(k.Text2)
+					truncText(sub).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2))
 				})
-				if ui.Button(c.Key(fmt.Sprintf("integ-mcp-ask-%d", i)), i18n.T("Ask again")).Shrink(0).Clicked() {
+				ui.Button(i18n.T("Ask again")).Key(fmt.Sprintf("integ-mcp-ask-%d", i)).Style(style.NoShrink(true)).OnClick(func() {
 					a.askAgainMCPClient(it.key)
 					a.toast(i18n.T("Will ask again"))
-				}
-				if ui.Button(c.Key(fmt.Sprintf("integ-mcp-forget-%d", i)), i18n.T("Forget")).Shrink(0).Clicked() {
+				})
+				ui.Button(i18n.T("Forget")).Key(fmt.Sprintf("integ-mcp-forget-%d", i)).Style(style.NoShrink(true)).OnClick(func() {
 					a.forgetMCPClient(it.key)
-				}
+				})
 			})
 		}
 	})
 }
 
-func (a *app) mcpAuditCard(c *ui.Context) {
-	t := c.Theme()
+func (a *app) mcpAuditCard() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 
-	ui.Row(c).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-		sectionTitle(c, i18n.T("Records"))
-		ui.Spacer(c)
-		if iconButton(c.Key("integ-mcp-audit-refresh"), icons.Refresh, i18n.T("Refresh")).Clicked() {
+	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+		sectionTitle(i18n.T("Records"))
+		ui.Spacer()
+		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(func() {
 			a.loadMCPAudit()
-		}
-		if ui.Button(c.Key("integ-mcp-audit-clear"), i18n.T("Clear")).Disabled(len(a.mcpAuditRows) == 0).Shrink(0).Clicked() {
+		})
+		ui.Button(i18n.T("Clear")).Key("integ-mcp-audit-clear").Disabled(len(a.mcpAuditRows) == 0).Style(style.NoShrink(true)).OnClick(func() {
 			a.clearMCPAudit()
-		}
+		})
 	})
 
 	if len(a.mcpAuditRows) == 0 {
-		ui.Text(c, i18n.T("No records yet.")).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+		ui.Text(i18n.T("No records yet.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
 		return
 	}
 
-	searchField(c, "integ-mcp-audit-filter", &a.mcpAuditFilt, i18n.T("Filter by agent, tool or result"), 0)
+	filtSig := bindSig(a, &a.mcpAuditFilt)
+	searchField("integ-mcp-audit-filter", filtSig, i18n.T("Filter by agent, tool or result"), 0).OnChange(func() {
+		a.mcpAuditFilt = filtSig.Peek()
+		a.bump()
+	})
 
 	q := strings.ToLower(strings.TrimSpace(a.mcpAuditFilt))
 	var shown []store.MCPCall
@@ -376,86 +392,92 @@ func (a *app) mcpAuditCard(c *ui.Context) {
 		}
 	}
 
-	card(c).Padding(px(t, sp2), px(t, sp3)).Gap(px(t, sp1)).Children(func() {
+	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp1))).Children(func() {
 		if len(shown) == 0 {
-			ui.Text(c, i18n.T("No matching records.")).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+			ui.Text(i18n.T("No matching records.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
 			return
 		}
 		for i, r := range shown {
 			if i > 0 {
-				ui.Divider(c)
+				ui.Divider()
 			}
 			resCol := k.Success
 			if r.Result != "ok" {
 				resCol = k.Danger
 			}
-			ui.Row(c.Key(fmt.Sprintf("integ-mcp-rec-%d", i))).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-				ui.Text(c, r.At.Format("15:04:05")).FontSize(px(t, fsMicro)).TextColor(k.Text3).Shrink(0)
-				truncText(c, r.ClientName).FontSize(px(t, fsCaption)).Width(px(t, 110)).Shrink(0)
-				truncText(c, r.Tool).FontSize(px(t, fsCaption)).Grow(1).MinWidth(0)
-				ui.Text(c, r.Result).FontSize(px(t, fsMicro)).TextColor(resCol).Shrink(0)
-				ui.Text(c, fmt.Sprintf("%d ms", r.DurationMS)).FontSize(px(t, fsMicro)).TextColor(k.Text3).Shrink(0)
+			ui.Row().Key(fmt.Sprintf("integ-mcp-rec-%d", i)).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+				ui.Text(r.At.Format("15:04:05")).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text3), style.NoShrink(true))
+				truncText(r.ClientName).Style(style.FontSize(px(t, fsCaption)), style.Width(px(t, 110)), style.NoShrink(true))
+				truncText(r.Tool).Style(style.FontSize(px(t, fsCaption)), style.Grow(1), style.MinWidth(0))
+				ui.Text(r.Result).Style(style.FontSize(px(t, fsMicro)), style.TextColor(resCol), style.NoShrink(true))
+				ui.Textf("%d ms", r.DurationMS).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text3), style.NoShrink(true))
 			})
 		}
 	})
 }
 
-func (a *app) mcpEnableConfirmDialog(c *ui.Context) {
+func (a *app) mcpEnableConfirmDialog() {
+	c := ui.Current()
 	if !a.mcpEnableAsk {
 		return
 	}
-	k := tok(c.Theme())
-	dialogFrame(c, "integ-mcp-confirm", &a.mcpEnableAsk, i18n.T("Enable MCP server?"), "", 440, func() {
-		ui.Text(c, i18n.T("Data read by connected AI agents is sent to their own model providers. VoxtMini only listens on a local Unix socket and never opens a network port.")).TextColor(k.Text2)
+	k := tok(curTheme(c))
+	askSig := bindSig(a, &a.mcpEnableAsk)
+	dialogFrame("integ-mcp-confirm", askSig, i18n.T("Enable MCP server?"), "", 440, func() {
+		ui.Text(i18n.T("Data read by connected AI agents is sent to their own model providers. VoxtMini only listens on a local Unix socket and never opens a network port.")).Style(style.TextColor(k.Text2))
 	}, func() {
-		ui.Spacer(c)
-		if ui.Button(c.Key("integ-mcp-confirm-cancel"), i18n.T("Cancel")).Clicked() {
+		ui.Spacer()
+		ui.Button(i18n.T("Cancel")).Key("integ-mcp-confirm-cancel").OnClick(func() {
 			a.mcpEnableAsk = false
-		}
-		if primaryButton(c.Key("integ-mcp-confirm-ok"), i18n.T("Enable")).Clicked() {
+			askSig.Set(false)
+			a.bump()
+		})
+		primaryButton(i18n.T("Enable")).Key("integ-mcp-confirm-enable").OnClick(func() {
 			a.mcpEnableAsk = false
+			askSig.Set(false)
 			a.updateSettings(func(s *settings.Settings) {
 				s.MCP.Acknowledged = true
 				s.MCP.Enabled = true
 			})
-		}
+		})
 	})
 }
 
-func (a *app) mcpPreviewDialog(c *ui.Context) {
+func (a *app) mcpPreviewDialog() {
+	c := ui.Current()
 	if !a.mcpPrevOpen {
 		return
 	}
-	t := c.Theme()
+	t := curTheme(c)
 	k := tok(t)
 	title := i18n.T("Configure %s", a.mcpPrevTitle)
-	dialogFrame(c, "integ-mcp-preview", &a.mcpPrevOpen, title, a.mcpPrev.Path, 500, func() {
+	prevSig := bindSig(a, &a.mcpPrevOpen)
+	dialogFrame("integ-mcp-preview", prevSig, title, a.mcpPrev.Path, 500, func() {
 		if a.mcpPrevErr != "" {
-			ui.Text(c, a.mcpPrevErr).TextColor(k.Danger).FontSize(px(t, fsCaption))
+			ui.Text(a.mcpPrevErr).Style(style.TextColor(k.Danger), style.FontSize(px(t, fsCaption)))
 			return
 		}
 		if !a.mcpPrev.Changes {
-			ui.Text(c, i18n.T("Already up to date.")).TextColor(k.Text2)
+			ui.Text(i18n.T("Already up to date.")).Style(style.TextColor(k.Text2))
 			return
 		}
-		ui.Text(c, i18n.T("A backup will be saved next to the existing file.")).FontSize(px(t, fsCaption)).TextColor(k.Text2)
-		ui.Scroll(c.Key("integ-mcp-diff-scroll")).MaxHeight(px(t, 220)).
-			Padding(px(t, sp2)).Radius(px(t, radiusControl)).Background(k.Subtle).Border(1, k.Line).
+		ui.Text(i18n.T("A backup will be saved next to the existing file.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
+		ui.ScrollView().Key("integ-mcp-diff-scroll").Style(style.MaxHeight(px(t, 220)), style.Padding(px(t, sp2)), style.Radius(px(t, radiusControl)), style.Background(k.Subtle), style.BorderWidth(1), style.BorderColor(k.Line)).
 			Children(func() {
-				ui.Text(c, a.mcpPrev.Diff).FontSize(px(t, fsMicro)).Selectable()
+				ui.Text(a.mcpPrev.Diff).Style(style.FontSize(px(t, fsMicro))).Selectable()
 			})
 	}, func() {
-		ui.Spacer(c)
-		if ui.Button(c.Key("integ-mcp-prev-cancel"), i18n.T("Cancel")).Clicked() {
+		ui.Spacer()
+		ui.Button(i18n.T("Cancel")).Key("integ-mcp-prev-cancel").OnClick(func() {
 			a.mcpPrevOpen = false
-		}
+		})
 		if a.mcpPrevErr == "" && a.mcpPrev.Changes {
-			if primaryButton(c.Key("integ-mcp-prev-apply"), i18n.T("Apply")).Clicked() {
+			primaryButton(i18n.T("Apply")).OnClick(func() {
 				clientID := a.mcpPrevClient
 				cmd := agentsetup.DefaultCommand(ctlbridge.CtlPath(a.resourcesDir))
 				a.mcpPrevOpen = false
 				a.applyMCPConfig(clientID, cmd)
-			}
+			})
 		}
 	})
 }

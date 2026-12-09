@@ -226,6 +226,8 @@ func newTestApp(t *testing.T) (*app, *fakeSupervisor, *ui.Tester) {
 	return newTestAppIn(t, testDir(t))
 }
 
+var testApps = map[*ui.Tester]*app{}
+
 // newTestAppIn is newTestApp over the library in dir, which may hold one
 // from an earlier "run".
 func newTestAppIn(t *testing.T, dir string) (*app, *fakeSupervisor, *ui.Tester) {
@@ -248,7 +250,14 @@ func newTestAppIn(t *testing.T, dir string) (*app, *fakeSupervisor, *ui.Tester) 
 	a.connectUpdates()
 	a.startHelper()
 	t.Cleanup(a.quit)
-	return a, fs, ui.NewTester(a.view, windowWidth, windowHeight)
+	tt := ui.NewTester(a.view, windowWidth, windowHeight)
+	testApps[tt] = a
+	t.Cleanup(func() {
+		delete(testApps, tt)
+		a.uiCtx = nil
+		tt.Close()
+	})
+	return a, fs, tt
 }
 
 // requireCJKFont fails a test that measures Chinese text's pixels when
@@ -384,8 +393,8 @@ func guessWidth(k ovSized) float32 { w, _ := guessText(k); return w }
 
 // hudTester tests a view of a floating window (floating.go), whose text
 // is drawn as hudContent draws it.
-func hudTester(view func(*ui.Context), w, h int) *ui.Tester {
-	tt := ui.NewTester(view, w, h)
+func hudTester(view func(), w, h int) *ui.Tester {
+	tt := ui.NewTester(view, float32(w), float32(h))
 	tt.SetFontSmoothing(hudSmoothing)
 	return tt
 }

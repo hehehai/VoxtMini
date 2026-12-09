@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -17,8 +18,9 @@ import (
 
 // ---- Models ----
 
-func (a *app) featureModels(c *ui.Context, feature string) {
-	t := c.Theme()
+func (a *app) featureModels(feature string) {
+	c := ui.Current()
+	t := curTheme(c)
 	p := uitext.FeaturePrefix(feature)
 	u := a.fui(feature)
 	f := featureOf(a.prefs, feature)
@@ -36,35 +38,35 @@ func (a *app) featureModels(c *ui.Context, feature string) {
 		u.svcSeen = seen
 		u.asr, u.llm = modelLabel(readyA, f.ASR, autoA), modelLabel(readyL, f.LLM, autoL)
 	}
-	sectionTitleTip(c, i18n.T("Models"), i18n.T("Automatic: the best installed local model. A remote service is used only if you choose it."))
+	sectionTitleTip(i18n.T("Models"), i18n.T("Automatic: the best installed local model. A remote service is used only if you choose it."))
 	opened := false // one "Open Models" per page
 	openModels := func() {
 		if opened {
 			return
 		}
 		opened = true
-		if ui.Button(c.Key(p+"-open-models"), i18n.T("Open Models")).Clicked() {
+		ui.Button(i18n.T("Open Models")).Key(p + "-open-models").OnClick(func() {
 			a.navigate(modelsPath)
-		}
+		})
 	}
 	mA, okA := local.Choose(allA, f.ASR)
 	mL, okL := local.Choose(allL, f.LLM)
 	if !okA {
 		switch feature {
 		case hotkey.Translate:
-			notice(c, p+"-no-asr", noticeInfo, i18n.T("No speech model: only selected text can be translated."), "", openModels, nil)
+			notice(p+"-no-asr", noticeInfo, i18n.T("No speech model: only selected text can be translated."), "", openModels, nil)
 		case hotkey.Rewrite:
-			notice(c, p+"-no-asr", noticeWarn, i18n.T("No speech model installed."), "", openModels, nil)
+			notice(p+"-no-asr", noticeWarn, i18n.T("No speech model installed."), "", openModels, nil)
 		default:
-			notice(c, p+"-no-asr", noticeWarn, i18n.T("No speech model installed."), "", openModels, nil)
+			notice(p+"-no-asr", noticeWarn, i18n.T("No speech model installed."), "", openModels, nil)
 		}
 	}
 	if !okL {
 		switch feature {
 		case hotkey.Translate:
-			notice(c, p+"-no-llm", noticeWarn, i18n.T("No language model installed."), "", openModels, nil)
+			notice(p+"-no-llm", noticeWarn, i18n.T("No language model installed."), "", openModels, nil)
 		case hotkey.Rewrite:
-			notice(c, p+"-no-llm", noticeWarn, i18n.T("No language model installed."), "", openModels, nil)
+			notice(p+"-no-llm", noticeWarn, i18n.T("No language model installed."), "", openModels, nil)
 		}
 	}
 	var asrLabel, llmLabel string
@@ -76,29 +78,33 @@ func (a *app) featureModels(c *ui.Context, feature string) {
 	default:
 		asrLabel, llmLabel = i18n.T("Speech model for Transcribe"), i18n.T("Language model for Transcribe")
 	}
-	settingRow(c, p+"-asr", i18n.T("Speech recognition"), "", func() {
-		sel := ui.Select(c.Key(p+"-asr-sel"), &u.asr, optsA).Label(asrLabel).Width(px(t, 260)).Shrink(1).MinWidth(px(t, 160)).Disabled(len(allA) == 0)
-		if sel.Changed() {
-			id := modelID(optsA, readyA, u.asr)
+	settingRow(p+"-asr", i18n.T("Speech recognition"), "", func() {
+		asrSig := bindSig(a, &u.asr)
+		ui.Select(asrSig, optsA).Key(p+"-asr-sel").Label(asrLabel).Style(style.Width(px(t, 260)), style.Shrink(1), style.MinWidth(px(t, 160))).Disabled(len(allA) == 0).OnChange(func() {
+			v := asrSig.Get()
+			u.asr = v
+			id := modelID(optsA, readyA, v)
 			a.updateSettings(func(s *settings.Settings) { setFeatureModel(s, local.ASR, feature, id) })
-		}
+		})
 	})
 	if okA && mA.Remote {
-		notice(c, p+"-remote-asr", noticeInfo, i18n.T("Your recordings are sent to %s to be recognised.", modelChoice(mA)), "", nil, nil)
+		notice(p+"-remote-asr", noticeInfo, i18n.T("Your recordings are sent to %s to be recognised.", modelChoice(mA)), "", nil, nil)
 	}
-	settingRow(c, p+"-llm", i18n.T("Language model"), "", func() {
-		sel := ui.Select(c.Key(p+"-llm-sel"), &u.llm, optsL).Label(llmLabel).Width(px(t, 260)).Shrink(1).MinWidth(px(t, 160)).
-			Disabled(len(allL) == 0 || !enhance)
-		if sel.Changed() {
-			id := modelID(optsL, readyL, u.llm)
+	settingRow(p+"-llm", i18n.T("Language model"), "", func() {
+		llmSig := bindSig(a, &u.llm)
+		ui.Select(llmSig, optsL).Key(p+"-llm-sel").Label(llmLabel).Style(style.Width(px(t, 260)), style.Shrink(1), style.MinWidth(px(t, 160))).
+			Disabled(len(allL) == 0 || !enhance).OnChange(func() {
+			v := llmSig.Get()
+			u.llm = v
+			id := modelID(optsL, readyL, v)
 			a.updateSettings(func(s *settings.Settings) { setFeatureModel(s, local.LLM, feature, id) })
-		}
+		})
 	})
 	if okL && mL.Remote && enhance {
-		notice(c, p+"-remote-llm", noticeInfo, i18n.T("Recognised and selected text is sent to %s.", modelChoice(mL)), "", nil, nil)
+		notice(p+"-remote-llm", noticeInfo, i18n.T("Recognised and selected text is sent to %s.", modelChoice(mL)), "", nil, nil)
 	}
 	if feature == hotkey.Transcribe && !okL && enhance {
-		notice(c, "tr-no-llm", noticeInfo, i18n.T("No language model: the text is typed as recognised."), "", openModels, nil)
+		notice("tr-no-llm", noticeInfo, i18n.T("No language model: the text is typed as recognised."), "", openModels, nil)
 	}
 }
 
@@ -147,28 +153,34 @@ func modelID(opts []string, ready []local.Model, label string) string {
 
 // ---- Clean-up ----
 
-func (a *app) trEnhance(c *ui.Context) {
-	sectionTitle(c, i18n.T("Clean-up"))
+func (a *app) trEnhance() {
+	sectionTitle(i18n.T("Clean-up"))
 	f := &a.prefs.Features.Transcribe
-	settingRow(c, "tr-enhance", i18n.T("Clean up with a language model"),
+	settingRow("tr-enhance", i18n.T("Clean up with a language model"),
 		i18n.T("If the model fails or is slow, the recognised text is typed."), func() {
-			if ui.Switch(c.Key("tr-enhance-switch"), &f.Enhance).Label(i18n.T("Clean up with a language model")).Changed() {
-				on := f.Enhance
+			sig := bindSig(a, &f.Enhance)
+			ui.Switch(sig, "").Key("tr-enhance-switch").Label(i18n.T("Clean up with a language model")).OnChange(func() {
+				on := sig.Get()
+				f.Enhance = on
 				a.updateSettings(func(s *settings.Settings) { s.Features.Transcribe.Enhance = on })
-			}
+			})
 		})
-	settingRow(c, "tr-cleanup", i18n.T("Basic clean-up"),
+	settingRow("tr-cleanup", i18n.T("Basic clean-up"),
 		i18n.T("Removes fillers, fixes punctuation, turns spoken \"comma\" or \"new line\" into marks."), func() {
-			if ui.Switch(c.Key("tr-cleanup-switch"), &f.Cleanup).Label(i18n.T("Basic clean-up")).Disabled(!f.Enhance).Changed() {
-				on := f.Cleanup
+			sig := bindSig(a, &f.Cleanup)
+			ui.Switch(sig, "").Key("tr-cleanup-switch").Label(i18n.T("Basic clean-up")).Disabled(!f.Enhance).OnChange(func() {
+				on := sig.Get()
+				f.Cleanup = on
 				a.updateSettings(func(s *settings.Settings) { s.Features.Transcribe.Cleanup = on })
-			}
+			})
 		})
-	settingRow(c, "tr-structure", i18n.T("Structure"),
+	settingRow("tr-structure", i18n.T("Structure"),
 		i18n.T("Lists for steps or items, paragraphs for a long text."), func() {
-			if ui.Switch(c.Key("tr-structure-switch"), &f.Structure).Label(i18n.T("Structure")).Disabled(!f.Enhance).Changed() {
-				on := f.Structure
+			sig := bindSig(a, &f.Structure)
+			ui.Switch(sig, "").Key("tr-structure-switch").Label(i18n.T("Structure")).Disabled(!f.Enhance).OnChange(func() {
+				on := sig.Get()
+				f.Structure = on
 				a.updateSettings(func(s *settings.Settings) { s.Features.Transcribe.Structure = on })
-			}
+			})
 		})
 }

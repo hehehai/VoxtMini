@@ -59,7 +59,7 @@ func withApple(fs *fakeSupervisor, sim *helpertest.AppleSim) {
 
 func TestAppleModelsPage(t *testing.T) {
 	a, fs, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 2400)
+	tt.Resize(windowWidth, 2400)
 	a.navigate(modelsPath)
 	if has(tt, "Built into macOS") || has(tt, "Apple Speech") {
 		t.Fatal("Apple's models shown by a helper without them")

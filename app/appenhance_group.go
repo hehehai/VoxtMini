@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/compose"
@@ -33,35 +34,39 @@ func (a *app) aeSyncFields(g appctx.Group) {
 	p.keyCustom, p.keyErr = false, ""
 	p.keyText = g.AutoKey
 	p.keySel = uitext.AutoKeyLabel(g.AutoKey)
+	a.syncSignals()
 }
 
-func (a *app) aeDetail(c *ui.Context, g appctx.Group) {
-	t := c.Theme()
+func (a *app) aeDetail(g appctx.Group) {
+	c := ui.Current()
+	t := curTheme(c)
 	p := &a.aePage
 	a.aeSyncFields(g)
-	card(c.Key("ae-group")).Children(func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			in := ui.TextInput(c.Key("ae-name"), &p.name).Label(i18n.T("Group name")).Placeholder(i18n.T("Group name")).Grow(1).MinWidth(0)
-			if in.Changed() {
-				name := p.name
+	card().Key("ae-group-card").Children(func() {
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
+			nameSig := bindSig(a, &p.name)
+			ui.TextInput(nameSig).Placeholder(i18n.T("Group name")).OnChange(func() {
+				name := nameSig.Peek()
+				p.name = name
 				a.updateGroup(g.ID, func(g *appctx.Group) { g.Name = name })
-			}
-			on := g.Enabled // derived: committed in OnChange, while it holds the new value
-			ui.Switch(c.Key("ae-enabled"), &on).Label(i18n.T("Group on")).Tooltip(i18n.T("Group on")).OnChange(func() {
-				v := on
+			}).Key("ae-name").Label(i18n.T("Group name")).Style(s.Grow(1), s.MinWidth(0))
+			onSig := ui.NewSignal(g.Enabled)
+			ui.Switch(onSig, "").Key("ae-enabled").Label(i18n.T("Group on")).Tooltip(i18n.T("Group on")).OnChange(func() {
+				v := onSig.Peek()
 				a.updateGroup(g.ID, func(g *appctx.Group) { g.Enabled = v })
 			})
-			moreMenu(c.Key("ae-more"), "", func(m *ui.Menu) {
-				if m.Item(i18n.T("Delete the group")).Chosen() {
+			moreMenu("", func(m *ui.Menu) {
+				m.Item(i18n.T("Delete the group")).OnClick(func() {
 					p.delAsk = true
-				}
-			})
+					a.bump()
+				})
+			}).Key("ae-more")
 		})
 		// The features it applies to.
-		ui.Row(c).Wrap().GapX(px(t, sp4)).GapY(px(t, sp1)).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(px(t, 6)).AlignItems(ui.Start).Children(func() {
+		ui.Row().Style(s.Wrap(true), s.GapX(px(t, sp4)), s.GapY(px(t, sp1)), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(px(t, 6)), s.Align(s.Start)).Children(func() {
 				label := i18n.T("Applies to")
-				labelTip(c, caption(c, label), label, px(t, fsCaption), 400, i18n.T("Translate is off by default: a scene's tone rarely fits a translation."))
+				labelTip(caption(label), label, px(t, fsCaption), 400, i18n.T("Translate is off by default: a scene's tone rarely fits a translation."))
 			})
 			for _, f := range []struct {
 				key, label string
@@ -72,135 +77,152 @@ func (a *app) aeDetail(c *ui.Context, g appctx.Group) {
 				{"ae-f-translate", i18n.T("Translate"), func(f appctx.Features) bool { return f.Translate }, func(f *appctx.Features, v bool) { f.Translate = v }},
 				{"ae-f-rewrite", i18n.T("Rewrite"), func(f appctx.Features) bool { return f.Rewrite }, func(f *appctx.Features, v bool) { f.Rewrite = v }},
 			} {
-				v := f.get(g.Features)
+				vSig := ui.NewSignal(f.get(g.Features))
 				set := f.set
-				ui.Checkbox(c.Key(f.key), &v, f.label).Label(i18n.T("Use the group for %s", f.label)).OnChange(func() {
-					on := v
+				ui.Checkbox(vSig, f.label).Key(f.key).Label(i18n.T("Use the group for %s", f.label)).OnChange(func() {
+					on := vSig.Peek()
 					a.updateGroup(g.ID, func(g *appctx.Group) { set(&g.Features, on) })
 				})
 			}
 		})
 	})
-	a.aeScene(c, g)
-	a.aeApps(c, g)
-	a.aeURLs(c, g)
-	a.aeAutoKey(c, g)
+	a.aeScene(g)
+	a.aeApps(g)
+	a.aeURLs(g)
+	a.aeAutoKey(g)
 }
 
 // aeScene is the scene prompt.
-func (a *app) aeScene(c *ui.Context, g appctx.Group) {
-	t := c.Theme()
+func (a *app) aeScene(g appctx.Group) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := &a.aePage
-	sectionTitleTip(c, i18n.T("Scene prompt"), i18n.T("Added to the features' prompts, never instead of them."))
-	in := ui.TextArea(c.Key("ae-prompt"), &p.prompt).Label(i18n.T("Scene prompt of the group")).
-		Placeholder(i18n.T("For example: this is a team chat; keep it short and casual, no greetings or sign-offs.")).MinHeight(px(t, 88))
-	if in.Changed() {
-		v := p.prompt
-		a.updateGroup(g.ID, func(g *appctx.Group) { g.Prompt = v })
-	}
-	ui.Row(c.Key("ae-vars")).Wrap().Gap(px(t, sp1)).AlignItems(ui.Center).Children(func() {
-		caption(c, i18n.T("Variables:"))
+	sectionTitleTip(i18n.T("Scene prompt"), i18n.T("Added to the features' prompts, never instead of them."))
+	promptSig := bindSig(a, &p.prompt)
+	ui.TextArea(promptSig).
+		Placeholder(i18n.T("For example: this is a team chat; keep it short and casual, no greetings or sign-offs.")).
+		OnChange(func() {
+			v := promptSig.Peek()
+			p.prompt = v
+			a.updateGroup(g.ID, func(g *appctx.Group) { g.Prompt = v })
+		}).Key("ae-prompt").Label(i18n.T("Scene prompt of the group")).
+		Style(s.MinHeight(px(t, 88)))
+	ui.Row().Key("ae-vars").Style(s.Wrap(true), s.Gap(px(t, sp1)), s.Align(s.Center)).Children(func() {
+		caption(i18n.T("Variables:"))
 		for _, name := range compose.VariableNames {
 			token := "{{" + name + "}}"
-			b := ui.ButtonBase(c.Key("ae-var-"+name)).Padding(px(t, 2), px(t, 6)).Radius(px(t, radiusChip)).Background(k.Hover).
-				Label(token).Tooltip(variableInfo(name)).Shrink(0)
-			if b.Hovered() {
-				b.Background(k.Pressed)
-			}
+			b := ui.ButtonBase().Key("ae-var-"+name).Style(
+				s.Padding(px(t, 2), px(t, 6)),
+				s.Radius(px(t, radiusChip)),
+				s.Background(k.Hover),
+				s.Hover(s.Background(k.Pressed)),
+				s.NoShrink(true),
+			).Label(token).Tooltip(variableInfo(name))
 			b.Children(func() {
-				ui.Text(c, token).FontSize(px(t, fsCaption)).Font("monospace").SingleLine()
+				ui.Text(token).Style(s.FontSize(px(t, fsCaption)), s.Font("monospace"), s.SingleLine(true))
 			})
-			if b.Clicked() {
-				c.Services().WriteClipboard(token)
+			b.OnClick(func() {
+				c.WriteClipboard(token)
 				a.toast(i18n.T("Copied"))
-			}
+			})
 		}
 	})
 }
 
 // aeApps are the member apps.
-func (a *app) aeApps(c *ui.Context, g appctx.Group) {
-	t := c.Theme()
+func (a *app) aeApps(g appctx.Group) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := &a.aePage
-	if sectionTitleAdd(c, "ae-add-app", i18n.T("Apps"), i18n.T("A browser here covers the websites no group's rule matches."), i18n.T("Add apps")) {
+	sectionTitleAdd("ae-add-app", i18n.T("Apps"), i18n.T("A browser here covers the websites no group's rule matches."), i18n.T("Add apps"), func() {
 		p.appsOpen, p.appsQuery, p.bundleIn = true, "", ""
 		a.loadApps()
-	}
-	card(c.Key("ae-apps")).Gap(px(t, sp1)).Children(func() {
+		a.bump()
+	})
+	card().Style(s.Gap(px(t, sp1))).Children(func() {
 		if len(g.Apps) == 0 {
-			caption(c, i18n.T("No apps yet."))
+			caption(i18n.T("No apps yet."))
 		}
 		for i, m := range g.Apps {
-			ui.Row(c.Key("ae-app-" + m.BundleID)).Gap(px(t, sp2)).AlignItems(ui.Center).MinHeight(px(t, 28)).Children(func() {
-				a.appIcon(c, proto.AppRef{BundleID: m.BundleID, Path: a.appPath(m.BundleID)}, 20, true)
+			ui.Row().Key("ae-app-"+m.BundleID).Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.MinHeight(px(t, 28))).Children(func() {
+				a.appIcon(proto.AppRef{BundleID: m.BundleID, Path: a.appPath(m.BundleID)}, 20, true)
 				name := m.Name
 				if name == "" {
 					name = m.BundleID
 				}
-				ui.Text(c, name).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-				truncText(c, m.BundleID).FontSize(px(t, fsCaption)).TextColor(k.Text3).Grow(1)
+				ui.Text(name).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+				truncText(m.BundleID).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.Grow(1))
 				if appctx.IsBrowser(m.BundleID, a.prefs.AppEnhancement.Browsers) {
-					tagChip(c, i18n.T("Browser"))
+					tagChip(i18n.T("Browser"))
 				}
-				if iconButton(c.Key("remove"), icons.Close, i18n.T("Remove %s", name)).Clicked() {
+				iconButton(icons.Close, i18n.T("Remove %s", name)).OnClick(func() {
 					idx := i
 					a.updateGroup(g.ID, func(g *appctx.Group) {
 						if idx < len(g.Apps) {
 							g.Apps = slices.Delete(g.Apps, idx, idx+1)
 						}
 					})
-				}
+				})
 			})
 		}
 	})
 }
 
 // aeURLs are the website rules.
-func (a *app) aeURLs(c *ui.Context, g appctx.Group) {
-	t := c.Theme()
+func (a *app) aeURLs(g appctx.Group) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := &a.aePage
-	sectionTitleTip(c, i18n.T("Websites"), i18n.T("A site (github.com), a path (github.com/acme/*) or subdomains (*.notion.so). The most specific rule wins."))
-	card(c.Key("ae-urls")).Gap(px(t, sp1)).Children(func() {
+	sectionTitleTip(i18n.T("Websites"), i18n.T("A site (github.com), a path (github.com/acme/*) or subdomains (*.notion.so). The most specific rule wins."))
+	card().Style(s.Gap(px(t, sp1))).Children(func() {
 		if len(g.URLs) == 0 {
-			caption(c, i18n.T("No website rules yet."))
+			caption(i18n.T("No website rules yet."))
 		}
 		for i, u := range g.URLs {
-			ui.Row(c.Key(fmt.Sprintf("ae-url-%d", i))).Gap(px(t, sp2)).AlignItems(ui.Center).MinHeight(px(t, 28)).Children(func() {
-				ui.Icon(c, icons.LinkMinimalistic2.Linear).Size(px(t, 16), px(t, 16)).TextColor(k.Text2).Shrink(0)
-				ui.Text(c, u).Font("monospace").FontSize(px(t, fsCaption)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			ui.Row().Key(fmt.Sprintf("ae-url-%d", i)).Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.MinHeight(px(t, 28))).Children(func() {
+				ui.Icon(icons.LinkMinimalistic2.Linear).Style(s.Width(px(t, 16)), s.Height(px(t, 16)), s.TextColor(k.Text2), s.NoShrink(true))
+				ui.Text(u).Style(s.Font("monospace"), s.FontSize(px(t, fsCaption)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				canon := appctx.CanonicalPattern(u)
 				if err := appctx.CheckPattern(u); err != nil {
-					iconMark(c, icons.DangerTriangle, k.Warning, uitext.PatternErrorText(err))
+					iconMark(icons.DangerTriangle, k.Warning, uitext.PatternErrorText(err))
 				} else if canon != strings.ToLower(strings.TrimSpace(u)) {
-					truncText(c, i18n.T("matches %s", canon)).FontSize(px(t, fsCaption)).TextColor(k.Text3)
+					truncText(i18n.T("matches %s", canon)).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3))
 				}
-				ui.Spacer(c)
-				if iconButton(c.Key("remove"), icons.Close, i18n.T("Remove %s", u)).Clicked() {
+				ui.Spacer()
+				iconButton(icons.Close, i18n.T("Remove %s", u)).OnClick(func() {
 					idx := i
 					a.updateGroup(g.ID, func(g *appctx.Group) {
 						if idx < len(g.URLs) {
 							g.URLs = slices.Delete(g.URLs, idx, idx+1)
 						}
 					})
-				}
+				})
 			})
 		}
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			in := ui.TextInput(c.Key("ae-url-in"), &p.urlIn).Label(i18n.T("New website rule")).Placeholder("github.com/acme/*").
-				Font("monospace").Grow(1).MinWidth(0).MaxWidth(px(t, 360))
-			if in.Changed() {
-				p.urlErr = ""
-			}
-			add := ui.Button(c.Key("ae-url-add"), i18n.T("Add")).Label(i18n.T("Add the website rule")).Disabled(strings.TrimSpace(p.urlIn) == "")
-			if add.Clicked() || in.Submitted() {
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
+			urlSig := bindSig(a, &p.urlIn)
+			addURL := func() {
+				p.urlIn = urlSig.Peek()
 				a.aeAddURL(g)
+				a.bump()
 			}
+			ui.TextInput(urlSig).Placeholder("github.com/acme/*").OnSubmit(addURL).OnChange(func() {
+				p.urlIn = urlSig.Peek()
+				if p.urlErr != "" {
+					p.urlErr = ""
+					a.bump()
+				}
+			}).Key("ae-url-in").Label(i18n.T("New website rule")).
+				Style(s.Font("monospace"), s.Grow(1), s.MinWidth(0), s.MaxWidth(px(t, 360)))
+			ui.Button(i18n.T("Add")).Key("ae-url-add").Label(i18n.T("Add the website rule")).Disabled(func() bool {
+				return strings.TrimSpace(urlSig.Get()) == ""
+			}).OnClick(addURL)
 		})
 		if p.urlErr != "" {
-			warnLine(c, p.urlErr)
+			warnLine(p.urlErr)
 		}
 	})
 }
@@ -228,11 +250,12 @@ func (a *app) aeAddURL(g appctx.Group) {
 var autoKeys = []string{"Return", "Command+Return", "Shift+Return", "Control+Return", "Option+Return"}
 
 // aeAutoKey is the key after inserting.
-func (a *app) aeAutoKey(c *ui.Context, g appctx.Group) {
-	t := c.Theme()
+func (a *app) aeAutoKey(g appctx.Group) {
+	c := ui.Current()
+	t := curTheme(c)
 	p := &a.aePage
-	sectionTitle(c, i18n.T("After inserting"))
-	settingRow(c, "ae-key", i18n.T("Press a key"), i18n.T("Not pressed when the result shows in the answer card."), func() {
+	sectionTitle(i18n.T("After inserting"))
+	settingRow("ae-key", i18n.T("Press a key"), i18n.T("Not pressed when the result shows in the answer card."), func() {
 		opts := []string{i18n.T("None")}
 		byLabel := map[string]string{i18n.T("None"): ""}
 		for _, k := range autoKeys {
@@ -251,31 +274,39 @@ func (a *app) aeAutoKey(c *ui.Context, g appctx.Group) {
 		} else if !slices.Contains(opts, p.keySel) {
 			p.keySel = uitext.AutoKeyLabel(g.AutoKey)
 		}
-		if ui.Select(c.Key("ae-key-sel"), &p.keySel, opts).Label(i18n.T("Key after inserting")).Width(px(t, 180)).Changed() {
+		selSig := bindSig(a, &p.keySel)
+		ui.Select(selSig, opts).Key("ae-key-sel").Label(i18n.T("Key after inserting")).Style(s.Width(px(t, 180))).OnChange(func() {
+			p.keySel = selSig.Peek()
 			if p.keySel == i18n.T("Custom") {
 				p.keyCustom, p.keyText, p.keyErr = true, g.AutoKey, ""
+				a.bump()
 				return
 			}
 			keys := byLabel[p.keySel]
 			p.keyCustom, p.keyErr = false, ""
 			a.updateGroup(g.ID, func(g *appctx.Group) { g.AutoKey = keys })
-		}
+		})
 	})
 	if p.keyCustom {
-		in := ui.TextInput(c.Key("ae-key-custom"), &p.keyText).Placeholder("Command+Return").Label(i18n.T("Custom key after inserting")).Font("monospace").MaxWidth(px(t, 300))
-		if in.Submitted() || in.Changed() && !in.Focused() {
+		textSig := bindSig(a, &p.keyText)
+		commit := func() {
+			p.keyText = textSig.Peek()
 			if _, err := appctx.ParseAutoKey(p.keyText); err != nil || strings.TrimSpace(p.keyText) == "" {
 				p.keyErr = i18n.T("One key, with modifiers or not: Return, Command+Return, Tab.")
+				a.bump()
 			} else {
 				keys := appctx.CanonicalAutoKey(p.keyText)
 				p.keyErr, p.keyCustom, p.keySel = "", false, uitext.AutoKeyLabel(keys)
 				a.updateGroup(g.ID, func(g *appctx.Group) { g.AutoKey = keys })
 			}
 		}
+		ui.TextInput(textSig).Placeholder("Command+Return").OnSubmit(commit).OnChange(func() {
+			p.keyText = textSig.Peek()
+		}).Key("ae-key-custom").Label(i18n.T("Custom key after inserting")).Style(s.Font("monospace"), s.MaxWidth(px(t, 300))).OnFocusLeave(commit)
 		if p.keyErr != "" {
-			warnLine(c, p.keyErr)
+			warnLine(p.keyErr)
 		} else {
-			caption(c, i18n.T("Type the keys and press Return: Command+Return, Control+Return, Tab."))
+			caption(i18n.T("Type the keys and press Return: Command+Return, Control+Return, Tab."))
 		}
 	}
 }

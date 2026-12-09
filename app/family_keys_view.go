@@ -7,6 +7,7 @@ package main
 import (
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -17,41 +18,48 @@ import (
 // sharedKeyOffer is "Use the DeepSeek key from AudioSmith (sk-…a1b2)"
 // with Use this key and Enter another key, in place of the key field: the
 // key is read only when the user clicks.
-func (a *app) sharedKeyOffer(c *ui.Context, name string) {
-	t := c.Theme()
+func (a *app) sharedKeyOffer(name string) {
+	c := ui.Current()
+	t := curTheme(c)
 	d := &a.rmDlg
 	e := d.fam.offer
 	text := i18n.T("Use the %s key from %s (%s)", name, actnow.AppName(e.AddedBy), e.Hint)
-	fieldInfo(c, uitext.KeyLabel(d.kind, d.id), "", func() {
-		banner(c, icons.KeyMinimalisticSquare, tok(t).Text2, text, func() {
-			if ui.Button(c.Key("rm-shared-use"), i18n.T("Use this key")).Shrink(0).Clicked() {
+	fieldInfo(uitext.KeyLabel(d.kind, d.id), "", func() {
+		banner(icons.KeyMinimalisticSquare, tok(t).Text2, text, func() {
+			ui.Button(i18n.T("Use this key")).Key("rm-shared-use").Style(s.NoShrink(true)).OnClick(func() {
 				a.useSharedKey()
-			}
-			if ghostButton(c.Key("rm-shared-other"), i18n.T("Enter another key")).Shrink(0).Clicked() {
+			})
+			ghostButton(i18n.T("Enter another key")).Key("rm-shared-other").Style(s.NoShrink(true)).OnClick(func() {
 				d.fam.other = true
-			}
-		}).Shrink(0)
+				a.bump()
+			})
+		}).Style(s.NoShrink(true))
 	})
 }
 
 // sharedKeyNotes go under the key field: the key chosen from the family,
 // and the checkbox that shares the key with the other ActNow apps.
-func (a *app) sharedKeyNotes(c *ui.Context, mask string) {
+func (a *app) sharedKeyNotes(mask string) {
+	c := ui.Current()
 	t := c.Theme()
 	d := &a.rmDlg
 	f := &d.fam
 	if f.chosen && strings.TrimSpace(d.key) == "" && f.offer != nil {
-		caption(c, i18n.T("Uses the key from %s (%s).", actnow.AppName(f.offer.AddedBy), f.offer.Hint))
+		caption(i18n.T("Uses the key from %s (%s).", actnow.AppName(f.offer.AddedBy), f.offer.Hint))
 	}
 	if !a.shareShown(mask) {
 		return
 	}
-	ui.Row(c.Key("rm-share")).Gap(px(t, 6)).AlignItems(ui.Center).Children(func() {
-		ui.Checkbox(c.Key("rm-share-box"), &f.share, i18n.T("Let other ActNow apps on this Mac use this key")).Shrink(1)
-		infoTip(c, i18n.T("Changing it here changes it in every ActNow app that uses it.")).Shrink(0)
+	ui.Row().Key("rm-share").Style(s.Gap(px(t, 6)), s.Align(s.Center)).Children(func() {
+		shareSig := bindSig(a, &f.share)
+		ui.Checkbox(shareSig, i18n.T("Let other ActNow apps on this Mac use this key")).Key("rm-share-box").Style(s.Shrink(1)).OnChange(func() {
+			f.share = shareSig.Get()
+			a.bump()
+		})
+		infoTip(i18n.T("Changing it here changes it in every ActNow app that uses it.")).Style(s.NoShrink(true))
 	})
 	if f.share && f.ref != "" && strings.TrimSpace(d.key) != "" && len(f.others) > 0 {
-		caption(c, i18n.T("Also updates it in %s.", strings.Join(f.others, ", ")))
+		caption(i18n.T("Also updates it in %s.", strings.Join(f.others, ", ")))
 	}
 }
 

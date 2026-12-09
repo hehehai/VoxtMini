@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/overlay/layout"
@@ -118,49 +119,54 @@ var ovPreviewBackground = sync.OnceValue(func() *ui.Bitmap {
 })
 
 // overlayPreview is the preview: its switch, then the stage.
-func (a *app) overlayPreview(c *ui.Context) {
-	t := c.Theme()
+func (a *app) overlayPreview() {
+	c := ui.Current()
+	t := curTheme(c)
 	f := &a.settingsForm.ovStyle
 	f.preview = min(max(f.preview, 0), ovPreviewStates-1)
-	ui.Column(c.Key("ov-preview-group")).Gap(px(t, sp2)).Shrink(0).Children(func() {
-		segmentedFit(c.Key("ov-preview-state"), &f.preview, ovPreviewLabels()...).Label(i18n.T("Preview state"))
-		a.overlayStage(c)
+	ui.Column().Key("ov-preview-group").Style(style.Gap(px(t, sp2)), style.NoShrink(true)).Children(func() {
+		segmentedFit(bindSig(a, &f.preview), ovPreviewLabels()...).Key("ov-preview-seg").Label(i18n.T("Preview state")).OnChange(func() {
+			f.preview = bindSig(a, &f.preview).Get()
+			a.bump()
+		})
+		a.overlayStage()
 	})
 }
 
 // overlayStage is the strip of desktop and the overlay on it, in the
 // state chosen, scaled to the section's width (as last laid out).
-func (a *app) overlayStage(c *ui.Context) {
+func (a *app) overlayStage() {
 	f := &a.settingsForm.ovStyle
 	o := a.prefs.Overlay
 	s := float32(0.8)
 	if f.previewW > 0 {
 		s = min(max(f.previewW/ovStageW, ovStageMinScale), 1)
 	}
-	box := ui.Box(c.Key("ov-preview")).FillWidth().MinWidth(0).Height(float32(math.Round(float64(ovStageH * s)))).Shrink(0).
-		Radius(radiusCard).Clip().Background(ui.RGB(40, 90, 170)).Role(ui.RoleGroup).Label(i18n.T("Preview of the overlay"))
+	box := ui.Box().Key("ov-preview").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(float32(math.Round(float64(ovStageH*s)))), style.NoShrink(true), style.Radius(radiusCard), style.Overflow(style.Clip), style.Background(style.RGB(40, 90, 170))).Role(ui.RoleGroup).Label(i18n.T("Preview of the overlay"))
 	f.previewW = box.Bounds().W
 	box.Children(func() {
 		if bg := ovPreviewBackground(); bg != nil {
-			ui.Image(c, bg).Absolute().Left(0).Top(0).Right(0).Bottom(0).Fit(ui.Cover)
+			ui.Image(bg).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
 		}
 		stageW := max(f.previewW/s, ovStageW)
-		stage := ui.Box(c.Key("ov-preview-stage")).Absolute().Top(0).Left(0).Size(stageW, ovStageH).TransformOrigin(0, 0).Scale(s, s)
+		stage := ui.Box().Key("ov-preview-stage").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(stageW), style.Height(ovStageH), style.Origin(0, 0), style.Scale(s))
 		stage.Children(func() {
-			old := c.Theme()
-			c.SetTheme(overlayTheme())
-			a.previewFace(c, o, f.preview)
-			c.SetTheme(old)
+			ui.Themed(overlayTheme()).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				a.previewFace(o, f.preview)
+			})
 		})
 		// Over it all, it takes the clicks: nothing in the preview runs.
-		ui.Box(c.Key("ov-preview-cover")).Absolute().Top(0).Left(0).Right(0).Bottom(0)
+		ui.Box().Key("ov-preview-cover").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
 	})
 }
 
 // previewFace places the overlay's face in state on the stage, where o
 // puts it, and draws it with the overlay's code.
-func (a *app) previewFace(c *ui.Context, o settings.Overlay, state int) {
-	measure := func(k ovSized) (float32, float32) { return c.MeasureText(k.wrap, k.span()) }
+func (a *app) previewFace(o settings.Overlay, state int) {
+	measure := func(k ovSized) (float32, float32) {
+		l := ui.ShapeRichText([]ui.Span{k.span()}, style.Of(style.FontSize(k.size), style.FontWeight(style.Weight(k.weight))), k.wrap)
+		return l.Width, l.Height
+	}
 	var w, h int
 	var draw func()
 	switch state {
@@ -173,15 +179,15 @@ func (a *app) previewFace(c *ui.Context, o settings.Overlay, state int) {
 		}
 		w, h = layout.AnswerW, layout.CardChrome+min(int(math.Ceil(float64(body))), layout.CardBodyMax)
 		draw = func() {
-			faceStyle(ui.Column(c.Key("ov-preview-face")), o, ovAnswer, h).Children(func() {
-				cardFace{v: v, h: h, top: o.Position == "top"}.view(c)
+			faceStyle(ui.Column().Key("ov-preview-face"), o, ovAnswer, h).Children(func() {
+				cardFace{v: v, h: h, top: o.Position == "top"}.view()
 			})
 		}
 	case ovPreviewNotice:
 		n := previewNotice()
 		tw, _ := measure(noticeText(n.text))
 		w, h = layout.NoticeWidth(tw, noticeActionLabel(n.action) != ""), layout.PillH
-		draw = func() { noticeFace(c, n, o, h, faceFit{}, nil) }
+		draw = func() { noticeFace(n, o, h, faceFit{}, nil) }
 	default:
 		mode := ovRecording
 		if state == ovPreviewWorking {
@@ -195,25 +201,25 @@ func (a *app) previewFace(c *ui.Context, o settings.Overlay, state int) {
 			w, h = layout.LiveWidth(row, tw), layout.LiveH
 		}
 		draw = func() {
-			faceStyle(ui.Column(c.Key("ov-preview-face")), o, mode, h).Children(func() {
-				overlayPill(c, s, mode, pillLook{time: o.ShowTime, w: w})
+			faceStyle(ui.Column().Key("ov-preview-face"), o, mode, h).Children(func() {
+				overlayPill(s, mode, pillLook{time: o.ShowTime, w: w})
 			})
 		}
 	}
 	room := max(ovStageH-h-2*ovPreviewInset, 0)
 	off := float32(ovPreviewInset) + float32(room)*float32(min(max(o.Margin, 0), ovMaxMargin)/ovMaxMargin)
-	place := ui.Row(c.Key("ov-preview-place")).Absolute().Left(0).Right(0).Height(float32(h)).Justify(ui.Center)
+	place := ui.Row().Key("ov-preview-place").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Height(float32(h)), style.Justify(style.Center))
 	if o.Position == "top" {
-		place.Top(off)
+		place.Style(style.Top(off))
 	} else {
-		place.Bottom(off)
+		place.Style(style.Bottom(off))
 	}
 	place.Children(func() {
-		ui.Box(c.Key("ov-preview-pill")).Size(float32(w), float32(h)).Shrink(0).Children(func() {
+		ui.Box().Key("ov-preview-pill").Style(style.Width(float32(w)), style.Height(float32(h)), style.NoShrink(true)).Children(func() {
 			// The blur of what is under it (the window's material, on the
 			// Mac), then the face, positioned too to paint over the blur.
-			ui.Box(c).Absolute().Fill().Radius(faceRadius(o, ovModeOf(state), h)).Material(glass.Blur{Radius: 8})
-			ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(draw)
+			ui.Box().Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Radius(faceRadius(o, ovModeOf(state), h))).Material(glass.Blur{Radius: 8})
+			ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).Children(draw)
 		})
 	})
 }

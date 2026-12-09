@@ -57,7 +57,7 @@ func init() {
 func remoteApp(t *testing.T, ring *memKeyring) (*app, *ui.Tester) {
 	t.Helper()
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 2400)
+	tt.Resize(windowWidth, 2400)
 	a.rkeys = remote.NewKeys(ring)
 	a.local = remote.New(remote.Config{Local: readyLocal(), Settings: a.lib.settings.Get, Keys: a.rkeys})
 	return a, tt
@@ -79,6 +79,7 @@ func TestRemotePage(t *testing.T) {
 		}
 	}
 	a.mdTab = 1
+	a.bump()
 	frames(tt)
 	for _, s := range []string{"DeepSeek", "Anthropic", "Ollama", "LM Studio", "oMLX", "Custom (OpenAI-compatible)"} {
 		if !has(tt, s) {

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -50,7 +51,8 @@ type soundsState struct {
 		seq        int    // numbers the previews: a preview's timer ends only its own
 		// playing is the choice a preview plays until playingEnd (the
 		// picker's ▶ in the accent).
-		playing    string
+		playing string
+		pickers map[string]*soundPickerState
 		playingEnd time.Time
 	}
 	soundCat *sounds.Catalog // the family's sounds this build has (nil: none)
@@ -283,27 +285,38 @@ func (a *app) trySound(c cue) {
 }
 
 // soundsRow is the Play sounds row, and under it while on a line per cue.
-func (a *app) soundsRow(c *ui.Context) {
-	t := c.Theme()
-	settingRow(c, "audio-sounds", i18n.T("Play sounds"), "", func() {
-		if ui.Switch(c.Key("audio-sounds-switch"), &a.settingsForm.sounds).Label(i18n.T("Play sounds")).Changed() {
-			on := a.settingsForm.sounds
+func (a *app) soundsRow() {
+	c := ui.Current()
+	t := curTheme(c)
+	settingRow("audio-sounds", i18n.T("Play sounds"), "", func() {
+		sig := bindSig(a, &a.settingsForm.sounds)
+		ui.Switch(sig, "").Key("audio-sounds-switch").Label(i18n.T("Play sounds")).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.sounds = on
 			a.updateSettings(func(s *settings.Settings) { s.Audio.Sounds = on })
-		}
+		})
 	})
 	if !a.settingsForm.sounds {
 		return
 	}
-	ui.Column(c.Key("audio-cues")).Gap(px(t, sp1)).Padding(0, 0, 0, px(t, sp4)).Children(func() {
+	ui.Column().Key("audio-cues").Style(style.Gap(px(t, sp1)), style.Padding(0, 0, 0, px(t, sp4))).Children(func() {
 		for _, cu := range []cue{startCue, stopCue} {
 			ev := cueEvent(cu)
 			label, name := i18n.T("When recording starts"), i18n.T("Start sound")
 			if cu == stopCue {
 				label, name = i18n.T("When recording stops"), i18n.T("Stop sound")
 			}
-			settingRow(c, "audio-cue-"+ev.ID, label, "", func() {
+			settingRow("audio-cue-"+ev.ID, label, "", func() {
 				choice := a.soundPrefs().Choice(ev)
-				soundPicker(c.Key("pick-"+ev.ID), soundPickerSpec{
+				if a.sounds.pickers == nil {
+					a.sounds.pickers = map[string]*soundPickerState{}
+				}
+				st := a.sounds.pickers[ev.ID]
+				if st == nil {
+					st = &soundPickerState{}
+					a.sounds.pickers[ev.ID] = st
+				}
+				soundPicker(soundPickerSpec{
 					Name:      name,
 					Event:     ev,
 					Choice:    choice,
@@ -316,10 +329,11 @@ func (a *app) soundsRow(c *ui.Context) {
 					Stop:      a.stopPreview,
 					Playing:   a.previewPlaying,
 					SetVolume: func(v int) { a.updateSettings(func(s *settings.Settings) { s.Audio.SetSoundVolume(v) }) },
+					State:     st,
 				})
-				if a.tryButton(c.Key("try-"+ev.ID), ev.ID).Clicked() {
+				a.tryButton(ev.ID).OnClick(func() {
 					a.trySound(cu)
-				}
+				})
 			})
 		}
 	})
@@ -327,23 +341,25 @@ func (a *app) soundsRow(c *ui.Context) {
 
 // tryButton is Try sound: iconButton's face, its note in the accent while
 // the preview of key plays.
-func (a *app) tryButton(c *ui.Context, key string) ui.Element {
-	t := c.Theme()
+func (a *app) tryButton(key string) ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	tip := i18n.T("Try the start sound")
 	if key == recordStopEvent.ID {
 		tip = i18n.T("Try the stop sound")
 	}
-	b := ghostBase(c).Size(px(t, 28), px(t, 28)).Center().Label(tip).Tooltip(tip).Shrink(0)
+	b := ghostBase().Key("try-" + key).Style(
+		style.Width(px(t, 28)), style.Height(px(t, 28)),
+		style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
+		style.TextColor(k.Text2),
+		style.Hover(style.TextColor(k.Text)),
+	).Label(tip).Tooltip(tip)
+	if a.sounds.previewing == key {
+		b.Style(style.TextColor(k.Accent))
+	}
 	b.Children(func() {
-		col := k.Text2
-		switch {
-		case a.sounds.previewing == key:
-			col = k.Accent
-		case b.Hovered():
-			col = k.Text
-		}
-		ui.Icon(c, icons.TurntableMusicNoteLineDuotone.Linear).Size(px(t, 16), px(t, 16)).TextColor(col)
+		ui.Icon(icons.TurntableMusicNoteLineDuotone.Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)))
 	})
 	return b
 }

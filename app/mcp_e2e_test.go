@@ -242,6 +242,7 @@ func TestMCPAskDialogConnectAndManage(t *testing.T) {
 	cl := mcp.Client{Key: "/Applications/Codex.app|TEAM1", App: "Codex", Path: "/Applications/Codex.app", Team: "TEAM1"}
 	ask := &mcpAsk{q: mcp.Question{Kind: mcp.AskConnect, Client: cl}, answer: ansCh, open: true}
 	a.mcpAsks = []*mcpAsk{ask}
+	a.bump()
 	frames(tt)
 	if !has(tt, "Always allow") {
 		t.Fatalf("connect dialog missing Always allow: %q", firstTexts(tt))
@@ -262,6 +263,7 @@ func TestMCPAskDialogConnectAndManage(t *testing.T) {
 		open:   true,
 	}
 	a.mcpAsks = []*mcpAsk{ask2}
+	a.bump()
 	frames(tt)
 	if !has(tt, "Allow 1 min") || !has(tt, "Allow once") {
 		t.Fatalf("manage dialog missing buttons: %q", firstTexts(tt))

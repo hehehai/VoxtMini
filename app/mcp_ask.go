@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/mcp"
@@ -107,7 +108,8 @@ func (a *app) failMCPAsks() {
 	a.mcpAsks = nil
 }
 
-func (a *app) mcpAskDialog(c *ui.Context) {
+func (a *app) mcpAskDialog() {
+	c := ui.Current()
 	if len(a.mcpAsks) == 0 {
 		return
 	}
@@ -116,70 +118,72 @@ func (a *app) mcpAskDialog(c *ui.Context) {
 	k := tok(t)
 	cl := ask.q.Client
 	name := mcpAskName(cl)
-	defer func() {
-		if !ask.open && slices.Contains(a.mcpAsks, ask) {
+	openSig := bindSig(a, &ask.open)
+	ui.Effect(func() {
+		if !openSig.Get() && slices.Contains(a.mcpAsks, ask) {
 			a.answerMCPAsk(ask, mcp.Deny)
 		}
-	}()
+	})
 
 	if ask.q.Kind == mcp.AskConnect {
-		dialogFrame(c, "mcp-ask", &ask.open, i18n.T("Allow “%s” to connect?", name), "", 460, func() {
-			ui.Text(c, i18n.T("An AI agent in this program asks to use VoxtMini. Data it reads is sent to its own model provider.")).TextColor(k.Text2)
-			mcpDetailRow(c, i18n.T("Program"), cl.Path)
+		dialogFrame("mcp-ask", openSig, i18n.T("Allow “%s” to connect?", name), "", 460, func() {
+			ui.Text(i18n.T("An AI agent in this program asks to use VoxtMini. Data it reads is sent to its own model provider.")).Style(style.TextColor(k.Text2))
+			mcpDetailRow(i18n.T("Program"), cl.Path)
 			if cl.Name != "" {
-				mcpDetailRow(c, i18n.T("Agent"), cl.Name)
+				mcpDetailRow(i18n.T("Agent"), cl.Name)
 			}
 			team := cl.Team
 			if team == "" {
 				team = i18n.T("Not signed by a developer team")
 			}
-			mcpDetailRow(c, i18n.T("Team ID"), team)
+			mcpDetailRow(i18n.T("Team ID"), team)
 		}, func() {
-			ui.Spacer(c)
-			if ui.Button(c.Key("mcp-ask-deny"), i18n.T("Deny")).Clicked() {
+			ui.Spacer()
+			ui.Button(i18n.T("Deny")).Key("mcp-ask-deny").OnClick(func() {
 				a.answerMCPAsk(ask, mcp.Deny)
-			}
-			if primaryButton(c.Key("mcp-ask-allow"), i18n.T("Always allow")).Clicked() {
+			})
+			primaryButton(i18n.T("Always allow")).Key("mcp-ask-allow").OnClick(func() {
 				a.answerMCPAsk(ask, mcp.AllowAlways)
-			}
+			})
 		})
 		return
 	}
 
 	title := mcpActionTitle(ask.q.Kind, name)
-	dialogFrame(c, "mcp-ask", &ask.open, title, "", 480, func() {
+	dialogFrame("mcp-ask", openSig, title, "", 480, func() {
 		if ask.q.Summary != "" {
-			ui.Text(c, ask.q.Summary).FontWeight(500)
+			ui.Text(ask.q.Summary).Style(style.FontWeight(500))
 		}
 		if ask.q.Tool != "" {
-			mcpDetailRow(c, i18n.T("Tool"), ask.q.Tool)
+			mcpDetailRow(i18n.T("Tool"), ask.q.Tool)
 		}
-		mcpDetailRow(c, i18n.T("Agent"), cl.Display())
+		mcpDetailRow(i18n.T("Agent"), cl.Display())
 	}, func() {
-		if ui.Button(c.Key("mcp-ask-deny"), i18n.T("Deny")).Clicked() {
+		ui.Button(i18n.T("Deny")).Key("mcp-ask-deny").OnClick(func() {
 			a.answerMCPAsk(ask, mcp.Deny)
-		}
-		ui.Spacer(c)
+		})
+		ui.Spacer()
 		if !ask.q.EveryTime {
-			if ui.Button(c.Key("mcp-ask-min"), i18n.T("Allow 1 min")).Clicked() {
+			ui.Button(i18n.T("Allow 1 min")).Key("mcp-ask-min").OnClick(func() {
 				a.answerMCPAsk(ask, mcp.AllowMinute)
-			}
-			if ui.Button(c.Key("mcp-ask-always"), i18n.T("Always allow")).Clicked() {
+			})
+			ui.Button(i18n.T("Always allow")).Key("mcp-ask-always").OnClick(func() {
 				a.answerMCPAsk(ask, mcp.AllowAlways)
-			}
+			})
 		}
-		if primaryButton(c.Key("mcp-ask-once"), i18n.T("Allow once")).Clicked() {
+		primaryButton(i18n.T("Allow once")).OnClick(func() {
 			a.answerMCPAsk(ask, mcp.AllowOnce)
-		}
+		})
 	})
 }
 
-func mcpDetailRow(c *ui.Context, label, value string) {
-	t := c.Theme()
+func mcpDetailRow(label, value string) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	ui.Row(c).Gap(px(t, sp2)).Children(func() {
-		ui.Text(c, label).TextColor(k.Text3).Width(px(t, 88)).Shrink(0).FontSize(px(t, fsCaption))
-		ui.Text(c, value).Selectable().Grow(1).MinWidth(0).FontSize(px(t, fsCaption))
+	ui.Row().Style(style.Gap(px(t, sp2))).Children(func() {
+		ui.Text(label).Style(style.TextColor(k.Text3), style.Width(px(t, 88)), style.NoShrink(true), style.FontSize(px(t, fsCaption)))
+		ui.Text(value).Selectable().Style(style.Grow(1), style.MinWidth(0), style.FontSize(px(t, fsCaption)))
 	})
 }
 

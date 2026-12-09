@@ -15,6 +15,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/settings"
@@ -93,40 +94,53 @@ func (a *app) overlayEdited() {
 }
 
 // overlaySettings is the Overlay style section of the settings dialog.
-func (a *app) overlaySettings(c *ui.Context) {
-	t := c.Theme()
+func (a *app) overlaySettings() {
+	c := ui.Current()
+	t := curTheme(c)
 	f := &a.settingsForm.ovStyle
-	a.overlayPreview(c) // settings_overlay_preview.go
+	a.overlayPreview() // settings_overlay_preview.go
 	slider := func(key, label string, value *float64, lo, hi, step float64, text string) {
-		ui.Row(c).Gap(px(t, sp3)).AlignItems(ui.Center).Children(func() {
-			if ui.Slider(c.Key(key), value, lo, hi).Step(step).Label(label).Width(px(t, 160)).Shrink(1).MinWidth(px(t, 100)).Changed() {
+		ui.Row().Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {
+			sig := bindSig(a, value)
+			ui.Slider(sig, lo, hi).Step(step).Key(key).Label(label).Style(style.Width(px(t, 160)), style.Shrink(1), style.MinWidth(px(t, 100))).OnChange(func() {
+				*value = sig.Peek()
 				a.overlayEdited()
-			}
-			ui.Text(c, text).FontSize(px(t, fsCaption)).TextColor(tok(t).Text2).Font("monospace").Width(px(t, 40)).Shrink(0).SingleLine()
+				a.bump()
+			})
+			ui.Text(text).Style(style.FontSize(px(t, fsCaption)), style.TextColor(tok(t).Text2), style.Font("monospace"), style.Width(px(t, 40)), style.NoShrink(true), style.SingleLine(true))
 		})
 	}
-	settingRow(c, "ov-position", i18n.T("Position"), i18n.T("On the display under the pointer."), func() {
-		if ui.Segmented(c.Key("ov-position-seg"), &f.position, i18n.T("Bottom centre"), i18n.T("Top centre")).Label(i18n.T("Position")).Changed() {
+	settingRow("ov-position", i18n.T("Position"), i18n.T("On the display under the pointer."), func() {
+		sig := bindSig(a, &f.position)
+		ui.Segmented(sig, i18n.T("Bottom centre"), i18n.T("Top centre")).Key("ov-position-seg").Label(i18n.T("Position")).OnChange(func() {
+			f.position = sig.Peek()
 			a.overlayEdited()
-		}
+			a.bump()
+		})
 	})
-	settingRow(c, "ov-time", i18n.T("Show the recording time"), "", func() {
-		if ui.Switch(c.Key("ov-time-switch"), &f.showTime).Label(i18n.T("Show the recording time")).Changed() {
+	settingRow("ov-time", i18n.T("Show the recording time"), "", func() {
+		sig := bindSig(a, &f.showTime)
+		ui.Switch(sig, "").Key("ov-time-switch").Label(i18n.T("Show the recording time")).OnChange(func() {
+			f.showTime = sig.Peek()
 			a.overlayEdited()
-		}
+			a.bump()
+		})
 	})
-	settingRow(c, "ov-live", i18n.T("Show live text"), "", func() {
-		if ui.Switch(c.Key("ov-live-switch"), &f.liveText).Label(i18n.T("Show live text")).Changed() {
+	settingRow("ov-live", i18n.T("Show live text"), "", func() {
+		sig := bindSig(a, &f.liveText)
+		ui.Switch(sig, "").Key("ov-live-switch").Label(i18n.T("Show live text")).OnChange(func() {
+			f.liveText = sig.Peek()
 			a.overlayEdited()
-		}
+			a.bump()
+		})
 	})
-	settingRow(c, "ov-margin", i18n.T("Distance from the edge"), "", func() {
+	settingRow("ov-margin", i18n.T("Distance from the edge"), "", func() {
 		slider("ov-margin-slider", i18n.T("Distance from the edge"), &f.margin, 0, ovMaxMargin, 4, fmt.Sprintf("%.0f", f.margin))
 	})
-	settingRow(c, "ov-opacity", i18n.T("Opacity"), "", func() {
+	settingRow("ov-opacity", i18n.T("Opacity"), "", func() {
 		slider("ov-opacity-slider", i18n.T("Opacity"), &f.opacity, 0.5, 1, 0.05, fmt.Sprintf("%.0f%%", f.opacity*100))
 	})
-	settingRow(c, "ov-radius", i18n.T("Corner radius"), "", func() {
+	settingRow("ov-radius", i18n.T("Corner radius"), "", func() {
 		slider("ov-radius-slider", i18n.T("Corner radius"), &f.radius, 0, ovMaxRadius, 1, fmt.Sprintf("%.0f", f.radius))
 	})
 }

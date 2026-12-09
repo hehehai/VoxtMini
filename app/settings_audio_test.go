@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/egoist/mygo/ui"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -39,12 +40,12 @@ func TestAudioSettingsDevices(t *testing.T) {
 	if !ok1 || !ok2 {
 		t.Fatalf("rows: %q", firstTexts(tt))
 	}
-	tt.Press(from.X+5, from.Y+from.H/2)
+	tt.Press(ui.Point{X: from.X + 5, Y: from.Y + from.H/2}, 0)
 	for _, y := range []float32{from.Y, from.Y - 8, to.Y + 6, to.Y + 2} { // the upper half of the first row
-		tt.Move(from.X+5, y)
+		tt.MoveTo(ui.Point{X: from.X+5, Y: y})
 		frames(tt)
 	}
-	tt.Release(from.X+5, to.Y+2)
+	tt.Release(ui.Point{X: from.X+5, Y: to.Y+2})
 	frames(tt)
 	if d := a.settings.Get().Audio.Devices; !slices.Equal(d, []string{"BuiltInMicrophoneDevice", "AirPodsPro:input"}) {
 		t.Fatalf("dragged: %q", d)

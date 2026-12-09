@@ -7,6 +7,7 @@ package main
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
@@ -15,35 +16,36 @@ import (
 	"github.com/hehehai/VoxtMini/internal/uitext"
 )
 
-func (a *app) aePreviewCard(c *ui.Context) {
-	t := c.Theme()
+func (a *app) aePreviewCard() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	app := a.previewApp()
 	pv := a.aePrev
 	browser := appctx.IsBrowser(app.BundleID, a.prefs.AppEnhancement.Browsers)
-	fillCard(c.Key("ae-preview")).Padding(px(t, sp3), px(t, sp4)).Gap(px(t, sp2)).Children(func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
+	fillCard().Style(s.Padding(px(t, sp3), px(t, sp4)), s.Gap(px(t, sp2))).Children(func() {
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
 			if app.BundleID == "" {
-				ui.Icon(c, icons.WindowFrame.Linear).Size(px(t, 16), px(t, 16)).TextColor(k.Text2).Shrink(0)
+				ui.Icon(icons.WindowFrame.Linear).Style(s.Width(px(t, 16)), s.Height(px(t, 16)), s.TextColor(k.Text2), s.NoShrink(true))
 			} else {
-				a.appIcon(c, proto.AppRef{BundleID: app.BundleID}, 20, true)
+				a.appIcon(proto.AppRef{BundleID: app.BundleID}, 20, true)
 			}
 			name := app.Name
 			if name == "" {
 				name = app.BundleID
 			}
 			if name == "" {
-				ui.Text(c, i18n.T("Switch to another app to see which group it falls in.")).TextColor(k.Text2).Grow(1).MinWidth(0)
+				ui.Text(i18n.T("Switch to another app to see which group it falls in.")).Style(s.TextColor(k.Text2), s.Grow(1), s.MinWidth(0))
 			} else {
-				ui.Text(c, i18n.T("In front: %s", name)).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				ui.Text(i18n.T("In front: %s", name)).Style(s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 				if browser {
-					tagChip(c, i18n.T("Browser"))
+					tagChip(i18n.T("Browser"))
 				}
-				ui.Spacer(c)
+				ui.Spacer()
 			}
-			if iconButton(c.Key("ae-preview-refresh"), icons.Refresh, i18n.T("Read again")).Disabled(app.BundleID == "").Clicked() {
+			iconButton(icons.Refresh, i18n.T("Read again")).Disabled(app.BundleID == "").OnClick(func() {
 				a.refreshPreview(true)
-			}
+			})
 		})
 		if app.BundleID == "" {
 			return
@@ -64,15 +66,15 @@ func (a *app) aePreviewCard(c *ui.Context) {
 			default:
 				addr = i18n.T("No address from %s yet: until one shows, it matches only as an app.", app.Name)
 			}
-			truncText(c, addr).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+			truncText(addr).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2))
 		}
 		m := a.previewMatch()
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
 			if m.Matched() {
-				ui.Icon(c, icons.Target.Linear).Size(px(t, 14), px(t, 14)).TextColor(k.Accent).Shrink(0)
-				ui.Text(c, i18n.T("Matches %s, %s", m.GroupName(), uitext.SourceText(m.Source, m.Pattern))).FontSize(px(t, fsCaption)).Grow(1).MinWidth(0)
+				ui.Icon(icons.Target.Linear).Style(s.Width(px(t, 14)), s.Height(px(t, 14)), s.TextColor(k.Accent), s.NoShrink(true))
+				ui.Text(i18n.T("Matches %s, %s", m.GroupName(), uitext.SourceText(m.Source, m.Pattern))).Style(s.FontSize(px(t, fsCaption)), s.Grow(1), s.MinWidth(0))
 			} else {
-				ui.Text(c, i18n.T("No group matches.")).FontSize(px(t, fsCaption)).TextColor(k.Text2).Grow(1).MinWidth(0)
+				ui.Text(i18n.T("No group matches.")).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2), s.Grow(1), s.MinWidth(0))
 			}
 		})
 		g, i := a.aeGroup()
@@ -85,15 +87,19 @@ func (a *app) aePreviewCard(c *ui.Context) {
 		if !addApp && !addSite {
 			return
 		}
-		ui.Row(c).Gap(px(t, sp1)).AlignItems(ui.Center).Wrap().Margin(0, 0, 0, -px(t, 4)).Children(func() {
-			if addApp && quietButton(c.Key("ae-preview-add-app"), icons.Add, i18n.T("Add %s to %s", app.Name, g.Name)).Clicked() {
-				a.updateGroup(g.ID, func(g *appctx.Group) {
-					g.Apps = append(g.Apps, appctx.App{BundleID: app.BundleID, Name: app.Name})
+		ui.Row().Style(s.Gap(px(t, sp1)), s.Align(s.Center), s.Wrap(true), s.Margin(0, 0, 0, -px(t, 4))).Children(func() {
+			if addApp {
+				quietButton(icons.Add, i18n.T("Add %s to %s", app.Name, g.Name)).Key("ae-pv-add-app").OnClick(func() {
+					a.updateGroup(g.ID, func(g *appctx.Group) {
+						g.Apps = append(g.Apps, appctx.App{BundleID: app.BundleID, Name: app.Name})
+					})
 				})
 			}
-			if addSite && quietButton(c.Key("ae-preview-add-site"), icons.Add, i18n.T("Add %s to %s", ad.Host, g.Name)).Clicked() {
+			if addSite {
 				host := ad.Host
-				a.updateGroup(g.ID, func(g *appctx.Group) { g.URLs = append(g.URLs, host) })
+				quietButton(icons.Add, i18n.T("Add %s to %s", ad.Host, g.Name)).Key("ae-pv-add-site").OnClick(func() {
+					a.updateGroup(g.ID, func(g *appctx.Group) { g.URLs = append(g.URLs, host) })
+				})
 			}
 		})
 	})

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/llmrt"
@@ -72,11 +73,12 @@ func keepLabel(v string) string {
 
 // modelsAdvanced is the Local models page's Advanced section, folded
 // until opened: how long models stay loaded.
-func (a *app) modelsAdvanced(c *ui.Context) {
-	t := c.Theme()
-	collapsible(c.Key("models-advanced"), i18n.T("Advanced"), &a.modelAdvanced, nil, func() {
+func (a *app) modelsAdvanced() {
+	c := ui.Current()
+	t := curTheme(c)
+	collapsible(i18n.T("Advanced"), bindSig(a, &a.modelAdvanced), nil, func() {
 		help := i18n.T("Loaded models start at once but use memory. Automatic unloads them after 5–10 idle minutes, sooner when memory is short.")
-		settingRow(c, "models-keep", i18n.T("Keep models loaded"), help, func() {
+		settingRow("models-keep", i18n.T("Keep models loaded"), help, func() {
 			// The label follows the setting and the language, unless a
 			// choice of this select is on its way to the setting.
 			v := a.prefs.Models.KeepLoaded
@@ -84,11 +86,14 @@ func (a *app) modelsAdvanced(c *ui.Context) {
 				a.modelKeepSel, a.modelKeepFor = keepLabel(v), want
 			}
 			opts := keepLabels()
-			if ui.Select(c.Key("models-keep-select"), &a.modelKeepSel, opts).Label(i18n.T("Keep models loaded")).Width(px(t, 200)).Shrink(1).MinWidth(px(t, 140)).Changed() {
-				v = settings.KeepChoices[max(slices.Index(opts, a.modelKeepSel), 0)]
+			keepSig := bindSig(a, &a.modelKeepSel)
+			ui.Select(keepSig, opts).Key("models-keep-select").Label(i18n.T("Keep models loaded")).Style(style.Width(px(t, 200)), style.Shrink(1), style.MinWidth(px(t, 140))).OnChange(func() {
+				sel := keepSig.Get()
+				a.modelKeepSel = sel
+				v := settings.KeepChoices[max(slices.Index(opts, sel), 0)]
 				a.modelKeepFor = v + "\x00" + i18n.Locale()
 				a.updateSettings(func(s *settings.Settings) { s.Models.KeepLoaded = v })
-			}
+			})
 		})
-	})
+	}).Key("models-adv")
 }

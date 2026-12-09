@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -45,8 +46,8 @@ func (a *app) commands() []command {
 
 	view := i18n.T("View")
 	add("palette", view, i18n.T("Command palette"), "Command palette", "⌘K", true, a.openPalette)
-	add("logs-panel", view, i18n.T("Show or hide the logs panel"), "Show or hide the logs panel", "⇧⌘L", true, func() { a.logsPanel = !a.logsPanel })
-	add("shortcuts", view, i18n.T("Keyboard shortcuts"), "Keyboard shortcuts", "?", true, func() { a.sheetOpen = true })
+	add("logs-panel", view, i18n.T("Show or hide the logs panel"), "Show or hide the logs panel", "⇧⌘L", true, func() { a.logsPanel = !a.logsPanel; a.bump() })
+	add("shortcuts", view, i18n.T("Keyboard shortcuts"), "Keyboard shortcuts", "?", true, func() { a.sheetOpen = true; a.bump() })
 	add("helper-restart", view, i18n.T("Restart the helper"), "Restart the helper", "", true, a.restartHelper)
 	add("check-updates", view, i18n.T("Check for Updates"), "Check for Updates", "", a.upd != nil, a.checkForUpdates)
 	add("send-feedback", view, i18n.T("Send Feedback"), "Send Feedback bug report contact support", "", true, a.sendFeedback)
@@ -99,36 +100,41 @@ func (a *app) paletteItems() []command {
 func (a *app) openPalette() {
 	if !a.paletteOpen {
 		a.paletteOpen, a.paletteQuery, a.paletteSel = true, "", 0
+		a.bump()
 	}
 }
 
 // runCommand closes the overlays and runs cmd.
 func (a *app) runCommand(cmd command) {
 	a.paletteOpen, a.sheetOpen = false, false
+	a.bump()
 	cmd.run()
 }
 
 // shortcuts handles the window's keys. Each opens rather than toggles
 // what the native menu's items also open, so a key that reaches both
 // does the same thing once.
-func (a *app) shortcuts(c *ui.Context) {
-	if c.Shortcut(ui.Cmd, ui.KeyK) {
+func (a *app) shortcuts() {
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		a.openPalette()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		a.navigate("/settings")
-	}
+	})
 	for i, path := range shortcutPages {
-		if c.Shortcut(ui.Cmd, ui.Key1+ui.Key(i)) {
-			a.navigate(path)
-		}
+		p := path
+		ui.Shortcut(ui.Cmd, ui.Key1+ui.Key(i), func() {
+			a.navigate(p)
+		})
 	}
-	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyL) {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyL, func() {
 		a.logsPanel = !a.logsPanel
-	}
-	if c.Shortcut(ui.Shift, ui.KeySlash) {
+		a.bump()
+	})
+	ui.Shortcut(ui.Shift, ui.KeySlash, func() {
 		a.sheetOpen = true
-	}
+		a.bump()
+	})
 }
 
 // commandIcon is a command's icon in the palette: its page's for "Go
@@ -153,11 +159,11 @@ func commandIcon(id string) *icons.Icon {
 }
 
 // kbd shows a shortcut as a key cap.
-func kbd(c *ui.Context, keys string) ui.Element {
-	t := c.Theme()
+func kbd(keys string) ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	return ui.Text(c, keys).FontSize(px(t, fsMicro)).TextColor(k.Text2).Padding(px(t, 1), px(t, 5)).Radius(px(t, radiusChip)).
-		Background(k.Subtle).Border(1, k.Line).SingleLine().Shrink(0)
+	return ui.Text(keys).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2), style.Padding(px(t, 1), px(t, 5)), style.Radius(px(t, radiusChip)), style.Background(k.Subtle), style.BorderWidth(1), style.BorderColor(k.Line), style.SingleLine(true), style.NoShrink(true))
 }
 
 // paletteInset is how far the palette's rows sit in: they are rounded
@@ -165,84 +171,141 @@ func kbd(c *ui.Context, keys string) ui.Element {
 const paletteInset = 6
 
 // palette is the ⌘K command palette.
-func (a *app) palette(c *ui.Context) {
-	t := c.Theme()
-	k := tok(t)
-	_, h := c.Size()
-	ui.DialogBase(c, &a.paletteOpen, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.2)).Justify(ui.Start).Padding(min(px(t, 90), h*0.12), px(t, sp6), 0)
-		panel.Width(px(t, 560)).MaxWidth(px(t, 560)).Radius(px(t, radiusDialog)).Background(k.Bg).Border(1, k.Line).Clip().
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.22)).Label(i18n.T("Command palette"))
-		items := a.paletteItems()
-		a.paletteSel = max(0, min(a.paletteSel, len(items)-1))
-		ui.Row(c).Padding(px(t, 10), px(t, 14)).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, searchIcon.Linear).Size(px(t, 18), px(t, 18)).TextColor(k.Text3)
+func (a *app) palette() {
+	c := ui.Current()
+	size := c.Size()
+	openSig := bindSig(a, &a.paletteOpen)
+	querySig := bindSig(a, &a.paletteQuery)
+	selSig := bindSig(a, &a.paletteSel)
+	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
+		t := curTheme(c)
+		k := tok(t)
+		backdrop.Style(
+			style.Background(style.RGBA(0, 0, 0, 0.2)),
+			style.Justify(style.Start),
+			style.Padding(min(px(t, 90), size.Peek().Height*0.12), px(t, sp6), 0),
+		)
+		panel.Style(
+			style.Width(px(t, 560)),
+			style.MaxWidth(px(t, 560)),
+			style.Radius(px(t, radiusDialog)),
+			style.Background(k.Bg),
+			style.BorderWidth(1),
+			style.BorderColor(k.Line),
+			style.Overflow(style.Clip),
+			style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Color: style.RGBA(0, 0, 0, 0.22)}),
+		).Label(i18n.T("Command palette"))
+		ui.Row().Style(style.Padding(px(t, 10), px(t, 14)), style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+			ui.Icon(searchIcon.Linear).Style(style.Width(px(t, 18)), style.Height(px(t, 18)), style.TextColor(k.Text3))
 			// A text input rather than ui.SearchField, whose placeholder
 			// is not translated; Escape closes the palette.
-			search := ui.TextInputBase(c.Key("palette-search"), &a.paletteQuery).AutoFocus().Grow(1).FontSize(px(t, 15)).
-				Placeholder(i18n.T("Type a command or a page")).Label(i18n.T("Search commands"))
-			if search.Changed() {
-				a.paletteSel = 0
-			}
-			if search.Shortcut(0, ui.KeyDown) && len(items) > 0 {
-				a.paletteSel = (a.paletteSel + 1) % len(items)
-			}
-			if search.Shortcut(0, ui.KeyUp) && len(items) > 0 {
-				a.paletteSel = (a.paletteSel - 1 + len(items)) % len(items)
-			}
-			if search.Submitted() && len(items) > 0 {
-				a.runCommand(items[a.paletteSel])
-			}
-			kbd(c, "Esc")
+			search := ui.TextInputBase(querySig).
+				Placeholder(i18n.T("Type a command or a page")).
+				OnSubmit(func() {
+					a.paletteQuery = querySig.Peek()
+					items := a.paletteItems()
+					if len(items) > 0 {
+						sel := max(0, min(selSig.Peek(), len(items)-1))
+						a.runCommand(items[sel])
+					}
+				})
+			search.Key("palette-search").AutoFocus().
+				Style(style.Grow(1), style.FontSize(px(t, 15))).
+				Label(i18n.T("Search commands")).
+				OnChange(func() {
+					a.paletteQuery = querySig.Peek()
+					a.paletteSel = 0
+					selSig.Set(0)
+				}).
+				OnKey(func(k ui.KeyEvent) bool {
+					if k.Mods != 0 {
+						return false
+					}
+					switch k.Key {
+					case ui.KeyDown:
+						a.paletteQuery = querySig.Peek()
+						items := a.paletteItems()
+						if len(items) > 0 {
+							next := (selSig.Peek() + 1) % len(items)
+							a.paletteSel = next
+							selSig.Set(next)
+						}
+						return true
+					case ui.KeyUp:
+						a.paletteQuery = querySig.Peek()
+						items := a.paletteItems()
+						if len(items) > 0 {
+							next := (selSig.Peek() - 1 + len(items)) % len(items)
+							a.paletteSel = next
+							selSig.Set(next)
+						}
+						return true
+					}
+					return false
+				})
+			kbd("Esc")
 		})
-		ui.Divider(c)
-		ui.Scroll(c).MaxHeight(min(px(t, 380), h*0.6)).Children(func() {
-			ui.Column(c).Padding(px(t, paletteInset)).Children(func() {
-				if len(items) == 0 {
-					ui.Text(c, i18n.T("No matching commands")).TextColor(k.Text2).Padding(px(t, 10))
-				}
-				group := ""
-				for i, cmd := range items {
-					if cmd.group != group {
-						group = cmd.group
-						ui.Text(c, group).FontSize(px(t, fsMicro)).FontWeight(600).TextColor(k.Text3).Padding(px(t, sp2), px(t, 10), px(t, 4))
+		ui.Divider()
+		ui.ScrollView().Style(style.MaxHeight(func() float32 { return min(px(t, 380), size.Get().Height*0.6) })).Children(func() {
+			ui.Dynamic(func() {
+				a.paletteQuery = querySig.Get()
+				sel := selSig.Get()
+				items := a.paletteItems()
+				sel = max(0, min(sel, len(items)-1))
+				a.paletteSel = sel
+				ui.Column().Style(style.Padding(px(t, paletteInset))).Children(func() {
+					if len(items) == 0 {
+						ui.Text(i18n.T("No matching commands")).Style(style.TextColor(k.Text2), style.Padding(px(t, 10)))
 					}
-					row := ui.ButtonBase(c.Key("cmd-"+cmd.id)).Padding(px(t, 7), px(t, 10)).Radius(px(t, nestedRadius(radiusDialog, paletteInset))).Label(cmd.title)
-					if i == a.paletteSel {
-						row.Background(k.Pressed)
-					} else if row.Hovered() {
-						row.Background(k.Hover)
-					}
-					row.Children(func() {
-						ui.Row(c).Grow(1).Gap(px(t, 10)).AlignItems(ui.Center).Children(func() {
-							ic := icons.Command
-							if p := commandIcon(cmd.id); p != nil {
-								ic = *p
-							}
-							ui.Icon(c, ic.Linear).Size(px(t, 16), px(t, 16)).TextColor(k.Text2)
-							ui.Text(c, cmd.title).Grow(1).SingleLine().Ellipsis("…").MinWidth(0)
-							if cmd.keys != "" {
-								kbd(c, cmd.keys)
-							}
+					group := ""
+					for i, cmd := range items {
+						if cmd.group != group {
+							group = cmd.group
+							ui.Text(group).Style(style.FontSize(px(t, fsMicro)), style.FontWeight(600), style.TextColor(k.Text3), style.Padding(px(t, sp2), px(t, 10), px(t, 4)))
+						}
+						cmd := cmd
+						row := ui.ButtonBase().Key("cmd-"+cmd.id).Style(
+							style.Padding(px(t, 7), px(t, 10)),
+							style.Radius(px(t, nestedRadius(radiusDialog, paletteInset))),
+							style.Hover(style.Background(k.Hover)),
+						).Label(cmd.title)
+						if i == sel {
+							row.Style(style.Background(k.Pressed))
+						}
+						row.Children(func() {
+							ui.Row().Style(style.Grow(1), style.Gap(px(t, 10)), style.Align(style.Center)).Children(func() {
+								ic := icons.Command
+								if p := commandIcon(cmd.id); p != nil {
+									ic = *p
+								}
+								ui.Icon(ic.Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Text2))
+								ui.Text(cmd.title).Style(style.Grow(1), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+								if cmd.keys != "" {
+									kbd(cmd.keys)
+								}
+							})
 						})
-					})
-					if row.Clicked() {
-						a.runCommand(cmd)
+						row.OnClick(func() {
+							a.runCommand(cmd)
+						})
 					}
-				}
+				})
 			})
 		})
 	})
 }
 
 // shortcutSheet lists the keyboard shortcuts ("?").
-func (a *app) shortcutSheet(c *ui.Context) {
+func (a *app) shortcutSheet() {
+	c := ui.Current()
 	t := c.Theme()
 	k := tok(t)
-	modal(c, &a.sheetOpen, func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, icons.Keyboard.Linear).Size(px(t, 18), px(t, 18)).TextColor(k.Text2)
-			sectionHeading(c, i18n.T("Keyboard shortcuts")).Grow(1)
+	size := c.Size()
+	sheetSig := bindSig(a, &a.sheetOpen)
+	modal(sheetSig, func() {
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+			ui.Icon(icons.Keyboard.Linear).Style(style.Width(px(t, 18)), style.Height(px(t, 18)), style.TextColor(k.Text2))
+			sectionHeading(i18n.T("Keyboard shortcuts")).Style(style.Grow(1))
 		})
 		f := a.prefs.Features
 		first := func(hs []settings.Hotkey) string {
@@ -273,24 +336,24 @@ func (a *app) shortcutSheet(c *ui.Context) {
 			}},
 		}
 		// The list scrolls in a short window (680×440): Close stays in it.
-		_, h := c.Size()
-		ui.Scroll(c.Key("sheet-scroll")).MaxHeight(max(px(t, 160), h-px(t, 180))).Children(func() {
-			ui.Column(c).Gap(px(t, sp3)).Width(px(t, 440)).MaxWidth(px(t, 440)).Children(func() {
+		ui.ScrollView().Key("sheet-scroll").Style(style.MaxHeight(func() float32 { return max(px(t, 160), size.Get().Height-px(t, 180)) })).Children(func() {
+			ui.Column().Style(style.Gap(px(t, sp3)), style.Width(px(t, 440)), style.MaxWidth(px(t, 440))).Children(func() {
 				for _, g := range groups {
-					sectionTitle(c, g.title)
-					ui.Grid(c).ColumnTracks(ui.Fixed(px(t, 100)), ui.Fr(1)).GapX(px(t, sp3)).GapY(px(t, 6)).AlignItems(ui.Center).Children(func() {
+					sectionTitle(g.title)
+					ui.Box().Style(style.Columns(style.Tracks(style.Fixed(px(t, 100)), style.Fr(1))), style.GapX(px(t, sp3)), style.GapY(px(t, 6)), style.Align(style.Center)).Children(func() {
 						for _, r := range g.rows {
-							ui.Row(c).Children(func() { kbd(c, r[0]) })
-							ui.Text(c, r[1])
+							ui.Row().Children(func() { kbd(r[0]) })
+							ui.Text(r[1])
 						}
 					})
 				}
 			})
 		})
-		ui.Row(c).Justify(ui.End).Children(func() {
-			if ui.Button(c.Key("sheet-close"), i18n.T("Close")).Clicked() {
+		ui.Row().Style(style.Justify(style.End)).Children(func() {
+			ui.Button(i18n.T("Close")).Key("sheet-close").OnClick(func() {
 				a.sheetOpen = false
-			}
+				sheetSig.Set(false)
+			})
 		})
 	})
 }

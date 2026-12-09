@@ -7,6 +7,7 @@ package main
 import (
 	"slices"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -16,41 +17,48 @@ import (
 	"github.com/hehehai/VoxtMini/internal/uitext"
 )
 
-func (a *app) generalSettings(c *ui.Context) {
-	t := c.Theme()
-	sectionTitle(c, i18n.T("Languages"))
-	settingRow(c, "language", i18n.T("App language"), i18n.T("Follow the system: English when the system's language is not supported."), func() {
+func (a *app) generalSettings() {
+	c := ui.Current()
+	t := curTheme(c)
+	sectionTitle(i18n.T("Languages"))
+	settingRow("language", i18n.T("App language"), i18n.T("Follow the system: English when the system's language is not supported."), func() {
 		opts := languageOptions()
-		if ui.Select(c.Key("language-select"), &a.settingsForm.language, opts).Label(i18n.T("App language")).Width(px(t, 220)).Changed() {
+		sig := bindSig(a, &a.settingsForm.language)
+		ui.Select(sig, opts).Key("language-select").Label(i18n.T("App language")).Style(style.Width(px(t, 220))).OnChange(func() {
+			a.settingsForm.language = sig.Peek()
 			tag := ""
 			if i := slices.Index(opts, a.settingsForm.language); i > 0 {
 				tag = i18n.Supported()[i-1]
 			}
 			a.updateSettings(func(s *settings.Settings) { s.General.Language = tag })
-		}
+		})
 	})
-	a.languageFamilyLine(c) // family_shared_view.go
-	settingRow(c, "main-language", i18n.T("Main language"), i18n.T("Clean-up keeps your text in it. Translate turns it into English, or Chinese when this is English."), func() {
+	a.languageFamilyLine() // family_shared_view.go
+	settingRow("main-language", i18n.T("Main language"), i18n.T("Clean-up keeps your text in it. Translate turns it into English, or Chinese when this is English."), func() {
 		opts := mainLanguageOptions()
-		if ui.Select(c.Key("main-language-select"), &a.settingsForm.mainLanguage, opts).Label(i18n.T("Main language")).Width(px(t, 220)).Changed() {
+		sig := bindSig(a, &a.settingsForm.mainLanguage)
+		ui.Select(sig, opts).Key("main-language-select").Label(i18n.T("Main language")).Style(style.Width(px(t, 220))).OnChange(func() {
+			a.settingsForm.mainLanguage = sig.Peek()
 			code := ""
 			if i := slices.Index(opts, a.settingsForm.mainLanguage); i > 0 {
 				code = mainLanguages[i-1]
 			}
 			a.setMainLanguage(code)
-		}
+		})
 	})
-	a.otherLanguagesRow(c)
+	a.otherLanguagesRow()
 
-	sectionTitle(c, i18n.T("Output"))
-	settingRow(c, "keep-result", i18n.T("Keep the result on the clipboard"), i18n.T("Off: the clipboard gets back what it held before."), func() {
-		if ui.Switch(c.Key("keep-result-switch"), &a.settingsForm.keepResult).Label(i18n.T("Keep the result on the clipboard")).Changed() {
-			on := a.settingsForm.keepResult
+	sectionTitle(i18n.T("Output"))
+	settingRow("keep-result", i18n.T("Keep the result on the clipboard"), i18n.T("Off: the clipboard gets back what it held before."), func() {
+		sig := bindSig(a, &a.settingsForm.keepResult)
+		ui.Switch(sig, "").Key("keep-result-switch").Label(i18n.T("Keep the result on the clipboard")).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.keepResult = on
 			a.updateSettings(func(s *settings.Settings) { s.General.RestoreClipboard = !on })
-		}
+		})
 	})
 
-	sectionTitle(c, i18n.T("Menu bar, Dock and login"))
+	sectionTitle(i18n.T("Menu bar, Dock and login"))
 	g := a.prefs.General
 	// One of the two icons stays on (settings.normalize): the other's
 	// switch is locked on, with a note saying why.
@@ -61,34 +69,41 @@ func (a *app) generalSettings(c *ui.Context) {
 	if !g.MenuBar {
 		dockNote = i18n.T("Required while the menu bar icon is off.")
 	}
-	settingRowNote(c, "menu-bar", i18n.T("Show in the menu bar"), menuNote, func() {
-		if ui.Switch(c.Key("menu-bar-switch"), &a.settingsForm.menuBar).Label(i18n.T("Show in the menu bar")).Disabled(!g.ShowInDock).Changed() {
-			on := a.settingsForm.menuBar
+	settingRowNote("menu-bar", i18n.T("Show in the menu bar"), menuNote, func() {
+		sig := bindSig(a, &a.settingsForm.menuBar)
+		ui.Switch(sig, "").Key("menu-bar-switch").Label(i18n.T("Show in the menu bar")).Disabled(!g.ShowInDock).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.menuBar = on
 			a.updateSettings(func(s *settings.Settings) { s.General.MenuBar = on })
-		}
+		})
 	})
-	settingRow(c, "close-to-tray", i18n.T("Keep running when the window closes"), "", func() {
-		sw := ui.Switch(c.Key("close-to-tray-switch"), &a.settingsForm.closeToTray).Label(i18n.T("Keep running when the window closes")).Disabled(!g.MenuBar && !g.ShowInDock)
-		if sw.Changed() {
-			on := a.settingsForm.closeToTray
+	settingRow("close-to-tray", i18n.T("Keep running when the window closes"), "", func() {
+		sig := bindSig(a, &a.settingsForm.closeToTray)
+		ui.Switch(sig, "").Key("close-to-tray-switch").Label(i18n.T("Keep running when the window closes")).Disabled(!g.MenuBar && !g.ShowInDock).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.closeToTray = on
 			a.updateSettings(func(s *settings.Settings) { s.General.CloseToTray = on })
-		}
+		})
 	})
-	settingRowNoteTip(c, "show-in-dock", i18n.T("Show icon in Dock"), i18n.T("Off: the icon shows only while the window is open."), dockNote, func() {
-		if ui.Switch(c.Key("show-in-dock-switch"), &a.settingsForm.showInDock).Label(i18n.T("Show icon in Dock")).Disabled(!g.MenuBar).Changed() {
-			on := a.settingsForm.showInDock
+	settingRowNoteTip("show-in-dock", i18n.T("Show icon in Dock"), i18n.T("Off: the icon shows only while the window is open."), dockNote, func() {
+		sig := bindSig(a, &a.settingsForm.showInDock)
+		ui.Switch(sig, "").Key("show-in-dock-switch").Label(i18n.T("Show icon in Dock")).Disabled(!g.MenuBar).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.showInDock = on
 			a.updateSettings(func(s *settings.Settings) { s.General.ShowInDock = on })
-		}
+		})
 	})
-	settingRow(c, "open-at-login", i18n.T("Open at login"), "", func() {
-		if ui.Switch(c.Key("open-at-login-switch"), &a.settingsForm.openAtLogin).Label(i18n.T("Open at login")).Changed() {
-			on := a.settingsForm.openAtLogin
+	settingRow("open-at-login", i18n.T("Open at login"), "", func() {
+		sig := bindSig(a, &a.settingsForm.openAtLogin)
+		ui.Switch(sig, "").Key("open-at-login-switch").Label(i18n.T("Open at login")).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.openAtLogin = on
 			a.updateSettings(func(s *settings.Settings) { s.General.LaunchAtLogin = on })
-		}
+		})
 	})
 
-	sectionTitle(c, i18n.T("Getting started"))
-	a.onboardingRow(c) // onboarding.go
+	sectionTitle(i18n.T("Getting started"))
+	a.onboardingRow() // onboarding.go
 }
 
 // setMainLanguage sets the main language (a lang code, "" = the app's)
@@ -102,25 +117,30 @@ func (a *app) setMainLanguage(code string) {
 
 // otherLanguagesRow is General → Other languages: the languages the user
 // mixes in, as chips with ×, and Add (a menu of the languages left).
-func (a *app) otherLanguagesRow(c *ui.Context) {
-	t := c.Theme()
+func (a *app) otherLanguagesRow() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	main := lang.Canonical(session.MainLanguage(a.prefs, i18n.Locale()))
 	others := withoutLanguage(a.prefs.General.OtherLanguages, main)
-	settingRow(c, "other-languages", i18n.T("Other languages"), i18n.T("Clean-up leaves words in these languages as they are."), func() {
+	settingRow("other-languages", i18n.T("Other languages"), i18n.T("Clean-up leaves words in these languages as they are."), func() {
 		for _, code := range others {
+			code := code
 			label := uitext.LangLabel(code)
-			ui.Row(c.Key("other-lang-"+code)).Gap(px(t, 2)).AlignItems(ui.Center).Padding(px(t, 2), px(t, 2), px(t, 2), px(t, 10)).
-				Radius(px(t, radiusControl)).Background(k.Hover).Shrink(0).Children(func() {
-				ui.Text(c, label).FontSize(px(t, fsCaption)).SingleLine()
-				b := ui.ButtonBase(c.Key("remove")).Size(px(t, 20), px(t, 20)).Center().Radius(px(t, radiusChip)).Label(i18n.T("Remove %s", label)).Tooltip(i18n.T("Remove"))
-				if b.Hovered() {
-					b.Background(k.Pressed)
-				}
-				b.Children(func() { ui.Icon(c, icons.Close.Linear).Size(px(t, 12), px(t, 12)).TextColor(k.Text2) })
-				if b.Clicked() {
+			ui.Row().Key("other-lang-"+code).Style(style.Gap(px(t, 2)), style.Align(style.Center), style.Padding(px(t, 2), px(t, 2), px(t, 2), px(t, 10)), style.Radius(px(t, radiusControl)), style.Background(k.Hover), style.NoShrink(true)).Children(func() {
+				ui.Text(label).Style(style.FontSize(px(t, fsCaption)), style.SingleLine(true))
+				b := ui.ButtonBase().Key("remove").Style(
+					style.Width(px(t, 20)), style.Height(px(t, 20)),
+					style.Align(style.Center), style.Justify(style.Center),
+					style.Radius(px(t, radiusChip)),
+					style.Hover(style.Background(k.Pressed)),
+				).Label(i18n.T("Remove %s", label)).Tooltip(i18n.T("Remove"))
+				b.Children(func() {
+					ui.Icon(icons.Close.Linear).Style(style.Width(px(t, 12)), style.Height(px(t, 12)), style.TextColor(k.Text2))
+				})
+				b.OnClick(func() {
 					a.updateSettings(func(s *settings.Settings) { s.General.OtherLanguages = withoutLanguage(s.General.OtherLanguages, code) })
-				}
+				})
 			})
 		}
 		var left []string
@@ -132,15 +152,15 @@ func (a *app) otherLanguagesRow(c *ui.Context) {
 		if len(left) == 0 {
 			return
 		}
-		dropButton(c.Key("other-lang-add"), icons.Add, i18n.T("Add a language")).Shrink(0).Menu(func(m *ui.Menu) {
+		dropButton(icons.Add, i18n.T("Add a language")).Style(style.NoShrink(true)).Menu(func(m *ui.Menu) {
 			for _, code := range left {
-				if m.Item(uitext.LangLabel(code)).Chosen() {
+				m.Item(uitext.LangLabel(code)).OnClick(func() {
 					a.updateSettings(func(s *settings.Settings) {
 						if !slices.Contains(s.General.OtherLanguages, code) {
 							s.General.OtherLanguages = append(slices.Clone(s.General.OtherLanguages), code)
 						}
 					})
-				}
+				})
 			}
 		})
 	})

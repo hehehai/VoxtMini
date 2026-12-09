@@ -22,11 +22,13 @@ func TestChatAPISearch(t *testing.T) {
 		t.Fatalf("chat: %q", firstTexts(tt))
 	}
 	a.rmDlg.api = llm.APIResponses // the select's "Responses"
+	a.bump()
 	frames(tt)
 	if a.rmDlg.api != llm.APIResponses || !has(tt, "Search the web when rewriting") {
 		t.Fatalf("responses: %q %q", a.rmDlg.api, firstTexts(tt))
 	}
 	a.rmDlg.search = true // the switch
+	a.bump()
 	click(t, tt, "Key for OpenAI")
 	tt.Type("sk-openai-0000")
 	click(t, tt, "Save")

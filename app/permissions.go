@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/apple"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
@@ -136,9 +137,10 @@ func (a *app) askPermission(which string) {
 }
 
 // openPrivacy opens a pane of System Settings.
-func (a *app) openPrivacy(c *ui.Context, url string) {
+func (a *app) openPrivacy(url string) {
+	c := ui.Current()
 	if a.win == nil {
-		c.Services().OpenURL(url)
+		c.OpenURL(url)
 		return
 	}
 	go mygo.Shell.OpenExternal(url)
@@ -157,68 +159,69 @@ func (a *app) appleSpeechInUse() bool {
 }
 
 // permissionsSettings is the Permissions section of the settings dialog.
-func (a *app) permissionsSettings(c *ui.Context) {
-	t := c.Theme()
+func (a *app) permissionsSettings() {
+	c := ui.Current()
+	t := curTheme(c)
 	if !a.perms.checked {
 		a.recheckPermissions()
 	}
 	badge := func(text string, ok bool) {
 		if ok {
-			statusMark(c, icons.CheckCircle, t.Success, text)
+			statusMark(icons.CheckCircle, style.Palette.Success, text)
 		} else {
-			statusMark(c, icons.DangerTriangle, t.Warning, text)
+			statusMark(icons.DangerTriangle, style.Palette.Warning, text)
 		}
 	}
 
 	micText, micOK := uitext.PermissionText(a.perms.mic)
-	settingRow(c, "perm-mic", i18n.T("Microphone"), "", func() {
+	settingRow("perm-mic", i18n.T("Microphone"), "", func() {
 		badge(micText, micOK)
 		if a.perms.mic == permission.NotDetermined {
-			if ghostButton(c.Key("perm-mic-ask"), i18n.T("Ask")).Clicked() {
+			ghostButton(i18n.T("Ask")).OnClick(func() {
 				a.askPermission(proto.PermissionMicrophone)
-			}
+			})
 		}
 		if !micOK {
-			if ghostIconButton(c.Key("perm-mic-open"), icons.SquareArrowRightUp, i18n.T("Open System Settings")).Label(i18n.T("Open System Settings")).Clicked() {
-				a.openPrivacy(c, privacyMicrophone)
-			}
+			ghostIconButton(icons.SquareArrowRightUp, i18n.T("Open System Settings")).Label(i18n.T("Open System Settings")).OnClick(func() {
+				a.openPrivacy(privacyMicrophone)
+			})
 		}
 	})
 	accText, accOK := i18n.T("Not allowed"), a.perms.access
 	if accOK {
 		accText = i18n.T("Allowed")
 	}
-	settingRow(c, "perm-access", i18n.T("Accessibility"), i18n.T("Needed to type at your cursor, read the selection and use single-key shortcuts. Without it, results are only copied."), func() {
+	settingRow("perm-access", i18n.T("Accessibility"), i18n.T("Needed to type at your cursor, read the selection and use single-key shortcuts. Without it, results are only copied."), func() {
 		badge(accText, accOK)
 		if !accOK {
-			if ghostButton(c.Key("perm-access-ask"), i18n.T("Ask")).Tooltip(i18n.T("Adds VoxtMini to the list in System Settings")).Clicked() {
+			ghostButton(i18n.T("Ask")).Tooltip(i18n.T("Adds VoxtMini to the list in System Settings")).OnClick(func() {
 				a.askPermission(proto.PermissionAccessibility)
-			}
-			if ghostIconButton(c.Key("perm-access-open"), icons.SquareArrowRightUp, i18n.T("Open System Settings")).Label(i18n.T("Open System Settings")).Clicked() {
-				a.openPrivacy(c, privacyAccessibility)
-			}
+			})
+			ghostIconButton(icons.SquareArrowRightUp, i18n.T("Open System Settings")).Label(i18n.T("Open System Settings")).OnClick(func() {
+				a.openPrivacy(privacyAccessibility)
+			})
 		}
 	})
 	if a.perms.speech != permission.Unknown && a.appleSpeechInUse() {
 		spText, spOK := uitext.PermissionText(a.perms.speech)
-		settingRow(c, "perm-speech", i18n.T("Speech Recognition"), i18n.T("Only Apple Speech needs it."), func() {
+		settingRow("perm-speech", i18n.T("Speech Recognition"), i18n.T("Only Apple Speech needs it."), func() {
 			badge(spText, spOK)
 			if a.perms.speech == permission.NotDetermined {
-				if ghostButton(c.Key("perm-speech-ask"), i18n.T("Ask")).Clicked() {
+				ghostButton(i18n.T("Ask")).OnClick(func() {
 					a.askPermission(proto.PermissionSpeechRecognition)
-				}
+				})
 			}
 			if !spOK {
-				if ghostIconButton(c.Key("perm-speech-open"), icons.SquareArrowRightUp, i18n.T("Open System Settings")).Label(i18n.T("Open System Settings")).Clicked() {
-					a.openPrivacy(c, privacySpeech)
-				}
+				ghostIconButton(icons.SquareArrowRightUp, i18n.T("Open System Settings")).Label(i18n.T("Open System Settings")).OnClick(func() {
+					a.openPrivacy(privacySpeech)
+				})
 			}
 		})
 	}
-	ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Margin(px(t, sp2), 0, 0, 0).Children(func() {
-		if secondaryIconButton(c.Key("perm-recheck"), icons.Refresh, i18n.T("Check again")).Label(i18n.T("Check again")).Clicked() {
+	ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Margin(px(t, sp2), 0, 0, 0)).Children(func() {
+		secondaryIconButton(icons.Refresh, i18n.T("Check again")).Label(i18n.T("Check again")).OnClick(func() {
 			a.recheckPermissions()
-		}
-		infoTip(c.Key("perm-note"), i18n.T("macOS may ask to reopen VoxtMini after a change. If Accessibility stops working after an update, turn it off and on again."))
+		})
+		infoTip(i18n.T("macOS may ask to reopen VoxtMini after a change. If Accessibility stops working after an update, turn it off and on again."))
 	})
 }

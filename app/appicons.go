@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/appicons"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
@@ -67,16 +68,17 @@ func (a *app) appIconBitmap(ref proto.AppRef, want bool) (*ui.Bitmap, appicons.S
 
 // appIcon shows ref's icon in a square of size DIPs: the app's own, the
 // generic app icon when it has none, nothing while it loads.
-func (a *app) appIcon(c *ui.Context, ref proto.AppRef, size float32, want bool) ui.Element {
+func (a *app) appIcon(ref proto.AppRef, size float32, want bool) ui.Element {
+	c := ui.Current()
 	t := c.Theme()
 	bmp, st := a.appIconBitmap(ref, want)
 	if bmp != nil {
-		return ui.Image(c, bmp).Size(px(t, size), px(t, size)).Fit(ui.Contain).Shrink(0)
+		return ui.Image(bmp).Fit(ui.Contain).Style(s.Width(px(t, size)), s.Height(px(t, size)), s.NoShrink(true))
 	}
-	box := ui.Box(c).Size(px(t, size), px(t, size)).Center().Shrink(0)
+	box := ui.Box().Style(s.Width(px(t, size)), s.Height(px(t, size)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
 	if st == appicons.Missing || st == appicons.Failed || ref.BundleID == "" {
 		box.Children(func() {
-			ui.Icon(c, icons.Widget2.Linear).Size(px(t, size*0.8), px(t, size*0.8)).TextColor(tok(t).Text2)
+			ui.Icon(icons.Widget2.Linear).Style(s.Width(px(t, size*0.8)), s.Height(px(t, size*0.8)), s.TextColor(tok(t).Text2))
 		})
 	}
 	return box

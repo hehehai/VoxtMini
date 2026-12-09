@@ -6,6 +6,7 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/overlay/layout"
@@ -16,10 +17,10 @@ import (
 // smoothed (layout.WaveBars), and, where it is quiet, breathing a little about
 // their least height while look moves. Until the first audio, dim and
 // still in Voxt's quiet pattern (layout.QuietBar).
-func waveform(c *ui.Context, levels []float64, heard bool, look pillLook) {
+func waveform(levels []float64, heard bool, look pillLook) {
 	bars := layout.WaveBars(levels)
-	ui.Row(c.Key("ov-wave")).Width(layout.WaveSlotW).Height(layout.RowH).Shrink(0).Center().Children(func() {
-		ui.Row(c).Width(layout.WaveW).Height(layout.RowH).Shrink(0).Gap(layout.WaveBarGap).AlignItems(ui.Center).Label(i18n.T("Input level")).Children(func() {
+	ui.Row().Key("ov-wave").Style(s.Width(layout.WaveSlotW), s.Height(layout.RowH), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(layout.WaveW), s.Height(layout.RowH), s.NoShrink(true), s.Gap(layout.WaveBarGap), s.Align(s.Center)).Label(i18n.T("Input level")).Children(func() {
 			for i, v := range bars {
 				h := layout.WaveBarMinH + (layout.WaveBarMaxH-layout.WaveBarMinH)*float32(v)
 				switch {
@@ -33,9 +34,9 @@ func waveform(c *ui.Context, levels []float64, heard bool, look pillLook) {
 				if !heard {
 					top, bottom = 0.34, 0.28
 				}
-				bar := ui.Box(c).Width(layout.WaveBarW).Height(h).Radius(layout.WaveBarR).Gradient(ui.RGBA(255, 255, 255, top), ui.RGBA(255, 255, 255, bottom), 180).Shrink(0)
+				bar := ui.Box().Style(s.Width(layout.WaveBarW), s.Height(h), s.Radius(layout.WaveBarR), ui.GradientFill(ui.LinearGradient{From: s.RGBA(255, 255, 255, top), To: s.RGBA(255, 255, 255, bottom), Angle: 180}), s.NoShrink(true))
 				if g := layout.WaveGlow(v); g > 0 && heard {
-					bar.Shadow(0, 0, 3, 0, ui.RGBA(255, 255, 255, float32(g)))
+					bar.Style(s.Shadow(s.BoxShadow{X: 0, Y: 0, Blur: 3, Color: s.RGBA(255, 255, 255, float32(g))}))
 				}
 			}
 		})
@@ -46,8 +47,8 @@ func waveform(c *ui.Context, levels []float64, heard bool, look pillLook) {
 // centred in its slot: five dots of 5, 4 apart, that swell and brighten
 // in turn (Voxt's: 1.2 s, 0.12 s apart); still, all half bright, without
 // motion.
-func overlayLoader(c *ui.Context, label string, look pillLook) {
-	ui.Row(c.Key("ov-loader")).Width(layout.WaveSlotW).Height(layout.RowH).Shrink(0).Gap(4).AlignItems(ui.Center).Justify(ui.Center).
+func overlayLoader(label string, look pillLook) {
+	ui.Row().Key("ov-loader").Style(s.Width(layout.WaveSlotW), s.Height(layout.RowH), s.NoShrink(true), s.Gap(4), s.Align(s.Center), s.Justify(s.Center)).
 		Label(label).Children(func() {
 		for i := range 5 {
 			scale, alpha := 1.0, 0.7
@@ -55,7 +56,7 @@ func overlayLoader(c *ui.Context, label string, look pillLook) {
 				scale, alpha = layout.LoaderDot(look.phase - float64(i)*0.12)
 			}
 			d := float32(5 * scale)
-			ui.Box(c).Size(d, d).Radius(radiusPill).Background(ui.RGBA(255, 255, 255, float32(alpha))).Shrink(0)
+			ui.Box().Style(s.Width(d), s.Height(d), s.Radius(radiusPill), s.Background(s.RGBA(255, 255, 255, float32(alpha))), s.NoShrink(true))
 		}
 	})
 }

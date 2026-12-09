@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // app is VoxtMini's UI state: the view state of every page, and handles
@@ -44,6 +45,17 @@ type app struct {
 	win    *mygo.Window // nil in tests
 	toasts []string     // shown by the next build of the view
 	lib    *library
+	// rev bumps whenever main-window UI state changes so reactive
+	// views update; ovRev does the same for the floating overlay.
+	rev      *ui.Signal[uint64]
+	ovRev    *ui.Signal[uint64]
+	toastRev *ui.Signal[uint64]
+	inView   bool        // true while a.view()'s Dynamic is building
+	uiCtx  *ui.Context // main window's UI context (for thread-safe Post in tests)
+	ovCtx  *ui.Context // overlay window's UI context (for thread-safe Post in tests)
+	// sigs caches persistent signals bound to struct fields by pointer.
+	sigs     map[any]any
+	syncSigs []func()
 	// postQueue replaces the window's queue in tests that run real
 	// goroutines (the helper's supervisor): they pump it on the test's
 	// goroutine. nil: post runs fn at once (other tests).
@@ -83,7 +95,14 @@ type app struct {
 }
 
 func newApp(lib *library, h *helperHost) *app {
-	a := &app{lib: lib, shellState: newShellState()}
+	a := &app{
+		lib:        lib,
+		rev:        ui.NewSignal[uint64](0),
+		ovRev:      ui.NewSignal[uint64](0),
+		toastRev:   ui.NewSignal[uint64](0),
+		sigs:       map[any]any{},
+		shellState: newShellState(),
+	}
 	a.connectEvents() // events.go: who hears of sessions and the history
 	a.helperLink.host = h
 	a.openShell(lib)
@@ -96,17 +115,86 @@ func newApp(lib *library, h *helperHost) *app {
 	return a
 }
 
+// bump notifies reactive main-window views that app state changed,
+// after syncing any pointer-backed signals whose underlying field changed.
+func (a *app) bump() {
+	if a == nil {
+		return
+	}
+	a.syncSignals()
+	if a.inView {
+		return
+	}
+	if a.rev != nil {
+		a.rev.Set(a.rev.Peek() + 1)
+	}
+}
+
+// bumpOverlay notifies the floating overlay view that its state changed.
+func (a *app) bumpOverlay() {
+	if a != nil && a.ovRev != nil {
+		a.ovRev.Set(a.ovRev.Peek() + 1)
+	}
+}
+
+// syncSignals pushes any direct struct-field mutations into their bound signals.
+func (a *app) syncSignals() {
+	for _, fn := range a.syncSigs {
+		fn()
+	}
+}
+
+// bindSig returns a persistent signal bound to ptr. Direct writes to *ptr
+// are synced into the signal on bump(); UI writes to the signal are synced
+// back to *ptr without being overwritten.
+func bindSig[T comparable](a *app, ptr *T) *ui.Signal[T] {
+	if a.sigs == nil {
+		a.sigs = map[any]any{}
+	}
+	if existing, ok := a.sigs[ptr]; ok {
+		return existing.(*ui.Signal[T])
+	}
+	last := *ptr
+	sig := ui.NewSignal(last)
+	a.sigs[ptr] = sig
+	a.syncSigs = append(a.syncSigs, func() {
+		v, sv := *ptr, sig.Peek()
+		if v == sv {
+			last = v
+			return
+		}
+		if v != last {
+			last = v
+			sig.Set(v)
+			return
+		}
+		last = sv
+		*ptr = sv
+	})
+	return sig
+}
+
 // post runs fn on the main thread and redraws; directly in tests.
 func (a *app) post(fn func()) {
+	run := func() {
+		fn()
+		a.bump()
+	}
 	if a.win == nil {
 		if a.postQueue != nil {
-			a.postQueue(fn)
+			a.postQueue(run)
 			return
 		}
 		fn()
+		if a.uiCtx != nil {
+			a.uiCtx.Post(a.bump)
+		}
+		if a.ovCtx != nil {
+			a.ovCtx.Post(a.bumpOverlay)
+		}
 		return
 	}
-	a.win.Update(fn)
+	a.win.Update(run)
 }
 
 // async runs fn on a goroutine; in tests (no window) at once, so that
@@ -122,6 +210,16 @@ func (a *app) async(fn func()) {
 // toast shows msg (already translated) as a toast.
 func (a *app) toast(msg string) {
 	a.toasts = append(a.toasts, msg)
+	bumpToast := func() {
+		if a.toastRev != nil {
+			a.toastRev.Set(a.toastRev.Peek() + 1)
+		}
+	}
+	if a.win == nil && a.uiCtx != nil {
+		a.uiCtx.Post(bumpToast)
+		return
+	}
+	bumpToast()
 }
 
 // quit releases what the app holds; it runs in App.OnQuit, before the

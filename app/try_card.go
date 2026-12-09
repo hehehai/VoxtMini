@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -47,10 +48,10 @@ func (a *app) tryIntro(feature string) string {
 	return i18n.T("Press Start and speak: the result shows only here.")
 }
 
-func (a *app) featureTry(c *ui.Context, feature string) {
+func (a *app) featureTry(feature string) {
 	u := a.fui(feature)
-	sectionTitle(c, i18n.T("Try it"))
-	a.tryCard(c, tryOpts{
+	sectionTitle(i18n.T("Try it"))
+	a.tryCard(tryOpts{
 		prefix: uitext.FeaturePrefix(feature), feature: feature, mine: a.trySessionOf(feature),
 		intro: a.tryIntro(feature), block: &u.block,
 		start: func() *sessionNotice { _, n := a.startTry(featureKind(feature)); return n },
@@ -74,54 +75,56 @@ type tryOpts struct {
 
 // tryCard is a Try area: Start, the try while it records and works, its
 // result, why it did not start.
-func (a *app) tryCard(c *ui.Context, o tryOpts) {
-	t := c.Theme()
+func (a *app) tryCard(o tryOpts) {
+	c := ui.Current()
+	t := curTheme(c)
 	p := o.prefix
 	s := a.sess
 	try := o.mine
 	clear := func() { *o.block = nil }
-	card(c.Key(p + "-try")).Children(func() {
+	card().Children(func() {
 		switch {
 		case try && s.State == session.Recording:
-			a.tryRecording(c, p, s)
+			a.tryRecording(p, s)
 			return
 		case try && s.State.Live():
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).Size(px(t, 16), px(t, 16))
-				ui.Text(c, uitext.WorkingText(s)).Grow(1).MinWidth(0)
-				if ghostButton(c.Key(p+"-try-cancel"), i18n.T("Cancel")).Clicked() {
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+				ui.Spinner().Style(style.Width(px(t, 16)), style.Height(px(t, 16)))
+				ui.Text(uitext.WorkingText(s)).Style(style.Grow(1), style.MinWidth(0))
+				ghostButton(i18n.T("Cancel")).OnClick(func() {
 					a.cancelSession()
-				}
+				})
 			})
 			if d := strings.TrimSpace(s.Draft); d != "" && s.State == session.Composing {
-				fillCard(c.Key(p + "-try-draft")).Padding(px(t, sp3)).Children(func() {
-					ui.Text(c, d).Selectable()
+				fillCard().Style(style.Padding(px(t, sp3))).Children(func() {
+					ui.Text(d).Selectable()
 				})
 			}
 			return
 		}
 		if try && s.State.Ended() {
-			a.tryEnded(c, p, s, clear)
+			a.tryEnded(p, s, clear)
 		} else if o.intro != "" {
-			caption(c, o.intro)
+			caption(o.intro)
 		}
 		if n := *o.block; n != nil {
-			notice(c, p+"-try-block", noticeError, n.text, n.more, a.noticeButton(c, p+"-try-block-action", n.action, clear), clear)
+			notice(p+"-try-block", noticeError, n.text, n.more, a.noticeButton(p+"-try-block-action", n.action, clear), clear)
 		}
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			label := i18n.T("Start")
 			if try && s.State.Ended() {
 				label = i18n.T("Try again")
 			}
 			busy := s.State.Live()
-			if recordButton(c.Key(p+"-try-start"), label).Label(i18n.T("Start a try")).Disabled(busy).Clicked() {
+			recordButton(label).Key(p + "-try-start").Label(i18n.T("Start a try")).Disabled(busy).OnClick(func() {
 				*o.block = o.start()
-			}
+				a.bump()
+			})
 			if busy {
 				if s.Kind == store.KindTranscribe {
-					caption(c, i18n.T("A transcription is running."))
+					caption(i18n.T("A transcription is running."))
 				} else {
-					caption(c, i18n.T("Another session is running."))
+					caption(i18n.T("Another session is running."))
 				}
 			}
 		})
@@ -130,51 +133,53 @@ func (a *app) tryCard(c *ui.Context, o tryOpts) {
 
 // noticeButton is a notice's action button, nil for none; clear hides
 // the notice.
-func (a *app) noticeButton(c *ui.Context, key, action string, clear func()) func() {
+func (a *app) noticeButton(key, action string, clear func()) func() {
 	label := noticeActionLabel(action)
 	if label == "" {
 		return nil
 	}
 	return func() {
-		if ui.Button(c.Key(key), label).Clicked() {
+		ui.Button(label).Key(key).OnClick(func() {
 			clear()
 			a.noticeAction(action)
-		}
+		})
 	}
 }
 
 // tryRecording is the Try area while it records: the levels, the time,
 // the live text, Stop and Cancel.
-func (a *app) tryRecording(c *ui.Context, p string, s session.Snapshot) {
-	t := c.Theme()
+func (a *app) tryRecording(p string, s session.Snapshot) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	ui.Row(c).Gap(px(t, sp3)).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, kindIcon(s.Kind).Bold).Size(px(t, 18), px(t, 18)).TextColor(k.Record).Shrink(0)
-		levelBars(c, s.Levels, !s.HeardAt.IsZero())
-		ui.Text(c, clock(s.Elapsed(time.Now()))).FontSize(px(t, fsCaption)).Font("monospace").TextColor(k.Text2).Shrink(0)
+	ui.Row().Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {
+		ui.Icon(kindIcon(s.Kind).Bold).Style(style.Width(px(t, 18)), style.Height(px(t, 18)), style.TextColor(k.Record), style.NoShrink(true))
+		levelBars(s.Levels, !s.HeardAt.IsZero())
+		ui.Text(clock(s.Elapsed(time.Now()))).Style(style.FontSize(px(t, fsCaption)), style.Font("monospace"), style.TextColor(k.Text2), style.NoShrink(true))
 	})
 	live := strings.TrimSpace(s.Partial)
 	if live == "" {
-		caption(c, i18n.T("Listening…"))
+		caption(i18n.T("Listening…"))
 	} else {
-		ui.Text(c, live).MaxLines(4).Ellipsis("…")
+		ui.Text(live).Style(style.MaxLines(4), style.Ellipsis("…"))
 	}
-	ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		if recordButton(c.Key(p+"-try-stop"), i18n.T("Stop")).Label(i18n.T("Stop recording")).Clicked() {
+	ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+		recordButton(i18n.T("Stop")).Label(i18n.T("Stop recording")).OnClick(func() {
 			a.stopSession()
-		}
-		if ghostButton(c.Key(p+"-try-cancel"), i18n.T("Cancel")).Clicked() {
+		})
+		ghostButton(i18n.T("Cancel")).OnClick(func() {
 			a.cancelSession()
-		}
+		})
 	})
 }
 
 // levelBars draws the input levels as session.Bars bars, newest on the
 // right, in the recording colour once the microphone is heard.
-func levelBars(c *ui.Context, levels []float64, heard bool) {
-	t := c.Theme()
+func levelBars(levels []float64, heard bool) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	ui.Row(c.Key("tr-wave")).Grow(1).MinWidth(0).Height(px(t, 24)).Gap(px(t, 3)).AlignItems(ui.Center).Label(i18n.T("Input level")).Children(func() {
+	ui.Row().Key("tr-wave").Style(style.Grow(1), style.MinWidth(0), style.Height(px(t, 24)), style.Gap(px(t, 3)), style.Align(style.Center)).Label(i18n.T("Input level")).Children(func() {
 		pad := session.Bars - len(levels)
 		col := k.Record
 		if !heard {
@@ -185,29 +190,30 @@ func levelBars(c *ui.Context, levels []float64, heard bool) {
 			if i >= pad {
 				v = levels[i-pad]
 			}
-			ui.Box(c).Width(px(t, 3)).Height(px(t, float32(3+min(max(v, 0), 1)*21))).Radius(px(t, radiusPill)).Background(col)
+			ui.Box().Style(style.Width(px(t, 3)), style.Height(px(t, float32(3+min(max(v, 0), 1)*21))), style.Radius(px(t, radiusPill)), style.Background(col))
 		}
 	})
 }
 
 // tryEnded is a finished try: its result (or why there is none), what
 // was recognised, the stage times and Copy.
-func (a *app) tryEnded(c *ui.Context, p string, s session.Snapshot, clear func()) {
-	t := c.Theme()
+func (a *app) tryEnded(p string, s session.Snapshot, clear func()) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	switch s.State {
 	case session.Cancelled:
-		caption(c, i18n.T("Cancelled."))
+		caption(i18n.T("Cancelled."))
 		return
 	case session.Failed:
 		if s.Problem != nil {
 			text, more, action := sessionProblemText(s.Problem)
 			if text != "" {
-				btn := a.noticeButton(c, p+"-try-failed-action", action, clear)
+				btn := a.noticeButton(p+"-try-failed-action", action, clear)
 				f := failure{key: s.ID, title: i18n.T("The try failed"), code: codeTry, kind: "session_" + s.Problem.Code,
 					where: tryWhere(p, s.Kind), message: errText(s.Problem.Err)}
-				notice(c, p+"-try-failed", noticeError, text, more, func() {
-					a.reportLink(c, f)
+				notice(p+"-try-failed", noticeError, text, more, func() {
+					a.reportLink(f)
 					if btn != nil {
 						btn()
 					}
@@ -215,36 +221,36 @@ func (a *app) tryEnded(c *ui.Context, p string, s session.Snapshot, clear func()
 				return
 			}
 		}
-		caption(c, i18n.T("Nothing was heard."))
+		caption(i18n.T("Nothing was heard."))
 		return
 	}
 	if pr := s.Problem; pr != nil {
 		if text, more, action := sessionProblemText(pr); text != "" {
-			notice(c, p+"-try-warn", noticeWarn, text, more, a.noticeButton(c, p+"-try-warn-action", action, clear), nil)
+			notice(p+"-try-warn", noticeWarn, text, more, a.noticeButton(p+"-try-warn-action", action, clear), nil)
 		}
 	}
-	ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, i18n.T("Result")).FontSize(px(t, fsCaption)).FontWeight(600).TextColor(k.Text2).Grow(1)
-		if ghostIconButton(c.Key(p+"-try-copy"), icons.Copy, i18n.T("Copy")).Label(i18n.T("Copy the result")).Disabled(s.Result == "").Clicked() {
-			c.Services().WriteClipboard(s.Result)
+	ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+		ui.Text(i18n.T("Result")).Style(style.FontSize(px(t, fsCaption)), style.FontWeight(600), style.TextColor(k.Text2), style.Grow(1))
+		ghostIconButton(icons.Copy, i18n.T("Copy")).Key("try-copy").Label(i18n.T("Copy the result")).Disabled(s.Result == "").OnClick(func() {
+			c.WriteClipboard(s.Result)
 			a.toast(i18n.T("Copied"))
-		}
+		})
 	})
-	fillCard(c.Key(p + "-try-result")).Padding(px(t, sp3)).Children(func() {
-		ui.Text(c, s.Result).Selectable()
+	fillCard().Style(style.Padding(px(t, sp3))).Children(func() {
+		ui.Text(s.Result).Selectable()
 	})
 	if raw := strings.TrimSpace(s.Raw); raw != "" && raw != strings.TrimSpace(s.Result) {
 		title := i18n.T("As recognised")
 		if s.Kind == store.KindRewrite {
 			title = i18n.T("Your instruction")
 		}
-		ui.Column(c).Gap(px(t, 4)).Children(func() {
-			ui.Text(c, title).FontSize(px(t, fsCaption)).FontWeight(600).TextColor(k.Text2)
-			ui.Text(c, raw).FontSize(px(t, fsCaption)).TextColor(k.Text2).Selectable()
+		ui.Column().Style(style.Gap(px(t, 4))).Children(func() {
+			ui.Text(title).Style(style.FontSize(px(t, fsCaption)), style.FontWeight(600), style.TextColor(k.Text2))
+			ui.Text(raw).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2)).Selectable()
 		})
 	}
 	if line := uitext.TimingsText(s); line != "" {
-		caption(c, line)
+		caption(line)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
@@ -133,8 +134,9 @@ func (a *app) homeChanged() {
 	a.hm.stale = true
 }
 
-func (a *app) homePage(c *ui.Context) {
-	t := c.Theme()
+func (a *app) homePage() {
+	c := ui.Current()
+	t := curTheme(c)
 	hm := &a.hm
 	if !hm.loading && (!hm.read || hm.stale) {
 		a.loadHome()
@@ -143,31 +145,31 @@ func (a *app) homePage(c *ui.Context) {
 		a.recheckPermissions()
 	}
 	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250 * time.Millisecond) // the Try area's clock
+		c.After(250*time.Millisecond, a.bump) // the Try area's clock
 	}
-	pageHeader(c, i18n.T("Home"), func() {
-		if ghostIconButton(c.Key("home-guide"), icons.Compass, i18n.T("Setup guide")).Label(i18n.T("Open the setup guide")).Clicked() {
+	pageHeader(i18n.T("Home"), func() {
+		ghostIconButton(icons.Compass, i18n.T("Setup guide")).Key("home-onboarding").Label(i18n.T("Open the setup guide")).OnClick(func() {
 			a.openOnboarding()
-		}
+		})
 	})
-	ui.Scroll(c.Key("home-scroll")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(0, px(t, sp6), px(t, sp6)).Gap(px(t, sp3)).MaxWidth(px(t, 880)).Children(func() {
-			a.homeSlogan(c)
-			a.homeReadiness(c)
+	ui.ScrollView().Key("home-scroll").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Padding(0, px(t, sp6), px(t, sp6)), style.Gap(px(t, sp3)), style.MaxWidth(px(t, 880))).Children(func() {
+			a.homeSlogan()
+			a.homeReadiness()
 			mine := a.sess.Try && a.sess.ID != "" && !a.obOwns(a.sess.ID)
 			if a.homeShowsTry(mine) {
-				sectionTitle(c, i18n.T("Try it"))
-				a.tryCard(c, tryOpts{
+				sectionTitle(i18n.T("Try it"))
+				a.tryCard(tryOpts{
 					prefix: "home", feature: hotkey.Transcribe, mine: mine,
 					intro: a.tryIntro(hotkey.Transcribe), block: &hm.block,
 					start: func() *sessionNotice { _, n := a.startTry(featureKind(hotkey.Transcribe)); return n },
 				})
 			}
-			a.homeToday(c)
-			a.homeRecentList(c)
+			a.homeToday()
+			a.homeRecentList()
 		})
 	})
-	a.historyDeleteDialog(c) // the recent results' Delete (history_menu.go)
+	a.historyDeleteDialog() // the recent results' Delete (history_menu.go)
 }
 
 // ---- The slogan ----
@@ -199,127 +201,133 @@ func sloganHint(h *settings.Hotkey) (before, keys, after string) {
 
 // homeSlogan is the line under Home's title: what VoxtMini does, then how
 // to start it (Transcribe's shortcut in a key cap, or a link to add one).
-func (a *app) homeSlogan(c *ui.Context) {
-	t := c.Theme()
+func (a *app) homeSlogan() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	var first *settings.Hotkey
 	if hs := hotkey.HotkeysOf(a.prefs.Features, hotkey.Transcribe); len(hs) > 0 {
 		first = &hs[0]
 	}
 	before, keys, after := sloganHint(first)
-	text := func(s string, col ui.Color) {
+	text := func(s string, col style.Color) {
 		if s = strings.TrimSpace(s); s != "" {
-			ui.Text(c, s).FontSize(px(t, fsBody)).TextColor(col).SingleLine()
+			ui.Text(s).Style(style.FontSize(px(t, fsBody)), style.TextColor(col), style.SingleLine(true))
 		}
 	}
-	ui.Row(c.Key("home-slogan")).Wrap().GapX(px(t, 6)).GapY(px(t, sp1)).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("home-slogan").Style(style.Wrap(true), style.GapX(px(t, 6)), style.GapY(px(t, sp1)), style.Align(style.Center)).Children(func() {
 		text(i18n.T("Speak anywhere, it types at your cursor"), k.Text)
 		text("·", k.Text3)
 		if keys == "" {
-			l := ui.ButtonBase(c.Key("home-slogan-add")).Label(before)
+			l := ui.ButtonBase().Key("home-slogan-add").Style(
+				style.TextColor(k.AccentInk),
+				style.Hover(style.Underline(true)),
+			).Label(before)
 			l.Children(func() {
-				lt := ui.Text(c, before).FontSize(px(t, fsBody)).TextColor(k.AccentInk).SingleLine()
-				if l.Hovered() {
-					lt.Underline()
-				}
+				ui.Text(before).Style(style.FontSize(px(t, fsBody)), style.SingleLine(true))
 			})
-			if l.Clicked() {
+			l.OnClick(func() {
 				a.navigate("/transcribe")
-			}
+			})
 			return
 		}
 		// The hint's words and its key cap, in one piece that wraps whole.
-		ui.Row(c).Gap(px(t, 6)).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row().Style(style.Gap(px(t, 6)), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			text(before, k.Text2)
-			keycap(c, keys)
+			keycap(keys)
 			text(after, k.Text2)
 		})
 	})
 }
 
 // homeToday is today's numbers.
-func (a *app) homeToday(c *ui.Context) {
-	t := c.Theme()
+func (a *app) homeToday() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	hm := &a.hm
-	sectionTitle(c, i18n.T("Today"))
+	sectionTitle(i18n.T("Today"))
 	if !a.prefs.Privacy.KeepHistory {
-		caption(c, i18n.T("History is off, so nothing is counted."))
+		caption(i18n.T("History is off, so nothing is counted."))
 		return
 	}
 	st := hm.today
 	tile := func(key, value, label string) {
-		fillCard(c.Key(key)).Gap(px(t, 2)).Grow(1).Basis(px(t, 140)).MinWidth(px(t, 120)).Padding(px(t, sp3), px(t, sp4)).Children(func() {
-			ui.Text(c, value).FontSize(px(t, fsTitle)).FontWeight(600).SingleLine()
-			ui.Text(c, label).FontSize(px(t, fsCaption)).TextColor(k.Text2).SingleLine().Ellipsis("…").MinWidth(0)
+		fillCard().Style(style.Gap(px(t, 2)), style.Grow(1), style.Basis(px(t, 140)), style.MinWidth(px(t, 120)), style.Padding(px(t, sp3), px(t, sp4))).Children(func() {
+			ui.Text(value).Style(style.FontSize(px(t, fsTitle)), style.FontWeight(600), style.SingleLine(true))
+			ui.Text(label).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 		})
 	}
-	ui.Row(c.Key("home-today")).Wrap().Gap(px(t, sp3)).Children(func() {
+	ui.Row().Key("home-today").Style(style.Wrap(true), style.Gap(px(t, sp3))).Children(func() {
 		tile("home-count", itoa(st.count), i18n.N(st.count, "result", "results"))
 		tile("home-chars", groupDigits(st.chars), i18n.N(st.chars, "character", "characters"))
 		// By feature: each one's icon and count.
-		fillCard(c.Key("home-kinds")).Gap(px(t, 2)).Grow(1).Basis(px(t, 140)).MinWidth(px(t, 120)).Padding(px(t, sp3), px(t, sp4)).Children(func() {
-			ui.Row(c).Gap(px(t, sp3)).AlignItems(ui.Center).Height(px(t, fsTitle*1.3)).Children(func() {
+		fillCard().Style(style.Gap(px(t, 2)), style.Grow(1), style.Basis(px(t, 140)), style.MinWidth(px(t, 120)), style.Padding(px(t, sp3), px(t, sp4))).Children(func() {
+			ui.Row().Style(style.Gap(px(t, sp3)), style.Align(style.Center), style.Height(px(t, fsTitle*1.3))).Children(func() {
 				for _, kd := range store.Kinds {
-					ui.Row(c.Key("kind-" + string(kd))).Gap(px(t, 4)).AlignItems(ui.Center).Label(uitext.KindTitle(kd) + " " + itoa(st.byKind[kd])).Tooltip(uitext.KindTitle(kd)).Children(func() {
-						ui.Icon(c, kindIcon(kd).Linear).Size(px(t, 16), px(t, 16)).TextColor(k.Text2)
-						ui.Text(c, itoa(st.byKind[kd])).FontSize(px(t, fsSection)).FontWeight(600).SingleLine()
+					ui.Row().Key("kind-"+string(kd)).Style(style.Gap(px(t, 4)), style.Align(style.Center)).Label(uitext.KindTitle(kd) + " " + itoa(st.byKind[kd])).Tooltip(uitext.KindTitle(kd)).Children(func() {
+						ui.Icon(kindIcon(kd).Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Text2))
+						ui.Text(itoa(st.byKind[kd])).Style(style.FontSize(px(t, fsSection)), style.FontWeight(600), style.SingleLine(true))
 					})
 				}
 			})
-			ui.Text(c, i18n.T("By feature")).FontSize(px(t, fsCaption)).TextColor(k.Text2).SingleLine().Ellipsis("…").MinWidth(0)
+			ui.Text(i18n.T("By feature")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 		})
 	})
 }
 
 // homeRecentList is the last results: each copies, or opens in History;
 // its context menu copies, opens or deletes it.
-func (a *app) homeRecentList(c *ui.Context) {
-	t := c.Theme()
+func (a *app) homeRecentList() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	hm := &a.hm
 	// No margin above, unlike sectionTitle's: Open History's face makes
 	// the row taller than its title, which keeps Today's distance.
-	ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		sectionTitleText(c, i18n.T("Recent results")).Grow(1)
-		if ghostButton(c.Key("home-history"), i18n.T("Open History")).Clicked() {
+	ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+		sectionTitleText(i18n.T("Recent results")).Style(style.Grow(1))
+		ghostButton(i18n.T("Open History")).OnClick(func() {
 			a.navigate("/history")
-		}
+		})
 	})
 	if hm.err != "" {
-		notice(c, "home-err", noticeError, i18n.T("Could not read the history."), hm.err, nil, nil)
+		notice("home-err", noticeError, i18n.T("Could not read the history."), hm.err, nil, nil)
 		return
 	}
 	if len(hm.recent) == 0 {
 		if hm.read {
-			caption(c, i18n.T("Results show here once you use a shortcut."))
+			caption(i18n.T("Results show here once you use a shortcut."))
 		}
 		return
 	}
-	c.After(time.Minute) // the times are relative
-	card(c.Key("home-recent")).Padding(px(t, sp1)).Gap(0).Children(func() {
+	c.After(time.Minute, a.bump) // the times are relative
+	card().Key("home-recent").Style(style.Padding(px(t, sp1)), style.Gap(0)).Children(func() {
 		for _, e := range hm.recent {
+			e := e
 			title, _ := uitext.EntryTitle(e)
-			row := ui.ButtonBase(c.Key("home-recent-"+e.ID)).Padding(px(t, sp2), px(t, sp3)).Radius(px(t, radiusControl)).
-				Gap(px(t, sp3)).AlignItems(ui.Center).Label(title).Tooltip(i18n.T("Open in History"))
-			if row.Hovered() {
-				row.Background(k.Hover)
-			}
+			row := ui.ButtonBase().Key("home-recent-"+e.ID).Style(
+				style.Padding(px(t, sp2), px(t, sp3)),
+				style.Radius(px(t, radiusControl)),
+				style.Gap(px(t, sp3)),
+				style.Align(style.Center),
+				style.Hover(style.Background(k.Hover)),
+			).Label(title).Tooltip(i18n.T("Open in History"))
 			row.Children(func() {
-				ui.Icon(c, kindIcon(e.Kind).Linear).Size(px(t, 16), px(t, 16)).TextColor(k.Text2).Shrink(0).Label(uitext.KindTitle(e.Kind))
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-					ui.Text(c, title).SingleLine().Ellipsis("…").MinWidth(0)
-					ui.Text(c, uitext.EntryMeta(e)).FontSize(px(t, fsCaption)).TextColor(k.Text3).SingleLine().Ellipsis("…").MinWidth(0)
+				ui.Icon(kindIcon(e.Kind).Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Text2), style.NoShrink(true)).Label(uitext.KindTitle(e.Kind))
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
+					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					ui.Text(uitext.EntryMeta(e)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				})
-				if iconButton(c.Key("copy"), icons.Copy, i18n.T("Copy")).Label(i18n.T("Copy: %s", title)).Clicked() {
-					c.Services().WriteClipboard(deliver.Sanitize(e.Result))
+				iconButton(icons.Copy, i18n.T("Copy")).Key("copy-"+e.ID).Label(i18n.T("Copy: %s", title)).OnClick(func() {
+					c.WriteClipboard(deliver.Sanitize(e.Result))
 					a.toast(i18n.T("Copied"))
-				}
+				})
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				a.openHistoryEntry(e)
-			}
-			a.entryMenu(c, row, e, false, func() { a.openHistoryEntry(e) }) // history_menu.go
+			})
+			a.entryMenu(row, e, false, func() { a.openHistoryEntry(e) }) // history_menu.go
 		}
 	})
 }

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/deliver"
@@ -157,16 +158,16 @@ func readmeSteps(lang string, editor **mygo.Window) []readmeStep {
 	target := proto.App{PID: 1, Name: "Notes"}
 	levels := []float64{0.15, 0.4, 0.75, 0.55, 0.9, 0.6, 0.35, 0.7, 0.45, 0.2}
 	return []readmeStep{
-		{"home", page("/home", func(a *app) { a.historyChanged() }), main},
-		{"history", page("/history", func(a *app) {
+		{"home", page(func(a *app) { a.historyChanged() }), main},
+		{"history", page(func(a *app) {
 			a.loadHistory()
 			a.hist.sel = readmeHistMain
 			a.hist.play.open = func(string) (recPlayer, error) { return readmeRec{}, nil }
 			a.toggleRecording(store.Entry{ID: readmeHistMain, Audio: readmeHistMain + ".wav"})
 			a.loadFollowUps(store.Entry{ID: readmeHistMain})
 		}), main},
-		{"dictionary", page("/dictionary", func(a *app) { a.loadDict() }), main},
-		{"models", page(modelsPath, nil), main},
+		{"dictionary", page(func(a *app) { a.loadDict() }), main},
+		{"models", page(nil), main},
 		{"editor", func(a *app) {
 			if *editor == nil {
 				*editor = readmeEditor(tx)
@@ -252,16 +253,17 @@ func readmeWalk(a *app, dir, lang string) {
 // readmeEditor is a plain text window with made-up notes: the app one
 // types in, under the overlay's shots.
 func readmeEditor(tx readmeText) *mygo.Window {
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		t := c.Theme()
-		ui.Column(c).Fill().Background(ui.RGB(255, 255, 255)).Padding(28, 36).Gap(10).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(255, 255, 255)), style.Padding(28, 36), style.Gap(10)).Children(func() {
 			for i, line := range tx.editor {
-				el := ui.Text(c.Key(itoa(i)), line).FontSize(px(t, 15)).TextColor(ui.RGB(40, 40, 44))
+				el := ui.Text(line).Key(itoa(i)).Style(style.FontSize(px(t, 15)), style.TextColor(style.RGB(40, 40, 44)))
 				if i == 0 || (line != "" && i == len(tx.editor)-1) {
 					el.FontSize(px(t, i0(i, 22, 17))).FontWeight(700)
 				}
 			}
-			ui.Box(c.Key("caret")).Width(2).Height(20).Background(ui.RGB(10, 110, 255))
+			ui.Box().Key("caret").Style(style.Width(2), style.Height(20), style.Background(style.RGB(10, 110, 255)))
 		})
 	}
 	return mygo.NewWindow(mygo.WindowOptions{Title: tx.editorTitle, Width: 720, Height: 440, UseContentSize: true, Content: ui.View(view)})

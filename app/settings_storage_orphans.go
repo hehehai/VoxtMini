@@ -11,6 +11,7 @@ import (
 	"context"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/models"
@@ -41,6 +42,7 @@ func (a *app) openOrphans() {
 	for _, o := range a.stReport.orphans {
 		a.orphanPick[o.Ref] = true
 	}
+	a.bump()
 }
 
 // pickedOrphans are the models picked, and what they take.
@@ -91,22 +93,24 @@ func (a *app) cleanOrphans() {
 
 // orphanRow is the usage grid's row of the orphans, with Clean up (r's
 // orphans not empty).
-func (a *app) orphanRow(c *ui.Context, r *storageReport) {
-	t := c.Theme()
-	ui.Row(c.Key("st-orphans-title")).Gap(px(t, 6)).AlignItems(ui.Start).Children(func() {
+func (a *app) orphanRow(r *storageReport) {
+	c := ui.Current()
+	t := curTheme(c)
+	ui.Row().Key("st-orphans-title").Style(s.Gap(px(t, 6)), s.Align(s.Start)).Children(func() {
 		label := i18n.T("Left by uninstalled apps")
-		labelTip(c, ui.Text(c, label), label, t.FontSize, 400, i18n.T("No installed ActNow app uses them."))
+		labelTip(ui.Text(label), label, t.FontSize, 400, i18n.T("No installed ActNow app uses them."))
 	})
-	ui.Text(c, uitext.HumanBytes(orphanBytes(r.orphans))).TextColor(c.Theme().TextMuted).TextAlign(ui.End)
-	ui.Row(c.Key("st-orphans-act")).Children(func() {
-		if ui.Button(c.Key("st-orphans-clean"), i18n.T("Clean up")).Disabled(a.cleaning).Clicked() {
+	ui.Text(uitext.HumanBytes(orphanBytes(r.orphans))).Style(s.TextColor(s.Palette.TextMuted), s.TextAlign(s.End))
+	ui.Row().Key("st-orphans-act").Children(func() {
+		ui.Button(i18n.T("Clean up")).Key("st-orphans-clean").Disabled(a.cleaning).OnClick(func() {
 			a.openOrphans()
-		}
+		})
 	})
 }
 
 // orphanDialog lists the orphans to pick from.
-func (a *app) orphanDialog(c *ui.Context) {
+func (a *app) orphanDialog() {
+	c := ui.Current()
 	if !a.orphanOpen {
 		return
 	}
@@ -114,33 +118,38 @@ func (a *app) orphanDialog(c *ui.Context) {
 		a.orphanOpen = false
 		return
 	}
-	t := c.Theme()
+	t := curTheme(c)
 	refs, bytes := a.pickedOrphans()
-	dialogFrame(c, "st-orphans-dlg", &a.orphanOpen, i18n.T("Clean up models"), "", 480, func() {
+	openSig := bindSig(a, &a.orphanOpen)
+	dialogFrame("st-orphans-dlg", openSig, i18n.T("Clean up models"), "", 480, func() {
 		for _, o := range a.stReport.orphans {
-			pick := a.orphanPick[o.Ref]
-			ui.Row(c.Key("orphan-" + o.Ref.Repo)).Gap(px(t, sp3)).AlignItems(ui.Center).Children(func() {
-				if ui.Checkbox(c.Key("box"), &pick, "").Label(o.Name).Shrink(0).Changed() {
-					a.orphanPick[o.Ref] = pick
-				}
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-					truncText(c, o.Name)
-					caption(c, strings.Join(o.Apps, ", "))
+			o := o
+			pickSig := ui.NewSignal(a.orphanPick[o.Ref])
+			ui.Row().Key("orphan-"+o.Ref.Repo).Style(s.Gap(px(t, sp3)), s.Align(s.Center)).Children(func() {
+				ui.Checkbox(pickSig, "").Key("box").Label(o.Name).Style(s.NoShrink(true)).OnChange(func() {
+					a.orphanPick[o.Ref] = pickSig.Peek()
+					a.bump()
 				})
-				ui.Text(c, uitext.HumanBytes(o.Bytes)).TextColor(t.TextMuted).Shrink(0)
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, 2))).Children(func() {
+					truncText(o.Name)
+					caption(strings.Join(o.Apps, ", "))
+				})
+				ui.Text(uitext.HumanBytes(o.Bytes)).Style(s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			})
 		}
 	}, func() {
-		ui.Spacer(c)
-		if ui.Button(c.Key("st-orphans-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+		ui.Spacer()
+		ui.Button(i18n.T("Cancel")).Key("st-orphans-cancel").AutoFocus().OnClick(func() {
 			a.orphanOpen = false
-		}
+			openSig.Set(false)
+			a.bump()
+		})
 		label := i18n.T("Delete")
 		if len(refs) > 0 {
 			label = i18n.T("Delete (%s)", uitext.HumanBytes(bytes))
 		}
-		if recordButton(c.Key("st-orphans-ok"), label).Disabled(len(refs) == 0).Clicked() {
+		recordButton(label).Disabled(len(refs) == 0).OnClick(func() {
 			a.cleanOrphans()
-		}
+		})
 	})
 }

@@ -18,6 +18,7 @@ package main
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -88,13 +89,13 @@ func featureKind(feature string) store.Kind {
 // ---- The page ----
 
 // transcribePage builds the Transcribe page.
-func (a *app) transcribePage(c *ui.Context) { a.featurePage(c, hotkey.Transcribe) }
+func (a *app) transcribePage() { a.featurePage(hotkey.Transcribe) }
 
 // translatePage builds the Translate page.
-func (a *app) translatePage(c *ui.Context) { a.featurePage(c, hotkey.Translate) }
+func (a *app) translatePage() { a.featurePage(hotkey.Translate) }
 
 // rewritePage builds the Rewrite page.
-func (a *app) rewritePage(c *ui.Context) { a.featurePage(c, hotkey.Rewrite) }
+func (a *app) rewritePage() { a.featurePage(hotkey.Rewrite) }
 
 // featureTip is the ⓘ beside a feature page's title: how it works, and
 // what its shortcuts do besides (the page has no Shortcuts title of its
@@ -112,31 +113,32 @@ func (a *app) featureTip(feature string) string {
 }
 
 // featurePage builds a feature's page.
-func (a *app) featurePage(c *ui.Context, feature string) {
-	t := c.Theme()
+func (a *app) featurePage(feature string) {
+	c := ui.Current()
+	t := curTheme(c)
 	p := uitext.FeaturePrefix(feature)
-	pageHeaderTip(c, uitext.FeatureTitle(feature), a.featureTip(feature), func() { a.featureAddKey(c, feature) })
+	pageHeaderTip(uitext.FeatureTitle(feature), a.featureTip(feature), func() { a.featureAddKey(feature) })
 	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250 * time.Millisecond) // the Try area's clock
+		c.After(250*time.Millisecond, a.bump) // the Try area's clock
 	}
-	ui.Scroll(c.Key(p + "-scroll")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(0, px(t, sp6), px(t, sp6)).Gap(px(t, sp3)).MaxWidth(px(t, 880)).Children(func() {
+	ui.ScrollView().Key(p+"-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp6)), s.Gap(px(t, sp3)), s.MaxWidth(px(t, 880))).Children(func() {
 			// No titles over the shortcuts and the feature's own settings,
 			// which would only repeat the page's (翻译, 转写): they are its
 			// first card and the rows under it, before the Models section.
-			a.featureShortcuts(c, feature)
+			a.featureShortcuts(feature)
 			switch feature {
 			case hotkey.Translate:
-				a.translateSettings(c)
+				a.translateSettings()
 			case hotkey.Rewrite:
-				a.rewriteSettings(c)
+				a.rewriteSettings()
 			}
-			a.featureModels(c, feature)
+			a.featureModels(feature)
 			if feature == hotkey.Transcribe {
-				a.trEnhance(c) // its Clean-up section: the language model's work
+				a.trEnhance() // its Clean-up section: the language model's work
 			}
-			a.featurePrompt(c, feature)
-			a.featureTry(c, feature)
+			a.featurePrompt(feature)
+			a.featureTry(feature)
 		})
 	})
 }

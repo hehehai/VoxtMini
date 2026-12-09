@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -72,6 +73,7 @@ func (a *app) retryEntry(e store.Entry) {
 		return
 	}
 	a.hist.retry = entryRetry{id: e.ID, stage: session.Recognizing}
+	a.bump()
 	a.step("retry_entry")
 	mgr := a.mgr
 	a.async(func() {
@@ -121,56 +123,63 @@ func (a *app) retryFromNotice(id string) {
 
 // entryStatus is a History row's marks: while it retries, the stage;
 // Retry in place of Failed for an entry with a recording; else its marks.
-func (a *app) entryStatus(c *ui.Context, e store.Entry) {
-	t := c.Theme()
+func (a *app) entryStatus(e store.Entry) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	switch {
 	case a.hist.retry.id == e.ID:
-		ui.Row(c.Key("hist-retrying")).Gap(px(t, 4)).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Spinner(c).Size(px(t, 12), px(t, 12))
-			ui.Text(c, retryStageText(a.hist.retry.stage)).FontSize(px(t, fsMicro)).TextColor(k.Text2).SingleLine()
+		ui.Row().Key("hist-retrying").Style(s.Gap(px(t, 4)), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Spinner().Style(s.Width(px(t, 12)), s.Height(px(t, 12)))
+			ui.Text(retryStageText(a.hist.retry.stage)).Style(s.FontSize(px(t, fsMicro)), s.TextColor(k.Text2), s.SingleLine(true))
 		})
 	case e.Audio != "" && retryWanted(e):
-		b := ui.ButtonBase(c.Key("hist-retry-chip")).Padding(px(t, 1), px(t, 6)).Radius(px(t, radiusChip)).Gap(px(t, 3)).AlignItems(ui.Center).Shrink(0).
-			Label(i18n.T("Retry")).Tooltip(i18n.T("Recognise its recording again")).Disabled(a.hist.retry.id != "")
-		bg := k.Hover
-		if b.Hovered() && a.hist.retry.id == "" {
-			bg = k.Pressed
+		b := ui.ButtonBase().Key("hist-retry-chip").Style(
+			s.Padding(px(t, 1), px(t, 6)),
+			s.Radius(px(t, radiusChip)),
+			s.Gap(px(t, 3)),
+			s.Align(s.Center),
+			s.NoShrink(true),
+			s.Background(k.Hover),
+		).Label(i18n.T("Retry")).Tooltip(i18n.T("Recognise its recording again")).Disabled(a.hist.retry.id != "")
+		if a.hist.retry.id == "" {
+			b.Style(s.Hover(s.Background(k.Pressed)))
 		}
-		b.Background(bg).Children(func() {
-			ui.Icon(c, icons.Refresh.Linear).Size(px(t, 11), px(t, 11)).TextColor(k.Danger)
-			ui.Text(c, i18n.T("Retry")).FontSize(px(t, fsMicro)).TextColor(k.Danger).SingleLine()
+		b.Children(func() {
+			ui.Icon(icons.Refresh.Linear).Style(s.Width(px(t, 11)), s.Height(px(t, 11)), s.TextColor(k.Danger))
+			ui.Text(i18n.T("Retry")).Style(s.FontSize(px(t, fsMicro)), s.TextColor(k.Danger), s.SingleLine(true))
 		})
-		if b.Clicked() {
+		b.OnClick(func() {
 			a.retryEntry(e)
-		}
+		})
 	default:
-		entryMarks(c, e)
+		entryMarks(e)
 	}
 }
 
 // entryRetryButton is the details' Retry or Transcribe again, or the
 // progress while it runs; nothing for an entry without a recording.
-func (a *app) entryRetryButton(c *ui.Context, e store.Entry) {
-	t := c.Theme()
+func (a *app) entryRetryButton(e store.Entry) {
+	c := ui.Current()
+	t := curTheme(c)
 	if e.Audio == "" {
 		return
 	}
 	if a.hist.retry.id == e.ID {
-		ui.Row(c.Key("hist-detail-retrying")).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			ui.Spinner(c).Size(px(t, 16), px(t, 16))
-			caption(c, retryStageText(a.hist.retry.stage))
+		ui.Row().Key("hist-detail-retrying").Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
+			ui.Spinner().Style(s.Width(px(t, 16)), s.Height(px(t, 16)))
+			caption(retryStageText(a.hist.retry.stage))
 		})
 		return
 	}
 	label := retryLabel(e)
-	b := secondaryIconButton(c.Key("hist-detail-retry"), icons.Refresh, label).Label(label).Disabled(a.hist.retry.id != "")
+	b := secondaryIconButton(icons.Refresh, label).Label(label).Disabled(a.hist.retry.id != "")
 	if !retryWanted(e) {
 		b.Tooltip(i18n.T("Recognise its recording again: the entry gets the new text, nothing is inserted"))
 	}
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.retryEntry(e)
-	}
+	})
 }
 
 // recordingSweep is how often the recordings kept for a retry are

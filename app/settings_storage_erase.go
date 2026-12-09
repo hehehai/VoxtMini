@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/datadir"
@@ -29,16 +30,17 @@ import (
 // and the room VoxtMini's models take in it (r nil: still measuring). With
 // no other ActNow app installed and nothing shared, the family goes
 // unsaid: one row of VoxtMini's models.
-func (a *app) modelFolderRows(c *ui.Context, r *storageReport, open func(key, dir string)) {
-	t := c.Theme()
+func (a *app) modelFolderRows(r *storageReport, open func(key, dir string)) {
+	c := ui.Current()
+	t := curTheme(c)
 	hub := a.models.Hub()
 	others := a.familyOthers()
 	note := ""
 	if others {
 		note = i18n.T("Shared by all ActNow apps")
 	}
-	sectionTitle(c, i18n.T("Model folder"))
-	settingRowNote(c, "st-models", uitext.ShortPath(hub), note, func() {
+	sectionTitle(i18n.T("Model folder"))
+	settingRowNote("st-models", uitext.ShortPath(hub), note, func() {
 		open("st-open-models", hub)
 	})
 	if fam := a.fam; fam != nil && !fam.ReadOnly() {
@@ -49,14 +51,16 @@ func (a *app) modelFolderRows(c *ui.Context, r *storageReport, open func(key, di
 		if others {
 			hint = i18n.T("Applies to all ActNow apps.")
 		}
-		settingRow(c, "st-models-backup", i18n.T("Back up models with Time Machine"), hint, func() {
-			if ui.Switch(c.Key("st-models-backup-switch"), &on).Changed() {
+		settingRow("st-models-backup", i18n.T("Back up models with Time Machine"), hint, func() {
+			sig := ui.NewSignal(on)
+			ui.Switch(sig, "").Key("st-models-backup-switch").OnChange(func() {
+				v := sig.Peek()
 				a.async(func() {
-					if err := fam.SetBackup(context.Background(), on); err != nil {
+					if err := fam.SetBackup(context.Background(), v); err != nil {
 						log.Printf("family: Time Machine: %v", err)
 					}
 				})
-			}
+			})
 		})
 	}
 	if r == nil {
@@ -70,14 +74,14 @@ func (a *app) modelFolderRows(c *ui.Context, r *storageReport, open func(key, di
 	if others || r.modelsShared > 0 {
 		rows = []useRow{{i18n.T("Only VoxtMini"), r.modelsMine}, {i18n.T("Shared across ActNow"), r.modelsShared}}
 	}
-	ui.Grid(c.Key("st-models-use")).ColumnTracks(ui.Fr(1), ui.Fixed(px(t, 90)), ui.Fixed(px(t, stActionW))).GapX(px(t, sp3)).GapY(px(t, 6)).AlignItems(ui.Center).Children(func() {
+	ui.Box().Key("st-models-use").Style(s.Columns(s.Tracks(s.Fr(1), s.Fixed(px(t, 90)), s.Fixed(px(t, stActionW)))), s.GapX(px(t, sp3)), s.GapY(px(t, 6)), s.Align(s.Center)).Children(func() {
 		for _, row := range rows {
-			ui.Text(c, row.title)
-			ui.Text(c, uitext.HumanBytes(row.bytes)).TextColor(t.TextMuted).TextAlign(ui.End)
-			ui.Box(c)
+			ui.Text(row.title)
+			ui.Text(uitext.HumanBytes(row.bytes)).Style(s.TextColor(s.Palette.TextMuted), s.TextAlign(s.End))
+			ui.Box()
 		}
 		if len(r.orphans) > 0 {
-			a.orphanRow(c, r) // settings_storage_orphans.go
+			a.orphanRow(r) // settings_storage_orphans.go
 		}
 	})
 }
@@ -173,27 +177,41 @@ func eraseFamily(fam *actnow.Family, del func(context.Context, string, fammodels
 }
 
 // eraseDialog confirms Erase everything.
-func (a *app) eraseDialog(c *ui.Context) {
-	t := c.Theme()
-	erase := a.resetAsk == "everything"
-	modal(c.Key("st-ask-erase"), &erase, func() {
-		ui.Text(c, i18n.T("Erase everything?")).Bold()
-		ui.Text(c, i18n.T("This deletes your history and its recordings, your dictionary, your app enhancement rules, the local models no other ActNow app uses, every setting and the logs. It cannot be undone. VoxtMini restarts as on its first day, and the models download again.")).Width(px(t, 420))
-		if kept := keptModelsText(a.eraseKept, a.eraseKeptBytes); kept != "" { // models_delete.go
-			ui.Text(c, kept).Width(px(t, 420))
+func (a *app) eraseDialog() {
+	c := ui.Current()
+	t := curTheme(c)
+	if a.resetAsk != "everything" {
+		return
+	}
+	eraseSig := ui.NewSignal(true)
+	ui.Effect(func() {
+		if !eraseSig.Get() && a.resetAsk == "everything" {
+			a.resetAsk = ""
+			a.bump()
 		}
-		ui.Text(c, i18n.T("Type DELETE to confirm.")).FontSize(px(t, fsCaption)).TextColor(t.TextMuted)
-		ui.TextInput(c.Key("st-erase-text"), &a.resetText).Placeholder("DELETE").Width(px(t, 200)).Label(i18n.T("Type DELETE to confirm."))
-		ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-			if ui.Button(c.Key("st-erase-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+	})
+	textSig := bindSig(a, &a.resetText)
+	modal(eraseSig, func() {
+		ui.Text(i18n.T("Erase everything?")).Style(s.FontWeight(s.Bold))
+		ui.Text(i18n.T("This deletes your history and its recordings, your dictionary, your app enhancement rules, the local models no other ActNow app uses, every setting and the logs. It cannot be undone. VoxtMini restarts as on its first day, and the models download again.")).Style(s.Width(px(t, 420)))
+		if kept := keptModelsText(a.eraseKept, a.eraseKeptBytes); kept != "" { // models_delete.go
+			ui.Text(kept).Style(s.Width(px(t, 420)))
+		}
+		ui.Text(i18n.T("Type DELETE to confirm.")).Style(s.FontSize(px(t, fsCaption)), s.TextColor(s.Palette.TextMuted))
+		ui.TextInput(textSig).Placeholder("DELETE").OnChange(func() {
+			a.resetText = textSig.Peek()
+		}).Key("st-erase-text").Style(s.Width(px(t, 200))).Label(i18n.T("Type DELETE to confirm."))
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Justify(s.End)).Children(func() {
+			ui.Button(i18n.T("Cancel")).Key("st-erase-cancel").AutoFocus().OnClick(func() {
 				a.resetAsk = ""
-			}
-			if recordButton(c.Key("st-erase-ok"), i18n.T("Erase and restart")).Disabled(strings.TrimSpace(a.resetText) != "DELETE" || a.erasing).Clicked() {
+				eraseSig.Set(false)
+				a.bump()
+			})
+			recordButton(i18n.T("Erase and restart")).Key("st-erase-ok").Disabled(func() bool {
+				return strings.TrimSpace(textSig.Get()) != "DELETE" || a.erasing
+			}).OnClick(func() {
 				a.eraseAll()
-			}
+			})
 		})
 	})
-	if !erase && a.resetAsk == "everything" {
-		a.resetAsk = ""
-	}
 }

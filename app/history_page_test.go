@@ -167,6 +167,7 @@ func TestHistoryTranslateAndRewrite(t *testing.T) {
 		t.Errorf("rows %q", firstTexts(tt))
 	}
 	a.hist.sel = histTransSel
+	a.bump()
 	frames(tt)
 	for _, s := range []string{"Selected text", "A goroutine is a lightweight thread managed by the Go runtime.", "Target language", "Simplified Chinese", "Shown in the answer card"} {
 		if !has(tt, s) {
@@ -415,6 +416,6 @@ func clickSegment(t *testing.T, tt *ui.Tester, label string, i, n int) {
 	if !ok {
 		t.Fatalf("no %q", label)
 	}
-	tt.ClickAt(r.X+r.W*(float32(i)+0.5)/float32(n), r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X+r.W*(float32(i)+0.5)/float32(n), Y: r.Y+r.H/2})
 	frames(tt)
 }

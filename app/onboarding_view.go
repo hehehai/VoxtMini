@@ -6,6 +6,7 @@ package main
 import (
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -17,48 +18,56 @@ import (
 // onboarding is the guide over the window: the steps as breadcrumbs over
 // a thin ink progress line, a big title, one column, Back at the bottom
 // left and Continue at the bottom right.
-func (a *app) onboarding(c *ui.Context) {
+func (a *app) onboarding() {
+	c := ui.Current()
 	if !a.ob.open {
 		return
 	}
 	t := c.Theme()
 	k := tok(t)
-	w, h := c.Size()
+	sz := c.Size().Get()
 	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250 * time.Millisecond) // the try's clock
+		c.After(250*time.Millisecond, a.bump) // the try's clock
 	}
-	open := true
-	ui.DialogBase(c.Key("onboarding"), &open, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.35))
-		dw, dh := onboardingDialogSize(t, w, h)
-		panel.Width(dw).Height(dh).Radius(px(t, radiusCard)).Background(k.Bg).Border(1, k.Line).
-			Shadow(0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.3)).Label(i18n.T("Set up VoxtMini"))
-		ui.Column(c).Fill().Children(func() {
-			a.obHeader(c)
-			ui.Scroll(c.Key("ob-scroll-" + itoa(a.ob.step))).Grow(1).MinHeight(0).Children(func() {
-				ui.Column(c).Padding(px(t, sp2), px(t, obPadX), px(t, sp5)).Gap(px(t, sp3)).Children(func() {
-					a.obTitle(c)
+	openSig := ui.NewSignal(true)
+	ui.Effect(func() {
+		if !openSig.Get() && a.ob.open { // Escape or a click beside it
+			a.closeOnboarding()
+		}
+	})
+	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
+		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)))
+		dw, dh := onboardingDialogSize(t, sz.Width, sz.Height)
+		panel.Key("onboarding").Style(
+			style.Width(dw), style.Height(dh),
+			style.Radius(px(t, radiusCard)),
+			style.Background(k.Bg),
+			style.BorderWidth(1), style.BorderColor(k.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 16, Blur: 40, Color: style.RGBA(0, 0, 0, 0.3)}),
+		).Label(i18n.T("Set up VoxtMini"))
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			a.obHeader()
+			ui.ScrollView().Key("ob-scroll-"+itoa(a.ob.step)).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+				ui.Column().Style(style.Padding(px(t, sp2), px(t, obPadX), px(t, sp5)), style.Gap(px(t, sp3))).Children(func() {
+					a.obTitle()
 					switch a.ob.step {
 					case obWelcome:
-						a.obWelcomeStep(c)
+						a.obWelcomeStep()
 					case obPermissions:
-						a.permissionsSettings(c) // permissions.go
+						a.permissionsSettings() // permissions.go
 					case obModels:
-						a.obModelsStep(c)
+						a.obModelsStep()
 					case obTranscribe, obTranslate, obRewrite:
-						a.obTryStep(c)
+						a.obTryStep()
 					default:
-						a.obMoreStep(c)
+						a.obMoreStep()
 					}
 				})
 			})
-			ui.Box(c).Height(1).Background(k.Line)
-			a.obFooter(c)
+			ui.Box().Style(style.Height(1), style.Background(k.Line))
+			a.obFooter()
 		})
 	})
-	if !open { // Escape or a click beside it
-		a.closeOnboarding()
-	}
 }
 
 // The setup guide's size: smaller than the settings dialog, so the
@@ -81,41 +90,42 @@ func onboardingDialogSize(t *ui.Theme, w, h float32) (dw, dh float32) {
 
 // obHeader is the steps as breadcrumbs (passed ones with a check), ×, and
 // the progress line under them.
-func (a *app) obHeader(c *ui.Context) {
-	t := c.Theme()
+func (a *app) obHeader() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	steps := obStepTitles()
-	gap, arrow := a.obStepsSpacing(c, steps)
-	ui.Row(c).Padding(px(t, sp3), px(t, sp3), px(t, sp3), px(t, obPadX)).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		ui.Row(c).GapX(gap).GapY(px(t, 2)).AlignItems(ui.Center).Grow(1).MinWidth(0).Wrap().Children(func() {
+	gap, arrow := a.obStepsSpacing(steps)
+	ui.Row().Style(style.Padding(px(t, sp3), px(t, sp3), px(t, sp3), px(t, obPadX)), style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+		ui.Row().Style(style.GapX(gap), style.GapY(px(t, 2)), style.Align(style.Center), style.Grow(1), style.MinWidth(0), style.Wrap(true)).Children(func() {
 			for i, s := range steps {
 				if i > 0 {
-					ui.Icon(c, icons.AltArrowRight.Linear).Size(arrow, arrow).TextColor(k.Text3)
+					ui.Icon(icons.AltArrowRight.Linear).Style(style.Width(arrow), style.Height(arrow), style.TextColor(k.Text3))
 				}
-				ui.Row(c.Key("ob-step-" + itoa(i))).Gap(px(t, sp1)).AlignItems(ui.Center).Children(func() {
+				ui.Row().Key("ob-step-"+itoa(i)).Style(style.Gap(px(t, sp1)), style.Align(style.Center)).Children(func() {
 					col := k.Text3
 					switch {
 					case i == a.ob.step:
 						col = k.Text
 					case a.ob.passed[i]:
 						col = k.Text2
-						ui.Icon(c, icons.CheckCircle.Bold).Size(px(t, 12), px(t, 12)).TextColor(k.Accent)
+						ui.Icon(icons.CheckCircle.Bold).Style(style.Width(px(t, 12)), style.Height(px(t, 12)), style.TextColor(k.Accent))
 					case i < a.ob.step:
 						col = k.Text2
 					}
-					tx := ui.Text(c, s).FontSize(px(t, fsCaption)).TextColor(col).SingleLine()
+					tx := ui.Text(s).Style(style.FontSize(px(t, fsCaption)), style.TextColor(col), style.SingleLine(true))
 					if i == a.ob.step {
-						tx.FontWeight(600)
+						tx.Style(style.FontWeight(600))
 					}
 				})
 			}
 		})
-		if iconButton(c.Key("ob-close"), icons.Close, i18n.T("Close the guide")).Tooltip(i18n.T("Close the guide (Settings → General opens it again)")).Clicked() {
+		iconButton(icons.Close, i18n.T("Close the guide")).Tooltip(i18n.T("Close the guide (Settings → General opens it again)")).OnClick(func() {
 			a.closeOnboarding()
-		}
+		})
 	})
 	frac := float32(a.ob.step+1) / float32(obSteps)
-	ui.Box(c).Height(2).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box().Style(style.Height(2)).Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, k.Line, 0)
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * frac, H: r.H}, k.Ink, 0)
 	})
@@ -124,10 +134,11 @@ func (a *app) obHeader(c *ui.Context) {
 // obStepsSpacing is the breadcrumbs' gap and arrow size: 6 and 12, or
 // 3 and 10 when those would wrap them (English with the try steps
 // checked); they wrap only if even that is too wide.
-func (a *app) obStepsSpacing(c *ui.Context, steps []string) (gap, arrow float32) {
-	t := c.Theme()
-	w, h := c.Size()
-	dw, _ := onboardingDialogSize(t, w, h)
+func (a *app) obStepsSpacing(steps []string) (gap, arrow float32) {
+	c := ui.Current()
+	t := curTheme(c)
+	sz := c.Size().Peek()
+	dw, _ := onboardingDialogSize(t, sz.Width, sz.Height)
 	room := dw - px(t, obPadX+sp3+sp2+28+2) // the header's padding, gap, × and rounding
 	var need float32
 	for i, s := range steps {
@@ -135,7 +146,8 @@ func (a *app) obStepsSpacing(c *ui.Context, steps []string) (gap, arrow float32)
 		if i == a.ob.step {
 			weight = 600
 		}
-		tw, _ := c.MeasureText(0, ui.Span{Text: s, Size: px(t, fsCaption), Weight: weight})
+		st := style.Of(style.FontSize(px(t, fsCaption)), style.FontWeight(style.Weight(weight)))
+		tw := ui.ShapeText(s, st, 0).Width
 		need += tw
 		if a.ob.passed[i] && i != a.ob.step {
 			need += px(t, 12+sp1) // the check
@@ -149,8 +161,9 @@ func (a *app) obStepsSpacing(c *ui.Context, steps []string) (gap, arrow float32)
 }
 
 // obTitle is the step's big title and its line of explanation.
-func (a *app) obTitle(c *ui.Context) {
-	t := c.Theme()
+func (a *app) obTitle() {
+	c := ui.Current()
+	t := curTheme(c)
 	var title, sub string
 	switch a.ob.step {
 	case obWelcome:
@@ -174,10 +187,10 @@ func (a *app) obTitle(c *ui.Context) {
 		title = i18n.T("More to explore")
 		sub = i18n.T("VoxtMini is ready. Two more things make it yours.")
 	}
-	ui.Column(c).Gap(px(t, sp1)).Margin(px(t, sp3), 0, px(t, sp2)).Children(func() {
-		ui.Text(c, title).FontSize(px(t, fsTitle)).FontWeight(600)
+	ui.Column().Style(style.Gap(px(t, sp1)), style.Margin(px(t, sp3), 0, px(t, sp2))).Children(func() {
+		ui.Text(title).Style(style.FontSize(px(t, fsTitle)), style.FontWeight(600))
 		if sub != "" {
-			ui.Text(c, sub).TextColor(tok(t).Text2)
+			ui.Text(sub).Style(style.TextColor(tok(t).Text2))
 		}
 	})
 }
@@ -187,45 +200,48 @@ func (a *app) obTitle(c *ui.Context) {
 // without it. Nothing moves while the step's try runs. Continue is a
 // secondary button while the models step's reuse card shows its Use
 // them.
-func (a *app) obFooter(c *ui.Context) {
-	t := c.Theme()
+func (a *app) obFooter() {
+	c := ui.Current()
+	t := curTheme(c)
 	busy := a.obBusy()
 	_, tryStep := obStepKind(a.ob.step)
 	// Back's arrow in line with the body's text; Continue under ×.
-	ui.Row(c).Padding(px(t, sp3), px(t, sp3), px(t, sp3), px(t, obPadX)-t.Space(2.5)).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		if a.ob.step > 0 && ghostIconButton(c.Key("ob-back"), icons.AltArrowLeft, i18n.T("Back")).Label(i18n.T("Back")).Disabled(busy).Clicked() {
-			a.obGo(a.ob.step - 1)
+	ui.Row().Style(style.Padding(px(t, sp3), px(t, sp3), px(t, sp3), px(t, obPadX)-t.Space(2.5)), style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+		if a.ob.step > 0 {
+			ghostIconButton(icons.AltArrowLeft, i18n.T("Back")).Key("ob-back").Label(i18n.T("Back")).Disabled(busy).OnClick(func() {
+				a.obGo(a.ob.step - 1)
+			})
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if busy {
-			caption(c, i18n.T("Finish or cancel the try first.")).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+			caption(i18n.T("Finish or cancel the try first.")).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		}
 		switch {
 		case a.ob.step == obMore:
-			if primaryButton(c.Key("ob-finish"), i18n.T("Start using VoxtMini")).Clicked() {
+			primaryButton(i18n.T("Start using VoxtMini")).OnClick(func() {
 				a.closeOnboarding()
 				a.navigate("/home")
-			}
+			})
 		case a.ob.step == obWelcome:
-			if ghostButton(c.Key("ob-later"), i18n.T("Set up later")).Tooltip(i18n.T("Close the guide (Settings → General opens it again)")).Clicked() {
+			ghostButton(i18n.T("Set up later")).Tooltip(i18n.T("Close the guide (Settings → General opens it again)")).OnClick(func() {
 				a.closeOnboarding()
-			}
-			if primaryButton(c.Key("ob-next"), i18n.T("Get started")).Clicked() {
+			})
+			primaryButton(i18n.T("Get started")).OnClick(func() {
 				a.obGo(a.ob.step + 1)
-			}
+			})
 		case tryStep && !a.ob.passed[a.ob.step]:
-			if ghostButton(c.Key("ob-skip"), i18n.T("Skip this step")).Disabled(busy).Clicked() {
+			ghostButton(i18n.T("Skip this step")).Disabled(busy).OnClick(func() {
 				a.obGo(a.ob.step + 1)
-			}
-			primaryButton(c.Key("ob-next"), i18n.T("Continue")).Disabled(true).Tooltip(i18n.T("A try that gives a result unlocks Continue"))
+			})
+			primaryButton(i18n.T("Continue")).Disabled(true).Tooltip(i18n.T("A try that gives a result unlocks Continue"))
 		case a.obReuseShown(): // the reuse card's Use them is the step's primary button
-			if ui.Button(c.Key("ob-next"), i18n.T("Continue")).Clicked() {
+			ui.Button(i18n.T("Continue")).Key("ob-next").OnClick(func() {
 				a.obGo(a.ob.step + 1)
-			}
+			})
 		default:
-			if primaryButton(c.Key("ob-next"), i18n.T("Continue")).Disabled(busy).Clicked() {
+			primaryButton(i18n.T("Continue")).Disabled(busy).OnClick(func() {
 				a.obGo(a.ob.step + 1)
-			}
+			})
 		}
 	})
 }

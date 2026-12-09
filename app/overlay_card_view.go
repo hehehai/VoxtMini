@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -18,8 +19,8 @@ import (
 )
 
 // overlayCard is the answer card's content, in the face.
-func (a *app) overlayCard(c *ui.Context) {
-	cardFace{v: a.cardNow(), h: a.ov.h, top: a.prefs.Overlay.Position == "top", motion: a.overlayMotion(), phase: a.overlayPhase(), live: a}.view(c)
+func (a *app) overlayCard() {
+	cardFace{v: a.cardNow(), h: a.ov.h, top: a.prefs.Overlay.Position == "top", motion: a.overlayMotion(), phase: a.overlayPhase(), live: a}.view()
 }
 
 // cardFace is the answer card as it draws: v, h DIPs high, the overlay
@@ -36,7 +37,8 @@ type cardFace struct {
 }
 
 // view is the card's content, in the face.
-func (f cardFace) view(c *ui.Context) {
+func (f cardFace) view() {
+	c := ui.Current()
 	v := f.v
 	msgH := 0
 	if v.msg != "" {
@@ -44,27 +46,28 @@ func (f cardFace) view(c *ui.Context) {
 	}
 	bodyH := float32(max(f.h-layout.CardChrome-msgH, 0))
 	// The border takes layout.Border of the padding (MyGo's border box).
-	ui.Column(c).Fill().Padding(layout.CardPadTop-layout.Border, layout.CardPadX-layout.Border, layout.CardPadY-layout.Border).Children(func() {
-		ui.Row(c).Height(layout.CardHeadH).Shrink(0).Gap(layout.CardHeadGap).AlignItems(ui.Center).Children(func() {
-			f.header(c)
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(layout.CardPadTop-layout.Border, layout.CardPadX-layout.Border, layout.CardPadY-layout.Border)).Children(func() {
+		ui.Row().Style(s.Height(layout.CardHeadH), s.NoShrink(true), s.Gap(layout.CardHeadGap), s.Align(s.Center)).Children(func() {
+			f.header()
 		})
-		ui.Box(c).Height(1).Shrink(0).Margin(layout.CardRuleTop, 0, 0, 0).Background(ovCardRule)
-		f.body(c, bodyH)
+		ui.Box().Style(s.Height(1), s.NoShrink(true), s.Margin(layout.CardRuleTop, 0, 0, 0), s.Background(ovCardRule))
+		f.body(bodyH)
 		if v.msg != "" {
-			ui.Row(c).Height(layout.CardMsgH).Shrink(0).Margin(layout.CardMsgGap, 0, 0, 0).Gap(6).AlignItems(ui.Center).Label(v.msg).Children(func() {
+			ui.Row().Style(s.Height(layout.CardMsgH), s.NoShrink(true), s.Margin(layout.CardMsgGap, 0, 0, 0), s.Gap(6), s.Align(s.Center)).Label(v.msg).Children(func() {
 				ic, col := icons.InfoCircle, ovText2
 				if v.failed != nil {
-					ic, col = icons.DangerCircle, tok(c.Theme()).Danger
+					ic, col = icons.DangerCircle, tok(curTheme(c)).Danger
 				}
-				ui.Icon(c, ic.Linear).Size(12, 12).TextColor(col).Shrink(0)
-				ui.Text(c, v.msg).FontSize(12).TextColor(ovText2).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Tooltip(v.msg)
+				ui.Icon(ic.Linear).Style(s.Width(12), s.Height(12), s.TextColor(col), s.NoShrink(true))
+				ui.Text(v.msg).Style(s.FontSize(12), s.TextColor(ovText2), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).Tooltip(v.msg)
 			})
 		}
 	})
 }
 
 // header is the card's header: what it is, then what it offers.
-func (f cardFace) header(c *ui.Context) {
+func (f cardFace) header() {
+	c := ui.Current()
 	v, a := f.v, f.live
 	// Voxt's: one answer icon for every single result, the microphone over
 	// a conversation (its waveform beside it).
@@ -72,66 +75,82 @@ func (f cardFace) header(c *ui.Context) {
 	if v.conversation {
 		ic = icons.VoxtTranscribe
 	}
-	ui.Icon(c, ic.Bold).Size(layout.CardIcon, layout.CardIcon).TextColor(ui.RGB(255, 255, 255)).Opacity(ovCardIconA(v)).Shrink(0).Label(uitext.KindTitle(v.kind))
+	ui.Icon(ic.Bold).Style(s.Width(layout.CardIcon), s.Height(layout.CardIcon), s.TextColor(s.RGB(255, 255, 255)), s.Opacity(ovCardIconA(v)), s.NoShrink(true)).Label(uitext.KindTitle(v.kind))
 	if v.conversation {
 		// Voxt's: a small waveform in the title's place, moving while a
 		// follow-up records.
-		cardWave(c, v, f.motion, f.phase)
-		ui.Spacer(c)
+		cardWave(v, f.motion, f.phase)
+		ui.Spacer()
 	} else {
-		ui.Text(c, v.title).FontSize(layout.CardTitleSize).FontWeight(600).TextColor(ui.RGB(255, 255, 255)).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		ui.Text(v.title).Style(s.FontSize(layout.CardTitleSize), s.FontWeight(600), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		if v.busy {
 			// Voxt's spinner: an arc turning once in 0.9 s, 88 %.
-			ui.Icon(c, icons.VoxtSpinner.Linear).Size(12, 12).TextColor(ui.RGBA(255, 255, 255, 0.88)).Shrink(0).
-				Rotate(float32(math.Mod(f.phase*400, 360))).Label(i18n.T("Translating…"))
+			ui.Icon(icons.VoxtSpinner.Linear).Style(
+				s.Width(12), s.Height(12),
+				s.TextColor(s.RGBA(255, 255, 255, 0.88)),
+				s.NoShrink(true),
+				s.Rotate(float32(math.Mod(f.phase*400, 360))),
+			).Label(i18n.T("Translating…"))
 		}
-		ui.Box(c).Grow(1).MinWidth(0) // Voxt's Spacer(minLength: 12): the gap
+		ui.Box().Style(s.Grow(1), s.MinWidth(0)) // Voxt's Spacer(minLength: 12): the gap
 	}
 	if v.kind == store.KindTranslate && v.failed == nil {
-		f.language(c)
+		f.language()
 	}
 	switch {
 	case v.canStop:
-		if cardCapsule(c.Key("ov-card-stop"), i18n.T("Done"), i18n.T("Stop recording the follow-up")) && a != nil {
-			a.closeLangMenu()
-			a.stopSession()
-		}
+		cardCapsule("ov-card-stop", i18n.T("Done"), i18n.T("Stop recording the follow-up"), func() {
+			if a != nil {
+				a.closeLangMenu()
+				a.stopSession()
+			}
+		})
 	case v.canFollowUp:
 		tip := i18n.T("Follow up by voice (Space)")
 		if v.follow != "" {
 			tip = i18n.T("Follow up by voice (Space or %s)", v.follow)
 		}
-		if cardCapsule(c.Key("ov-card-continue"), i18n.T("Continue"), tip) && a != nil {
-			a.closeLangMenu()
-			a.followUpAnswer("")
-		}
+		cardCapsule("ov-card-continue", i18n.T("Continue"), tip, func() {
+			if a != nil {
+				a.closeLangMenu()
+				a.followUpAnswer("")
+			}
+		})
 	case v.canRetry:
-		if cardCapsule(c.Key("ov-card-retry"), i18n.T("Try again"), "") && a != nil {
-			a.closeLangMenu()
-			a.retryAnswer("")
-		}
+		cardCapsule("ov-card-retry", i18n.T("Try again"), "", func() {
+			if a != nil {
+				a.closeLangMenu()
+				a.retryAnswer("")
+			}
+		})
 	}
 	if v.failed == nil {
 		tip := i18n.T("Insert into %s", cmpOr(v.target, i18n.T("the app")))
 		if v.why != "" {
 			tip = v.why
 		}
-		if cardIconButton(c.Key("ov-card-insert"), i18n.T("Insert"), tip, icons.Pen, v.canInsert) && a != nil {
-			a.closeLangMenu()
-			a.insertAnswer()
-		}
+		cardIconButton("ov-card-insert", i18n.T("Insert"), tip, icons.Pen, v.canInsert, func() {
+			if a != nil {
+				a.closeLangMenu()
+				a.insertAnswer()
+			}
+		})
 		copyIcon, copyLabel := icons.Copy, i18n.T("Copy")
 		if v.copied {
 			copyIcon, copyLabel = icons.CopyCheck, i18n.T("Copied")
 		}
-		if cardIconButton(c.Key("ov-card-copy"), copyLabel, copyLabel, copyIcon, v.canCopy) && a != nil {
-			a.closeLangMenu()
-			a.copyAnswer(c.Services().WriteClipboard)
+		cardIconButton("ov-card-copy", copyLabel, copyLabel, copyIcon, v.canCopy, func() {
+			if a != nil {
+				a.closeLangMenu()
+				a.copyAnswer(c.WriteClipboard)
+			}
+		})
+	}
+	cardIconButton("ov-card-close", i18n.T("Close"), "", icons.Close, true, func() {
+		if a != nil {
+			a.closeAnswer()
 		}
-	}
-	if cardIconButton(c.Key("ov-card-close"), i18n.T("Close"), "", icons.Close, true) && a != nil {
-		a.closeAnswer()
-	}
+	})
 }
 
 // ovCardIconA is how opaque the card's icon is: Voxt's microphone over a
@@ -148,64 +167,73 @@ func (v cardView) spinning() bool { return !v.conversation && v.busy }
 
 // cardIconButton is one of the header's round buttons (Voxt's
 // AnswerHeaderActionButton): 24, white 8 % (16 % and a hairline under
-// the pointer); dim when it cannot. It reports a click.
-func cardIconButton(c *ui.Context, label, tip string, icon icons.Icon, enabled bool) bool {
-	b := ui.ButtonBase(c).Size(layout.CardBtn, layout.CardBtn).Radius(radiusPill).Center().Shrink(0).Label(label).Disabled(!enabled)
+// the pointer); dim when it cannot.
+func cardIconButton(key, label, tip string, icon icons.Icon, enabled bool, onClick func()) {
+	bg := s.RGBA(255, 255, 255, 0.08)
+	if !enabled {
+		bg = s.RGBA(255, 255, 255, 0.04)
+	}
+	b := ui.ButtonBase().Key(key).Style(
+		s.Width(layout.CardBtn), s.Height(layout.CardBtn),
+		s.Radius(radiusPill),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0)),
+	).Label(label).Disabled(!enabled)
+	if enabled {
+		b.Style(s.Hover(s.Of(s.Background(s.RGBA(255, 255, 255, 0.16)), s.BorderColor(s.RGBA(255, 255, 255, 0.18)))))
+	}
 	if tip != "" {
 		b.Tooltip(tip)
 	}
-	hover := enabled && b.Hovered()
-	bg, line := ui.RGBA(255, 255, 255, 0.08), ui.RGBA(255, 255, 255, 0)
-	switch {
-	case !enabled:
-		bg = ui.RGBA(255, 255, 255, 0.04)
-	case hover:
-		bg, line = ui.RGBA(255, 255, 255, 0.16), ui.RGBA(255, 255, 255, 0.18)
-	}
-	b.Background(bg).Border(1, line)
 	alpha := float32(0.92)
 	if !enabled {
 		alpha = 0.42 * 0.92
 	}
-	return b.Children(func() {
-		ui.Icon(c, icon.Linear).Size(layout.CardBtnIcon, layout.CardBtnIcon).TextColor(ui.RGBA(255, 255, 255, alpha))
-	}).Clicked()
+	b.Children(func() {
+		ui.Icon(icon.Linear).Style(s.Width(layout.CardBtnIcon), s.Height(layout.CardBtnIcon), s.TextColor(s.RGBA(255, 255, 255, alpha)))
+	}).OnClick(onClick)
 }
 
 // cardCapsule is the header's text button (Voxt's AnswerContinueButton):
-// 24 high, 11 semibold. It reports a click.
-func cardCapsule(c *ui.Context, label, tip string) bool {
-	b := ui.ButtonBase(c).Height(layout.CardBtn).Padding(0, 10-layout.Border).Radius(radiusPill).Center().Shrink(0).Label(label)
+// 24 high, 11 semibold.
+func cardCapsule(key, label, tip string, onClick func()) {
+	b := ui.ButtonBase().Key(key).Style(
+		s.Height(layout.CardBtn),
+		s.Padding(0, 10-layout.Border),
+		s.Radius(radiusPill),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Background(s.RGBA(255, 255, 255, 0.08)),
+		s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.1)),
+		s.Hover(s.Of(s.Background(s.RGBA(255, 255, 255, 0.16)), s.BorderColor(s.RGBA(255, 255, 255, 0.18)))),
+	).Label(label)
 	if tip != "" {
 		b.Tooltip(tip)
 	}
-	bg, line := ui.RGBA(255, 255, 255, 0.08), ui.RGBA(255, 255, 255, 0.1)
-	if b.Hovered() {
-		bg, line = ui.RGBA(255, 255, 255, 0.16), ui.RGBA(255, 255, 255, 0.18)
-	}
-	b.Background(bg).Border(1, line)
-	return b.Children(func() {
-		ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(ui.RGBA(255, 255, 255, 0.94)).SingleLine()
-	}).Clicked()
+	b.Children(func() {
+		ui.Text(label).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(s.RGBA(255, 255, 255, 0.94)), s.SingleLine(true))
+	}).OnClick(onClick)
 }
 
 // language is Translate's target in the card (Voxt's capsule): its
 // name and a chevron; a click opens our own menu of the languages
 // (overlay_lang.go), where another translates the card's text again,
 // into the card.
-func (f cardFace) language(c *ui.Context) {
+func (f cardFace) language() {
+	c := ui.Current()
 	v, a := f.v, f.live
 	open := a != nil && a.answer.langOpen && v.canLang
-	b := ui.ButtonBase(c.Key("ov-card-lang")).Height(layout.CardBtn).Padding(0, 10-layout.Border).Radius(radiusPill).Shrink(0).
-		Label(i18n.T("Translate into")).Disabled(!v.canLang).Checked(open)
-	line, bg := ui.RGBA(255, 255, 255, 0.12), ui.RGBA(255, 255, 255, 0.08)
-	switch {
-	case open:
-		line, bg = tok(c.Theme()).Accent.Alpha(0.5), ui.RGBA(255, 255, 255, 0.14)
-	case v.canLang && b.Hovered():
-		line = tok(c.Theme()).Accent.Alpha(0.28)
+	line, bg := s.RGBA(255, 255, 255, 0.12), s.RGBA(255, 255, 255, 0.08)
+	if open {
+		line, bg = tok(curTheme(c)).Accent.Alpha(0.5), s.RGBA(255, 255, 255, 0.14)
 	}
-	b.Background(bg).Border(1, line)
+	b := ui.ButtonBase().Key("ov-card-lang").Style(
+		s.Height(layout.CardBtn), s.Padding(0, 10-layout.Border), s.Radius(radiusPill), s.NoShrink(true),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(line),
+	).Label(i18n.T("Translate into")).Disabled(!v.canLang).Checked(open)
+	if v.canLang && !open {
+		b.Style(s.Hover(s.BorderColor(tok(curTheme(c)).Accent.Alpha(0.28))))
+	}
 	alpha := float32(1)
 	if !v.canLang && !v.busy {
 		alpha = 0.6
@@ -214,29 +242,27 @@ func (f cardFace) language(c *ui.Context) {
 	if open && !f.top {
 		chevron = icons.AltArrowUp // it opens upward
 	}
-	defer func() {
-		if b.Clicked() && a != nil {
+	b.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(uitext.TargetLanguageLabel(v.lang)).Style(s.FontSize(11), s.FontWeight(600), s.TextColor(s.RGBA(255, 255, 255, 0.92*alpha)), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(layout.CardLangMaxW), s.MinWidth(0))
+			ui.Icon(chevron.Bold).Style(s.Width(10), s.Height(10), s.TextColor(s.RGBA(255, 255, 255, 0.72*alpha)), s.NoShrink(true))
+		})
+	}).OnClick(func() {
+		if a != nil {
 			a.toggleLangMenu()
 		}
-	}()
-	b.Children(func() {
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, uitext.TargetLanguageLabel(v.lang)).FontSize(11).FontWeight(600).TextColor(ui.RGBA(255, 255, 255, 0.92*alpha)).
-				SingleLine().Ellipsis("…").MaxWidth(layout.CardLangMaxW).MinWidth(0)
-			ui.Icon(c, chevron.Bold).Size(10, 10).TextColor(ui.RGBA(255, 255, 255, 0.72*alpha)).Shrink(0)
-		})
 	})
 }
 
 // cardWave is a conversation's waveform (Voxt's AnswerConversationWaveView:
 // its 16 bars at 0.84 × 0.82), 96 wide: the levels while a follow-up
 // records, a quiet pattern otherwise.
-func cardWave(c *ui.Context, v cardView, motion bool, phase float64) {
+func cardWave(v cardView, motion bool, phase float64) {
 	const sx, sy = 0.84, 0.82
 	bars := layout.WaveBars(v.levels)
 	quiet := [...]float32{3.2, 3.9, 4.6, 5.1, 4.2, 3.5, 4.4, 4.9}
 	label := i18n.T("Input level")
-	ui.Row(c.Key("ov-card-wave")).Width(layout.CardWaveW).Height(layout.CardIcon).Shrink(0).Gap(layout.WaveBarGap * sx).AlignItems(ui.Center).Label(label).Children(func() {
+	ui.Row().Key("ov-card-wave").Style(s.Width(layout.CardWaveW), s.Height(layout.CardIcon), s.NoShrink(true), s.Gap(layout.WaveBarGap*sx), s.Align(s.Center)).Label(label).Children(func() {
 		for i, lv := range bars {
 			h := quiet[i%len(quiet)] * sy
 			if v.recording && v.heard {
@@ -245,7 +271,7 @@ func cardWave(c *ui.Context, v cardView, motion bool, phase float64) {
 					h += float32(layout.WaveIdle(i, lv, phase)) * sy
 				}
 			}
-			ui.Box(c).Width(layout.WaveBarW*sx).Height(h).Radius(layout.WaveBarR).Gradient(ui.RGBA(255, 255, 255, 0.98), ui.RGBA(255, 255, 255, 0.8), 180).Shrink(0)
+			ui.Box().Style(s.Width(layout.WaveBarW*sx), s.Height(h), s.Radius(layout.WaveBarR), ui.GradientFill(ui.LinearGradient{From: s.RGBA(255, 255, 255, 0.98), To: s.RGBA(255, 255, 255, 0.8), Angle: 180}), s.NoShrink(true))
 		}
 	})
 }
@@ -253,50 +279,55 @@ func cardWave(c *ui.Context, v cardView, motion bool, phase float64) {
 // body is the card's text, bodyH high: it scrolls past that. A
 // conversation follows its newest turn while it shows the end. The
 // preview's does not keep its scroll.
-func (f cardFace) body(c *ui.Context, bodyH float32) {
+func (f cardFace) body(bodyH float32) {
 	v, a := f.v, f.live
 	blocks := func() {
-		ui.Column(c).Padding(0, layout.CardInset, 0, 0).Children(func() {
-			for i, b := range cardBlocks(v) {
-				f.block(c.Key(i), b)
+		ui.Column().Style(s.Padding(0, layout.CardInset, 0, 0)).Children(func() {
+			for _, b := range cardBlocks(v) {
+				f.block(b)
 			}
 		})
 	}
 	if a == nil {
-		ui.Scroll(c.Key("ov-card-body")).Height(bodyH).Shrink(0).Margin(layout.CardRuleGap, 0, 0, 0).Children(blocks)
+		ui.ScrollView().Key("ov-card-body").Style(s.Height(bodyH), s.NoShrink(true), s.Margin(layout.CardRuleGap, 0, 0, 0)).Children(blocks)
 		return
 	}
-	st := &a.ov.cardScroll
+	if a.ov.cardScroll == nil {
+		a.ov.cardScroll = ui.NewScrollState()
+	}
+	st := a.ov.cardScroll
 	key := a.answer.id + "/" + a.sess.ID
 	if v.conversation {
 		key = a.answer.id + "/conversation"
 	}
 	if key != a.ov.cardScrollKey {
 		a.ov.cardScrollKey = key
-		st.X, st.Y = 0, 0
 		if v.conversation {
-			st.Y = math.MaxFloat32
+			st.ScrollTo(0, math.MaxFloat32)
+		} else {
+			st.ScrollTo(0, 0)
 		}
-	} else if v.conversation && st.Y >= st.MaxY-2 {
-		st.Y = math.MaxFloat32
+	} else if v.conversation && st.Y() >= st.MaxY()-2 {
+		st.ScrollTo(0, math.MaxFloat32)
 	}
-	ui.Scroll(c.Key("ov-card-body")).Height(bodyH).Shrink(0).Margin(layout.CardRuleGap, 0, 0, 0).TrackScroll(st).Children(blocks)
+	ui.ScrollView().Key("ov-card-body").Style(s.Height(bodyH), s.NoShrink(true), s.Margin(layout.CardRuleGap, 0, 0, 0)).TrackScroll(st).Children(blocks)
 }
 
 // block draws one piece of the card's text.
-func (f cardFace) block(c *ui.Context, b cardBlock) {
+func (f cardFace) block(b cardBlock) {
+	c := ui.Current()
 	switch {
 	case b.bubble:
-		f.bubble(c, b)
+		f.bubble(b)
 	case b.problem:
-		ui.Row(c).Gap(layout.ProblemGap).AlignItems(ui.Start).Margin(b.gap, 0, 0, 0).Children(func() {
-			ui.Icon(c, icons.DangerCircle.Bold).Size(layout.ProblemIcon, layout.ProblemIcon).TextColor(tok(c.Theme()).Danger).Shrink(0)
-			ui.Text(c, b.text.text).FontSize(b.text.size).FontWeight(b.text.weight).TextColor(b.color).Grow(1).MinWidth(0)
+		ui.Row().Style(s.Gap(layout.ProblemGap), s.Align(s.Start), s.Margin(b.gap, 0, 0, 0)).Children(func() {
+			ui.Icon(icons.DangerCircle.Bold).Style(s.Width(layout.ProblemIcon), s.Height(layout.ProblemIcon), s.TextColor(tok(curTheme(c)).Danger), s.NoShrink(true))
+			ui.Text(b.text.text).Style(s.FontSize(b.text.size), s.FontWeight(s.Weight(b.text.weight)), s.TextColor(b.color), s.Grow(1), s.MinWidth(0))
 		})
 	default:
-		t := ui.Text(c, b.text.text).FontSize(b.text.size).TextColor(b.color).Margin(b.gap, 0, 0, 0)
+		t := ui.Text(b.text.text).Style(s.FontSize(b.text.size), s.TextColor(b.color), s.Margin(b.gap, 0, 0, 0))
 		if b.text.weight != 0 {
-			t.FontWeight(b.text.weight)
+			t.Style(s.FontWeight(s.Weight(b.text.weight)))
 		}
 		if b.selectable {
 			t.Selectable()
@@ -307,13 +338,14 @@ func (f cardFace) block(c *ui.Context, b cardBlock) {
 // bubble is a conversation's turn (Voxt's
 // RewriteConversationBubble): 340 wide, the user's on the right; an
 // answer shows Copy under the pointer.
-func (f cardFace) bubble(c *ui.Context, b cardBlock) {
+func (f cardFace) bubble(b cardBlock) {
+	c := ui.Current()
 	a := f.live
-	justify := ui.Start
-	bg, line := ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.08)
+	justify := s.Start
+	bg, line := s.RGBA(255, 255, 255, 0.06), s.RGBA(255, 255, 255, 0.08)
 	titleA, textA := float32(0.64), float32(0.92)
 	if b.user {
-		justify, bg, line, titleA = ui.End, ui.RGBA(255, 255, 255, 0.1), ui.RGBA(255, 255, 255, 0.12), 0.7
+		justify, bg, line, titleA = s.End, s.RGBA(255, 255, 255, 0.1), s.RGBA(255, 255, 255, 0.12), 0.7
 	}
 	if b.live {
 		textA = 0.84
@@ -321,40 +353,44 @@ func (f cardFace) bubble(c *ui.Context, b cardBlock) {
 			titleA = 0.54
 		}
 	}
-	ui.Row(c).Justify(justify).Margin(b.gap, 0, 0, 0).Children(func() {
-		col := ui.Column(c.Key("bubble")).Width(layout.BubbleW).Shrink(0).Padding(layout.BubblePadY-layout.Border, layout.BubblePadX-layout.Border).Gap(layout.BubbleTitleGap).
-			Radius(layout.BubbleRadius).Background(bg).Border(1, line)
+	ui.Row().Style(s.Justify(justify), s.Margin(b.gap, 0, 0, 0)).Children(func() {
+		col := ui.Column().Key("bubble").Style(s.Width(layout.BubbleW), s.NoShrink(true), s.Padding(layout.BubblePadY-layout.Border, layout.BubblePadX-layout.Border), s.Gap(layout.BubbleTitleGap), s.Radius(layout.BubbleRadius), s.Background(bg), s.BorderWidth(1), s.BorderColor(line))
 		if b.user {
-			col.AlignItems(ui.End)
+			col.Style(s.Align(s.End))
 		}
-		hover := a != nil && !b.user && !b.live && col.Hovered()
+		canCopy := a != nil && !b.user && !b.live
+		hoverSig := ui.NewSignal(false)
+		if canCopy {
+			col.OnHover(func(in bool) { hoverSig.Set(in) })
+		}
 		col.Children(func() {
 			if b.title.text != "" {
-				ui.Text(c, b.title.text).FontSize(layout.BubbleTitleSize).FontWeight(600).TextColor(ui.RGBA(255, 255, 255, titleA)).SingleLine().Ellipsis("…").MaxWidth(layout.BubbleW - 2*layout.BubblePadX)
+				ui.Text(b.title.text).Style(s.FontSize(layout.BubbleTitleSize), s.FontWeight(600), s.TextColor(s.RGBA(255, 255, 255, titleA)), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(layout.BubbleW-2*layout.BubblePadX))
 			}
-			t := ui.Text(c, b.text.text).FontSize(layout.BubbleTextSize).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, textA))
+			t := ui.Text(b.text.text).Style(s.FontSize(layout.BubbleTextSize), s.FontWeight(500), s.TextColor(s.RGBA(255, 255, 255, textA)))
 			if b.user {
-				t.TextAlign(ui.End)
+				t.Style(s.TextAlign(s.End))
 			}
 			if !b.live {
 				t.Selectable()
 			}
-			if hover {
-				copied := a.ov.bubbleCopied == b.text.text
-				label, ic := i18n.T("Copy"), icons.Copy
-				if copied {
-					label, ic = i18n.T("Copied"), icons.CopyCheck
-				}
-				cb := ui.ButtonBase(c.Key("copy")).Absolute().Top(8).Right(8).Height(22).Padding(0, 8-layout.Border).Radius(radiusPill).
-					Background(ui.RGBA(0, 0, 0, 0.74)).Border(1, ui.RGBA(255, 255, 255, 0.12)).Label(label)
-				if cb.Children(func() {
-					ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-						ui.Icon(c, ic.Linear).Size(12, 12).TextColor(ui.RGBA(255, 255, 255, 0.94))
-						ui.Text(c, label).FontSize(10).FontWeight(600).TextColor(ui.RGBA(255, 255, 255, 0.94)).SingleLine()
+			if canCopy {
+				ui.Show(hoverSig, func() {
+					copied := a.ov.bubbleCopied == b.text.text
+					label, ic := i18n.T("Copy"), icons.Copy
+					if copied {
+						label, ic = i18n.T("Copied"), icons.CopyCheck
+					}
+					cb := ui.ButtonBase().Key("copy").Style(s.Position(s.Absolute), s.Top(8), s.Right(8), s.Height(22), s.Padding(0, 8-layout.Border), s.Radius(radiusPill), s.Background(s.RGBA(0, 0, 0, 0.74)), s.BorderWidth(1), s.BorderColor(s.RGBA(255, 255, 255, 0.12))).Label(label)
+					cb.Children(func() {
+						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+							ui.Icon(ic.Linear).Style(s.Width(12), s.Height(12), s.TextColor(s.RGBA(255, 255, 255, 0.94)))
+							ui.Text(label).Style(s.FontSize(10), s.FontWeight(600), s.TextColor(s.RGBA(255, 255, 255, 0.94)), s.SingleLine(true))
+						})
+					}).OnClick(func() {
+						a.copyBubble(c.WriteClipboard, b)
 					})
-				}).Clicked() {
-					a.copyBubble(c.Services().WriteClipboard, b)
-				}
+				})
 			}
 		})
 	})
@@ -374,12 +410,11 @@ func (a *app) copyBubble(copyText func(string), b cardBlock) {
 	a.ov.bubbleCopied = b.text.text
 	a.ov.bubbleSeq++
 	seq := a.ov.bubbleSeq
+	a.bumpOverlay()
 	a.later(bubbleMark, func() {
 		if a.ov.bubbleSeq == seq {
 			a.ov.bubbleCopied = ""
-			if a.ov.win != nil {
-				a.ov.win.Invalidate()
-			}
+			a.bumpOverlay()
 		}
 	})
 }

@@ -4,6 +4,7 @@ package main
 // else there is; the models' step is onboarding_models.go.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -14,112 +15,116 @@ import (
 )
 
 // obRow is a line of the guide: an icon, a title and a line under it.
-func obRow(c *ui.Context, key string, ic icons.Icon, title, detail string) {
-	t := c.Theme()
+func obRow(key string, ic icons.Icon, title, detail string) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	ui.Row(c.Key(key)).Gap(px(t, sp3)).AlignItems(ui.Start).Padding(px(t, 6), 0).Children(func() {
-		ui.Icon(c, ic.Linear).Size(px(t, 20), px(t, 20)).TextColor(k.Text2).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-			ui.Text(c, title).FontWeight(600)
+	ui.Row().Key(key).Style(s.Gap(px(t, sp3)), s.Align(s.Start), s.Padding(px(t, 6), 0)).Children(func() {
+		ui.Icon(ic.Linear).Style(s.Width(px(t, 20)), s.Height(px(t, 20)), s.TextColor(k.Text2), s.NoShrink(true))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, 2))).Children(func() {
+			ui.Text(title).Style(s.FontWeight(600))
 			if detail != "" {
-				ui.Text(c, detail).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+				ui.Text(detail).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2))
 			}
 		})
 	})
 }
 
 // obWelcomeStep is the privacy promise.
-func (a *app) obWelcomeStep(c *ui.Context) {
-	obRow(c, "ob-p-local-models", modelsIcon, i18n.T("Your audio and text stay on this Mac"),
+func (a *app) obWelcomeStep() {
+	obRow("ob-p-local-models", modelsIcon, i18n.T("Your audio and text stay on this Mac"),
 		i18n.T("The models run here. No account, no server, no analytics."))
-	obRow(c, "ob-p-local", icons.Database, i18n.T("History stays on this Mac"),
+	obRow("ob-p-local", icons.Database, i18n.T("History stays on this Mac"),
 		i18n.T("Results, and recordings if you choose, are kept only here."))
-	obRow(c, "ob-p-urls", appEnhancementIcon, i18n.T("Browser addresses only pick your rules"),
+	obRow("ob-p-urls", appEnhancementIcon, i18n.T("Browser addresses only pick your rules"),
 		i18n.T("The tab's address only picks App enhancement rules; no model sees it."))
 }
 
 // obTryStep is a try step: the shortcut, a sample, the Try area, and
 // the result once it passed.
-func (a *app) obTryStep(c *ui.Context) {
-	t := c.Theme()
+func (a *app) obTryStep() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	kind, _ := obStepKind(a.ob.step)
 	feature := string(kind)
 	step := a.ob.step
 	// The shortcut.
-	ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
 		hs := hotkey.HotkeysOf(a.prefs.Features, feature)
 		if len(hs) == 0 {
-			caption(c, i18n.T("%s has no shortcut: use Start, and add one on its page.", uitext.KindTitle(kind)))
+			caption(i18n.T("%s has no shortcut: use Start, and add one on its page.", uitext.KindTitle(kind)))
 			return
 		}
-		caption(c, i18n.T("Shortcut"))
+		caption(i18n.T("Shortcut"))
 		h := hs[0]
-		ui.Text(c, uitext.HotkeyText(h.Keys)).FontSize(px(t, fsCaption)).Font("monospace").Padding(px(t, 2), px(t, 8)).Radius(px(t, radiusChip)).Background(k.Hover)
-		caption(c, uitext.TriggerHowText(h.Trigger))
+		ui.Text(uitext.HotkeyText(h.Keys)).Style(s.FontSize(px(t, fsCaption)), s.Font("monospace"), s.Padding(px(t, 2), px(t, 8)), s.Radius(px(t, radiusChip)), s.Background(k.Hover))
+		caption(uitext.TriggerHowText(h.Trigger))
 		if hotkey.NeedsTap(h) && !a.hotkeys.Installed {
-			warnLine(c, i18n.T("This shortcut needs Accessibility; Start works now."))
+			warnLine(i18n.T("This shortcut needs Accessibility; Start works now."))
 		}
 	})
-	problemLines(c, a.conflictLines(feature, 0)) // another ActNow app's keys too
+	problemLines(a.conflictLines(feature, 0)) // another ActNow app's keys too
 	if a.ob.passed[step] {
-		notice(c, "ob-passed", noticeOK, i18n.T("It works. Continue, or try again."), "", nil, nil)
+		notice("ob-passed", noticeOK, i18n.T("It works. Continue, or try again."), "", nil, nil)
 	}
 	// A sample.
 	switch kind {
 	case store.KindTranscribe:
-		obSample(c, "ob-sample", i18n.T("Read this, or say anything"), i18n.T("Um, so the design review moves to Thursday afternoon, no, Friday morning, and I'll send the agenda tonight."), nil)
+		obSample("ob-sample", i18n.T("Read this, or say anything"), i18n.T("Um, so the design review moves to Thursday afternoon, no, Friday morning, and I'll send the agenda tonight."), nil)
 	case store.KindTranslate:
 		target := session.TranslateTarget(a.prefs, i18n.Locale(), "")
 		sample := i18n.T("Let's go camping in the mountains this weekend; remember to bring a warm jacket and a torch.")
-		obSample(c, "ob-sample", i18n.T("Sample text · into %s", uitext.TargetLanguageLabel(target)), sample, func() {
-			if ui.Button(c.Key("ob-translate-sample"), i18n.T("Translate this text")).Disabled(a.sess.State.Live()).Clicked() {
+		obSample("ob-sample", i18n.T("Sample text · into %s", uitext.TargetLanguageLabel(target)), sample, func() {
+			ui.Button(i18n.T("Translate this text")).Key("ob-translate-sample").Disabled(a.sess.State.Live()).OnClick(func() {
 				a.obTry(sample)
-			}
+			})
 		})
 	case store.KindRewrite:
-		obSample(c, "ob-sample", i18n.T("Say, for example"), i18n.T("Write a short note to the team saying I'll be ten minutes late to the stand-up."), nil)
+		obSample("ob-sample", i18n.T("Say, for example"), i18n.T("Write a short note to the team saying I'll be ten minutes late to the stand-up."), nil)
 	}
 	if a.ob.hint != "" {
-		warnLine(c, a.ob.hint)
+		warnLine(a.ob.hint)
 	}
 	id := a.ob.tries[step]
-	a.tryCard(c, tryOpts{
+	a.tryCard(tryOpts{
 		prefix: "ob-" + uitext.FeaturePrefix(feature), feature: feature, mine: id != "" && a.sess.ID == id,
 		block: &a.ob.block, start: func() *sessionNotice { return a.obTry("") },
 	})
 }
 
 // obSample is a sample text in a grey card, with a title and an action.
-func obSample(c *ui.Context, key, title, text string, action func()) {
-	t := c.Theme()
+func obSample(key, title, text string, action func()) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	fillCard(c.Key(key)).Padding(px(t, sp3), px(t, sp4)).Gap(px(t, sp2)).Children(func() {
-		ui.Text(c, title).FontSize(px(t, fsCaption)).FontWeight(600).TextColor(k.Text2)
-		ui.Text(c, text).Selectable()
+	fillCard().Style(s.Padding(px(t, sp3), px(t, sp4)), s.Gap(px(t, sp2))).Children(func() {
+		ui.Text(title).Style(s.FontSize(px(t, fsCaption)), s.FontWeight(600), s.TextColor(k.Text2))
+		ui.Text(text).Selectable()
 		if action != nil {
-			ui.Row(c).Children(action)
+			ui.Row().Children(action)
 		}
 	})
 }
 
 // obMoreStep introduces App enhancement and the dictionary, and lists
 // the shortcuts.
-func (a *app) obMoreStep(c *ui.Context) {
-	t := c.Theme()
+func (a *app) obMoreStep() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	feature := func(key string, ic icons.Icon, title, about, button, path string) {
-		card(c.Key(key)).Children(func() {
-			ui.Row(c).Gap(px(t, sp3)).AlignItems(ui.Start).Children(func() {
-				ui.Icon(c, ic.Linear).Size(px(t, 20), px(t, 20)).TextColor(k.Text2).Shrink(0)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, sp2)).Children(func() {
-					ui.Text(c, title).FontWeight(600)
-					caption(c, about)
-					ui.Row(c).Children(func() {
-						if ui.Button(c.Key(key+"-open"), button).Clicked() {
+		card().Children(func() {
+			ui.Row().Style(s.Gap(px(t, sp3)), s.Align(s.Start)).Children(func() {
+				ui.Icon(ic.Linear).Style(s.Width(px(t, 20)), s.Height(px(t, 20)), s.TextColor(k.Text2), s.NoShrink(true))
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, sp2))).Children(func() {
+					ui.Text(title).Style(s.FontWeight(600))
+					caption(about)
+					ui.Row().Children(func() {
+						ui.Button(button).Key(key + "-open").OnClick(func() {
 							a.closeOnboarding()
 							a.navigate(path)
-						}
+						})
 					})
 				})
 			})
@@ -131,18 +136,18 @@ func (a *app) obMoreStep(c *ui.Context) {
 	feature("ob-dict", dictionaryIcon, i18n.T("Dictionary"),
 		i18n.T("Names and jargon, recognised and written your way."),
 		i18n.T("Open Dictionary"), "/dictionary")
-	sectionTitle(c, i18n.T("Your shortcuts"))
-	a.presetRow(c, "ob-preset") // settings_shortcuts.go
-	ui.Column(c.Key("ob-keys")).Gap(px(t, sp1)).Children(func() {
+	sectionTitle(i18n.T("Your shortcuts"))
+	a.presetRow("ob-preset") // settings_shortcuts.go
+	ui.Column().Key("ob-keys").Style(s.Gap(px(t, sp1))).Children(func() {
 		row := func(feature, keys string) {
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, uitext.FeatureTitle(feature)).Grow(1).MinWidth(0)
+			ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
+				ui.Text(uitext.FeatureTitle(feature)).Style(s.Grow(1), s.MinWidth(0))
 				if keys == "" {
 					keys = i18n.T("None")
 				}
-				ui.Text(c, keys).FontSize(px(t, fsCaption)).Font("monospace").TextColor(k.Text2)
+				ui.Text(keys).Style(s.FontSize(px(t, fsCaption)), s.Font("monospace"), s.TextColor(k.Text2))
 			})
-			problemLines(c, a.conflictLines(feature, 0)) // another ActNow app's keys too
+			problemLines(a.conflictLines(feature, 0)) // another ActNow app's keys too
 		}
 		for _, f := range hotkey.Features {
 			row(f, a.featureKeys(f))

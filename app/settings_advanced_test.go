@@ -11,7 +11,7 @@ import (
 // the preview and the position.
 func TestOverlaySwitchesVisible(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, windowHeight)
+	tt.Resize(windowWidth, windowHeight)
 	a.navigate("/settings/overlay")
 	frames(tt)
 	_, dh := settingsDialogSize(ui.LightTheme(), windowWidth, windowHeight)
@@ -87,7 +87,7 @@ func clickFold(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	frames(tt)
 	if r, ok := tt.Find("Advanced"); ok {
-		tt.Scroll(windowWidth*0.6, windowHeight*0.5, 0, r.Y-windowHeight*0.3)
+		tt.Scroll(ui.Point{X: windowWidth*0.6, Y: windowHeight*0.5}, 0, r.Y-windowHeight*0.3)
 	}
 	click(t, tt, "Advanced")
 }

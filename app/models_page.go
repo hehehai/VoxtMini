@@ -147,6 +147,7 @@ func (a *app) modelsChanged() {
 	if a.currentPage() == modelsPath[1:] {
 		a.readModelMemory() // models_memory.go: a deleted model was unloaded
 	}
+	a.bump()
 }
 
 // downloadModel starts downloading model id (and the models it needs).

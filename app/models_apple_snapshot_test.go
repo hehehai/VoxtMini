@@ -19,7 +19,7 @@ func TestSnapshotsAppleCards(t *testing.T) {
 	runSnapshots(t, "VOXTMINI_SNAPSHOTS", func(t *testing.T, out string) {
 		for _, lang := range []string{"en", "zh-Hans"} {
 			a, fs, tt := newTestApp(t)
-			tt.SetSize(windowWidth, windowHeight)
+			tt.Resize(windowWidth, windowHeight)
 			if lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })
 			}

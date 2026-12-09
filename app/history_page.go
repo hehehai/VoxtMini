@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -58,9 +59,8 @@ type historyView struct {
 	seq     int
 	loading bool
 	stale   bool   // an entry changed while the page was not shown
-	err     string // the last read's error
-	sel     string // the entry in the details panel
-	listUI  ui.ListState
+	err    string // the last read's error
+	sel    string // the entry in the details panel
 	// The Delete dialog: open, and the entry it deletes.
 	delAsk bool
 	delID  string
@@ -148,70 +148,75 @@ func (a *app) historyReload() {
 func (a *app) historyShown() { a.loadHistory() }
 
 // historyPage builds the page.
-func (a *app) historyPage(c *ui.Context) {
-	t := c.Theme()
+func (a *app) historyPage() {
+	c := ui.Current()
+	t := curTheme(c)
 	h := &a.hist
 	// A read that pageShown did not start: the first, or after a change.
 	if !h.loading && (h.listFor == "" || h.stale) {
 		a.loadHistory()
 	}
-	pageHeader(c, i18n.T("History"), func() {
+	pageHeader(i18n.T("History"), func() {
 		if n := len(h.list); n > 0 {
 			label := i18n.N(n, "%d entry", "%d entries", n)
 			if n >= historyLimit {
 				label = i18n.T("Newest %d", n)
 			}
-			caption(c, label).SingleLine()
+			caption(label).Style(s.SingleLine(true))
 		}
-		a.historySettingsButton(c) // history_settings.go: a setting of the page, not a filter
+		a.historySettingsButton() // history_settings.go: a setting of the page, not a filter
 	})
-	ui.Row(c).Padding(px(t, sp1), px(t, sp6), px(t, sp3)).Gap(px(t, sp2)).AlignItems(ui.Center).Shrink(0).Children(func() {
+	ui.Row().Style(s.Padding(px(t, sp1), px(t, sp6), px(t, sp3)), s.Gap(px(t, sp2)), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		tabs := []string{i18n.T("Transcribe"), i18n.T("Translate"), i18n.T("Rewrite")}
-		if ui.Segmented(c.Key("hist-tab"), &h.tab, tabs...).Label(i18n.T("Feature")).Shrink(0).Changed() {
+		tabSig := bindSig(a, &h.tab)
+		ui.Segmented(tabSig, tabs...).Key("hist-tab").Label(i18n.T("Feature")).Style(s.NoShrink(true)).OnChange(func() {
+			h.tab = tabSig.Peek()
 			h.sel = ""
 			a.loadHistory()
-		}
-		if searchField(c, "hist-search", &h.query, i18n.T("Search"), px(t, 360)).Label(i18n.T("Search the history")).Changed() {
+			a.bump()
+		})
+		qSig := bindSig(a, &h.query)
+		searchField("hist-search", qSig, i18n.T("Search"), px(t, 360)).OnChange(func() {
+			h.query = qSig.Peek()
 			a.loadHistory()
-		}
+		}).Label(i18n.T("Search the history"))
 	})
-	a.historyFolderNotice(c)
+	a.historyFolderNotice()
 	if !a.prefs.Privacy.KeepHistory {
-		ui.Column(c).Padding(0, px(t, sp6), px(t, sp3)).Shrink(0).Children(func() {
-			notice(c, "hist-off", noticeInfo, i18n.T("History is off: new results are not kept."), "", func() {
-				if ghostButton(c.Key("hist-privacy"), i18n.T("Privacy settings")).Clicked() {
+		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp3)), s.NoShrink(true)).Children(func() {
+			notice("hist-off", noticeInfo, i18n.T("History is off: new results are not kept."), "", func() {
+				ghostButton(i18n.T("Privacy settings")).Key("hist-off-priv").OnClick(func() {
 					a.navigate("/settings/privacy")
-				}
+				})
 			}, nil)
 		})
 	}
 	if h.err != "" {
-		ui.Column(c).Padding(0, px(t, sp6), px(t, sp3)).Shrink(0).Children(func() {
-			notice(c, "hist-err", noticeError, i18n.T("Could not read the history."), h.err, func() {
-				a.reportLink(c, failure{key: "history", title: i18n.T("Could not read the history."), code: codeHistory,
+		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp3)), s.NoShrink(true)).Children(func() {
+			notice("hist-err", noticeError, i18n.T("Could not read the history."), h.err, func() {
+				a.reportLink(failure{key: "history", title: i18n.T("Could not read the history."), code: codeHistory,
 					kind: kindHistoryRead, where: "History", message: h.err})
-				if ghostButton(c.Key("hist-retry"), i18n.T("Try again")).Clicked() {
+				ghostButton(i18n.T("Try again")).Key("hist-err-retry").OnClick(func() {
 					a.loadHistory()
-				}
+				})
 			}, nil)
 		})
 	}
 	list, sel := h.list, h.selected()
 	w := px(t, historyPanelW)
-	inline := a.pageWidth(c)-w >= px(t, historyListMinW)
-	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+	inline := a.pageWidth()-w >= px(t, historyListMinW)
+	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			switch {
 			case h.listFor == "":
 				// The first read is on its way: no empty state yet.
 			case len(list) == 0:
-				a.historyEmpty(c)
+				a.historyEmpty()
 			default:
-				c.After(time.Minute) // the times are relative
-				ui.List(c.Key("hist-list"), &h.listUI, len(list)).Grow(1).MinHeight(0).Gap(px(t, 2)).Padding(0, 0, px(t, sp4)).
-					ItemKey(func(i int) any { return list[i].ID }).Rows(func(r ui.ListRow) {
-					a.historyRow(c, list[r.Index])
-				})
+				c.After(time.Minute, a.bump) // the times are relative
+				ui.List(list, func(e store.Entry) string { return e.ID }, func(e store.Entry, _ ui.ListRow) {
+					a.historyRow(e)
+				}).Key("hist-list").Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
 			}
 		})
 		cur := ""
@@ -227,53 +232,53 @@ func (a *app) historyPage(c *ui.Context) {
 					h.sel = ""
 				}
 			}
-			sidePanel(c, "hist-detail", w, inline, i18n.T("Entry details"), closePanel, func() {
-				a.historyDetail(c, *sel)
+			sidePanel("hist-detail", w, inline, i18n.T("Entry details"), closePanel, func() {
+				a.historyDetail(*sel)
 			})
 		}
 	})
-	a.historyDeleteDialog(c)
-	a.historySettingsDialog(c)
+	a.historyDeleteDialog()
+	a.historySettingsDialog()
 }
 
 // historyEmpty is the list's empty state: nothing kept yet for the tab,
 // or nothing matching the search.
-func (a *app) historyEmpty(c *ui.Context) {
+func (a *app) historyEmpty() {
 	h := &a.hist
 	if q := strings.TrimSpace(h.query); q != "" {
 		if r := []rune(q); len(r) > 40 {
 			q = string(r[:40]) + "…"
 		}
-		emptyState(c, icons.Magnifer, i18n.T("Nothing matches “%s”", q),
+		emptyState(icons.Magnifer, i18n.T("Nothing matches “%s”", q),
 			i18n.T("The search looks in what was said, selected and written."), func() {
-				if ghostButton(c.Key("hist-clear-search"), i18n.T("Clear the search")).Clicked() {
+				ghostButton(i18n.T("Clear the search")).OnClick(func() {
 					h.query = ""
 					a.loadHistory()
-				}
+				})
 			})
 		return
 	}
 	switch h.kind() {
 	case store.KindTranslate:
-		emptyState(c, translateIcon, i18n.T("No translations yet"),
+		emptyState(translateIcon, i18n.T("No translations yet"),
 			i18n.T("Each translation shows up here with its source."), func() {
-				if ghostButton(c.Key("hist-go-translate"), i18n.T("Set up Translate")).Clicked() {
+				ghostButton(i18n.T("Set up Translate")).OnClick(func() {
 					a.navigate("/translate")
-				}
+				})
 			})
 	case store.KindRewrite:
-		emptyState(c, rewriteIcon, i18n.T("No rewrites yet"),
+		emptyState(rewriteIcon, i18n.T("No rewrites yet"),
 			i18n.T("Each answer shows up here with your instruction."), func() {
-				if ghostButton(c.Key("hist-go-rewrite"), i18n.T("Set up Rewrite")).Clicked() {
+				ghostButton(i18n.T("Set up Rewrite")).OnClick(func() {
 					a.navigate("/rewrite")
-				}
+				})
 			})
 	default:
-		emptyState(c, icons.History, i18n.T("No transcriptions yet"),
+		emptyState(icons.History, i18n.T("No transcriptions yet"),
 			i18n.T("Each result shows up here, to find and copy again."), func() {
-				if ghostButton(c.Key("hist-go-transcribe"), i18n.T("Set up Transcribe")).Clicked() {
+				ghostButton(i18n.T("Set up Transcribe")).OnClick(func() {
 					a.navigate("/transcribe")
-				}
+				})
 			})
 	}
 }
@@ -282,57 +287,63 @@ func (a *app) historyEmpty(c *ui.Context) {
 // it failed, when it did), its marks, and when, in which app and how long
 // it was spoken. A click shows its details, or hides them; its context
 // menu copies, shows or deletes it.
-func (a *app) historyRow(c *ui.Context, e store.Entry) {
-	t := c.Theme()
+func (a *app) historyRow(e store.Entry) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	h := &a.hist
 	title, failed := uitext.EntryTitle(e)
-	row := ui.ButtonBase(c.Key("hist-row-"+e.ID)).Padding(px(t, sp2), px(t, sp2)).Margin(0, px(t, sp4)).Radius(px(t, radiusControl)).
-		Label(title).Gap(px(t, sp2)).AlignItems(ui.Start)
-	switch {
-	case h.sel == e.ID:
-		row.Background(k.Pressed)
-	case row.Hovered():
-		row.Background(k.Hover)
+	row := ui.ButtonBase().Key("hist-row-"+e.ID).Style(
+		s.Padding(px(t, sp2), px(t, sp2)),
+		s.Margin(0, px(t, sp4)),
+		s.Radius(px(t, radiusControl)),
+		s.Gap(px(t, sp2)),
+		s.Align(s.Start),
+		s.Hover(s.Background(k.Hover)),
+	).Label(title)
+	if h.sel == e.ID {
+		row.Style(s.Background(k.Pressed))
 	}
-	if row.Clicked() {
+	row.OnClick(func() {
 		if h.sel == e.ID {
 			h.sel = ""
 		} else {
 			h.sel = e.ID
 		}
-	}
-	a.entryMenu(c, row, e, true, func() { h.sel = e.ID }) // history_menu.go
+		a.bump()
+	})
+	a.entryMenu(row, e, true, func() { h.sel = e.ID; a.bump() }) // history_menu.go
 	row.Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 3)).Children(func() {
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-				tx := ui.Text(c, title).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, 3))).Children(func() {
+			ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
+				tx := ui.Text(title).Style(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
 				if failed {
-					tx.TextColor(k.Text2)
+					tx.Style(s.TextColor(k.Text2))
 				}
-				a.entryStatus(c, e) // history_retry.go
+				a.entryStatus(e) // history_retry.go
 			})
-			ui.Text(c, uitext.EntryMeta(e)).FontSize(px(t, fsCaption)).TextColor(k.Text3).SingleLine().Ellipsis("…").MinWidth(0)
+			ui.Text(uitext.EntryMeta(e)).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		})
 	})
 }
 
 // entryMarks are an entry's status marks: failed or cancelled, or left
 // in the answer card, or copied from it.
-func entryMarks(c *ui.Context, e store.Entry) {
-	k := tok(c.Theme())
+func entryMarks(e store.Entry) {
+	c := ui.Current()
+	k := tok(curTheme(c))
 	switch e.Status {
 	case store.StatusFailed:
-		tagChip(c, i18n.T("Failed")).TextColor(k.Danger).Tooltip(i18n.T("No recording was kept, so it cannot be retried"))
+		tagChip(i18n.T("Failed")).Style(s.TextColor(k.Danger)).Tooltip(i18n.T("No recording was kept, so it cannot be retried"))
 		return
 	case store.StatusCancelled:
-		tagChip(c, i18n.T("Cancelled"))
+		tagChip(i18n.T("Cancelled"))
 		return
 	}
 	switch e.Delivery {
 	case "card":
-		tagChip(c, i18n.T("Not inserted")).Tooltip(i18n.T("Shown in the answer card, and not inserted"))
+		tagChip(i18n.T("Not inserted")).Tooltip(i18n.T("Shown in the answer card, and not inserted"))
 	case "copy":
-		tagChip(c, i18n.T("Copied")).Tooltip(i18n.T("Copied from the answer card"))
+		tagChip(i18n.T("Copied")).Tooltip(i18n.T("Copied from the answer card"))
 	}
 }

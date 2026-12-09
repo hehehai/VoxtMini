@@ -48,7 +48,7 @@ func knobsOf(id string) []knobs.Knob {
 // parameters any more.
 func TestModelSettingsDialog(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 3200)
+	tt.Resize(windowWidth, 3200)
 	seedModels(t, a, models.LLMBalanced, models.LLMLFM2)
 	a.llmrt = llmrt.New(llmrt.Config{}) // not started: SetTuning only
 	a.navigate(modelsPath + "/language")
@@ -190,7 +190,7 @@ func clickRowEnd(t *testing.T, tt *ui.Tester, title string) {
 	}
 	w := float32(windowWidth)
 	pw := min(w-2*sp6, 520)
-	tt.ClickAt((w+pw)/2-sp6-12, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: (w+pw)/2-sp6-12, Y: r.Y+r.H/2})
 	frames(tt)
 }
 
@@ -203,6 +203,6 @@ func clickBelow(t *testing.T, tt *ui.Tester, label string) {
 	if !ok {
 		t.Fatalf("no %q", label)
 	}
-	tt.ClickAt(r.X+8, r.Y+r.H+16)
+	tt.ClickAt(ui.Point{X: r.X+8, Y: r.Y+r.H+16})
 	frames(tt)
 }

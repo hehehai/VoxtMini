@@ -42,7 +42,7 @@ func familyCleanupShots(a *app, tt *ui.Tester, save func(string)) {
 // picked; unpicking one keeps it; what VoxtMini claims never shows.
 func TestStorageOrphans(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	smith := addPeer(t, a, "dev.hehehai.audiosmith", nil)
 	seedModels(t, a, models.ASRAccurate, models.VADSilero, models.ASRFast)
 	peerClaims(t, smith, models.ASRAccurate, models.VADSilero, models.ASRFast)
@@ -56,6 +56,7 @@ func TestStorageOrphans(t *testing.T) {
 	uninstallPeer(t, a, "dev.hehehai.audiosmith")
 	a.familyFound(a.fam.Discover())
 	a.stReport = nil
+	a.bump()
 	if !has(tt, "Left by uninstalled apps") || !has(tt, "Clean up") {
 		t.Fatalf("no orphans row: %q", tt.Texts())
 	}

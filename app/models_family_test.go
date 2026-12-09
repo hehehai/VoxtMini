@@ -69,7 +69,7 @@ func toasted(a *app, tt *ui.Tester, msg string) bool {
 
 func TestModelDeleteShared(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	seedModels(t, a, models.ASRFast, models.VADSilero)
 	useModels(t, a, models.ASRFast)
 	claimFor(t, a, audioSmithID, models.ASRFast)
@@ -111,7 +111,7 @@ func TestModelDeleteShared(t *testing.T) {
 
 func TestModelDeleteCancelShared(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	seedModels(t, a, models.LLMTranslate)
 	useModels(t, a, models.LLMTranslate)
 	claimFor(t, a, dictaID, models.LLMTranslate)
@@ -134,7 +134,7 @@ func TestModelDeleteCancelShared(t *testing.T) {
 // it): deleting says so and keeps everything.
 func TestModelDeleteBusy(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	seedModels(t, a, models.ASRFast, models.VADSilero)
 	fast, _ := models.Lookup(models.ASRFast)
 	lock, err := fammodels.TryLockRepo(a.models.Hub(), fast.Repo, family.Shared, fammodels.Owner{BundleID: audioSmithID, Op: fammodels.OpDownload})
@@ -160,7 +160,7 @@ func TestModelElsewhere(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("HF_ENDPOINT", srv.URL)
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	reopenModels(a)
 	fast, _ := models.Lookup(models.LLMFast)
 	lock, err := fammodels.TryLockRepo(a.models.Hub(), fast.Repo, family.Shared, fammodels.Owner{BundleID: audioSmithID, Op: fammodels.OpDownload})
@@ -212,7 +212,7 @@ func TestModelWaitingFor(t *testing.T) {
 	modelsReserve = -1
 	defer func() { modelsReserve = reserve }()
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	drain := queuePosts(a)
 	reopenModels(a)
 	tr, _ := models.Lookup(models.LLMTranslate)
@@ -261,7 +261,7 @@ func TestModelFamilyText(t *testing.T) {
 // Remove from VoxtMini (its files stay for the app).
 func TestBorrowedModel(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	name := uitext.ModelName(models.LLMQwen3)
 	a.navigate(modelsPath + "/language")
 	if has(tt, name) {

@@ -76,9 +76,10 @@ func (a *app) stopAnnouncements() {
 func isWebLink(link string) bool { return strings.HasPrefix(link, "https://") }
 
 // openWeb opens a web page in the browser (MyGo's services in tests).
-func (a *app) openWeb(c *ui.Context, u string) {
+func (a *app) openWeb(u string) {
+	c := ui.Current()
 	if a.win == nil {
-		c.Services().OpenURL(u)
+		c.OpenURL(u)
 		return
 	}
 	go mygo.Shell.OpenExternal(u)

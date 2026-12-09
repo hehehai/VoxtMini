@@ -55,7 +55,7 @@ func TestModelsMemory(t *testing.T) {
 	t.Setenv(llmrt.DevEnv, "")
 	t.Setenv("VOXTMINI_LLM", "")
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600) // every card on screen
+	tt.Resize(windowWidth, 1600) // every card on screen
 	timers := new(fakeTimers).install(a)
 	pm := (&fakeProcMemory{mem: map[int]int64{}}).install(t)
 	self, _ := os.Executable()

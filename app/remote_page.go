@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/core"
@@ -123,23 +124,24 @@ func (a *app) hasKey(account string) bool { return a.rkeys != nil && a.rkeys.Has
 
 // providerCards lists kind's services: those set up (mine) first, then
 // the rest, in a grid of cards.
-func (a *app) providerCards(c *ui.Context, kind providers.Kind, mine, rest []providers.Preset) {
-	t := c.Theme()
-	room := min(a.pageWidth(c), px(t, 880)) - px(t, 2*sp6) - 1 // the column's padding
+func (a *app) providerCards(kind providers.Kind, mine, rest []providers.Preset) {
+	c := ui.Current()
+	t := curTheme(c)
+	room := min(a.pageWidth(), px(t, 880)) - px(t, 2*sp6) - 1 // the column's padding
 	// Cards at least 260 wide: two columns in the default window (800
 	// wide) and the smallest.
 	cols := max(1, int((room+px(t, sp3))/(px(t, 260)+px(t, sp3))))
 	cardW := (room - px(t, sp3)*float32(cols-1)) / float32(cols)
 	grid := func(key string, list []providers.Preset) {
-		ui.Row(c.Key(key)).Wrap().Gap(px(t, sp3)).AlignItems(ui.Start).Children(func() {
+		ui.Row().Key(key).Style(style.Wrap(true), style.Gap(px(t, sp3)), style.Align(style.Start)).Children(func() {
 			for _, pr := range list {
-				a.providerCard(c, kind, pr, cardW)
+				a.providerCard(kind, pr, cardW)
 			}
 		})
 	}
 	tip := i18n.T("A service gets your recordings or text only when a feature uses it.")
 	if len(mine) > 0 {
-		sectionTitleTip(c, i18n.T("Remote services you set up"), tip)
+		sectionTitleTip(i18n.T("Remote services you set up"), tip)
 		grid("rm-mine-"+string(kind), mine)
 	}
 	if len(rest) > 0 {
@@ -147,14 +149,15 @@ func (a *app) providerCards(c *ui.Context, kind providers.Kind, mine, rest []pro
 		if len(mine) == 0 {
 			title = i18n.T("Remote services")
 		}
-		sectionTitleTip(c, title, tip)
+		sectionTitleTip(title, tip)
 		grid("rm-rest-"+string(kind), rest)
 	}
 }
 
 // providerState is a card's state line: its dot's colour and text.
-func (a *app) providerState(c *ui.Context, kind providers.Kind, p settings.Provider, configured bool) (ui.Color, string) {
-	k := tok(c.Theme())
+func (a *app) providerState(kind providers.Kind, p settings.Provider, configured bool) (style.Color, string) {
+	c := ui.Current()
+	k := tok(curTheme(c))
 	acc := providers.Account(kind, p.ID)
 	if _, read := a.keyMask(acc); configured && !read {
 		return k.G[5], i18n.T("Checking…")
@@ -178,37 +181,44 @@ func (a *app) providerState(c *ui.Context, kind providers.Kind, p settings.Provi
 // providerCard is a service's card: its state dot, name and model; once
 // set up, its key's mask, its last test and a Test button. A click opens
 // its dialog.
-func (a *app) providerCard(c *ui.Context, kind providers.Kind, pr providers.Preset, w float32) {
-	t := c.Theme()
+func (a *app) providerCard(kind providers.Kind, pr providers.Preset, w float32) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p, configured := providers.Setup(a.prefs, kind, pr.ID)
 	name := uitext.ProviderName(kind, p)
 	acc := providers.Account(kind, p.ID)
-	dot, state := a.providerState(c, kind, p, configured)
+	dot, state := a.providerState(kind, p, configured)
 	missing := providers.Missing(kind, p, configured, a.hasKey(acc))
 	hideKey := settings.HiddenRemote(string(kind), pr.ID)
 	hidden := a.prefs.Models.IsHidden(hideKey)
-	b := ui.ButtonBase(c.Key("rm-card-"+acc)).Width(w).Padding(px(t, sp3), px(t, sp4)).Radius(px(t, radiusCard)).Border(1, k.Line).
-		Label(name).Tooltip(i18n.T("Set up %s", name)).AlignItems(ui.Stretch).Shrink(0).
-		ContextMenu(func(m *ui.Menu) { a.providerMenu(m, kind, pr.ID, p, configured, missing, hideKey, name) })
+	attrs := []style.Attr{
+		style.Width(w),
+		style.Padding(px(t, sp3), px(t, sp4)),
+		style.Radius(px(t, radiusCard)),
+		style.BorderWidth(1),
+		style.BorderColor(k.Line),
+		style.Align(style.Stretch),
+		style.NoShrink(true),
+		style.Hover(style.Background(k.Subtle)),
+	}
 	if hidden {
-		b.Opacity(0.6)
+		attrs = append(attrs, style.Opacity(0.6))
 	}
-	if b.Hovered() {
-		b.Background(k.Subtle)
-	}
+	b := ui.ButtonBase().Key("rm-card-"+acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).
+		ContextMenu(func(m *ui.Menu) { a.providerMenu(m, kind, pr.ID, p, configured, missing, hideKey, name) })
 	b.Children(func() {
-		ui.Column(c).Gap(px(t, 6)).Grow(1).MinWidth(0).Children(func() {
+		ui.Column().Style(style.Gap(px(t, 6)), style.Grow(1), style.MinWidth(0)).Children(func() {
 			// The name on one line (all of it in the tooltip), then ⋯.
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).MinHeight(px(t, 22)).Children(func() {
-				statusDot(c, dot)
-				truncText(c, name).FontWeight(600).Grow(1).Shrink(1)
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.MinHeight(px(t, 22))).Children(func() {
+				statusDot(dot)
+				truncText(name).Style(style.FontWeight(600), style.Grow(1), style.Shrink(1))
 				if hidden {
-					tagChip(c, i18n.T("Hidden"))
+					tagChip(i18n.T("Hidden"))
 				}
-				moreMenu(c.Key("rm-more-"+acc), i18n.T("More actions for %s", name), func(m *ui.Menu) {
+				moreMenu(i18n.T("More actions for %s", name), func(m *ui.Menu) {
 					a.providerMenu(m, kind, pr.ID, p, configured, missing, hideKey, name)
-				})
+				}).Key("rm-more-" + acc)
 			})
 			model := providers.Model(kind, p)
 			if model == "" {
@@ -217,40 +227,40 @@ func (a *app) providerCard(c *ui.Context, kind providers.Kind, pr providers.Pres
 			// One caption line: the mode, the model, then (set up) its key
 			// (an icon; its mask in the tooltip, a problem in words) and its
 			// test's result or what is missing.
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).MinHeight(px(t, 20)).Children(func() {
-				tagChip(c, uitext.ModeLabel(pr))
-				truncText(c, model).FontSize(px(t, fsCaption)).TextColor(k.Text2).Shrink(1)
-				ui.Box(c).Grow(1)
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.MinHeight(px(t, 20))).Children(func() {
+				tagChip(uitext.ModeLabel(pr))
+				truncText(model).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.Shrink(1))
+				ui.Box().Style(style.Grow(1))
 				if !configured {
 					return // the rest shows once it is set up
 				}
 				mask, read := a.keyMask(acc)
 				switch {
 				case mask != "":
-					iconMark(c.Key("rm-key-"+acc), icons.KeyMinimalisticSquare, k.Text2, mask)
+					iconMark(icons.KeyMinimalisticSquare, k.Text2, mask)
 				case !read:
 				case a.rmKeyErr[acc] != "":
-					statusMark(c, icons.KeyMinimalisticSquare, k.Warning, i18n.T("Could not read the key")).Shrink(1)
+					statusMark(icons.KeyMinimalisticSquare, k.Warning, i18n.T("Could not read the key")).Style(style.Shrink(1))
 				case missing == providers.MissingKey:
-					statusMark(c, icons.KeyMinimalisticSquare, k.Warning, i18n.T("No key")).Shrink(0)
+					statusMark(icons.KeyMinimalisticSquare, k.Warning, i18n.T("No key")).Style(style.NoShrink(true))
 				default:
-					iconMark(c.Key("rm-key-"+acc), icons.KeyMinimalisticSquare, k.Text3, i18n.T("No key needed"))
+					iconMark(icons.KeyMinimalisticSquare, k.Text3, i18n.T("No key needed"))
 				}
 				switch missing {
 				case "":
 					if tr, ok := a.rmTests[acc]; ok {
-						testStatus(c, tr, false)
+						testStatus(tr, false)
 					}
 				case providers.MissingKey:
 				default:
-					ui.Text(c, state).FontSize(px(t, fsCaption)).TextColor(k.Text3).SingleLine().Shrink(0)
+					ui.Text(state).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.NoShrink(true))
 				}
 			})
 		})
 	})
-	if b.Clicked() {
+	b.OnClick(func() {
 		a.openProviderDialog(kind, pr.ID)
-	}
+	})
 }
 
 // providerMenu is a service card's ⋯ and context menu: its dialog,
@@ -260,13 +270,13 @@ func (a *app) providerMenu(m *ui.Menu, kind providers.Kind, id string, p setting
 	if configured {
 		label = i18n.T("Settings")
 	}
-	if m.Item(label).Chosen() {
+	m.Item(label).OnClick(func() {
 		a.openProviderDialog(kind, id)
-	}
+	})
 	if configured && missing == "" {
-		if m.Item(i18n.T("Test")).Disabled(a.rmTests[providers.Account(kind, id)].running).Chosen() {
+		m.Item(i18n.T("Test")).Disabled(a.rmTests[providers.Account(kind, id)].running).OnClick(func() {
 			a.testProvider(kind, p)
-		}
+		})
 	}
 	a.hideMenu(m, hideKey, name) // models_hide.go
 }
@@ -290,6 +300,7 @@ func (a *app) testProvider(kind providers.Kind, p settings.Provider) {
 		a.rmTests = map[string]providerTest{}
 	}
 	a.rmTests[acc] = providerTest{running: true}
+	a.bump()
 	keys, proxy, logs := a.rkeys, a.remoteProxy(), a.logs
 	a.async(func() {
 		key, err := keys.Get(acc)

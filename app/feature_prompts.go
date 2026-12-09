@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/compose"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
@@ -27,8 +28,9 @@ func trySample() string {
 
 // translateSettings are Translate's own: the target language, the
 // clean-up of speech, the card.
-func (a *app) translateSettings(c *ui.Context) {
-	t := c.Theme()
+func (a *app) translateSettings() {
+	c := ui.Current()
+	t := curTheme(c)
 	u := a.fui(hotkey.Translate)
 	f := &a.prefs.Features.Translate
 	opts := []string{i18n.T("Automatic: %s", uitext.TargetLanguageLabel(session.TranslateTarget(settings.Settings{General: a.prefs.General}, i18n.Locale(), "")))}
@@ -43,42 +45,51 @@ func (a *app) translateSettings(c *ui.Context) {
 		opts = append(opts, cur)
 	}
 	u.lang = cur // the settings say; a choice saves at once
-	settingRow(c, "tl-target", i18n.T("Translate into"),
+	settingRow("tl-target", i18n.T("Translate into"),
 		i18n.T("Automatic: English, or Chinese when your main language is English."), func() {
-			if ui.Select(c.Key("tl-target-sel"), &u.lang, opts).Label(i18n.T("Target language")).Width(px(t, 260)).Shrink(1).MinWidth(px(t, 160)).Changed() {
+			langSig := bindSig(a, &u.lang)
+			ui.Select(langSig, opts).Key("tl-target-sel").Label(i18n.T("Target language")).Style(style.Width(px(t, 260)), style.Shrink(1), style.MinWidth(px(t, 160))).OnChange(func() {
+				v := langSig.Get()
+				u.lang = v
 				code := ""
-				if j := slices.Index(opts, u.lang); j > 0 && j <= len(compose.TargetLanguages) {
+				if j := slices.Index(opts, v); j > 0 && j <= len(compose.TargetLanguages) {
 					code = compose.TargetLanguages[j-1]
 				}
 				a.updateSettings(func(s *settings.Settings) { s.Features.Translate.Target = code })
-			}
+			})
 		})
-	settingRow(c, "tl-cleanup", i18n.T("Basic clean-up"),
+	settingRow("tl-cleanup", i18n.T("Basic clean-up"),
 		i18n.T("Cleans up speech before translating. Selected text is translated as it is."), func() {
-			if ui.Switch(c.Key("tl-cleanup-switch"), &f.Cleanup).Label(i18n.T("Basic clean-up")).Changed() {
-				on := f.Cleanup
+			sig := bindSig(a, &f.Cleanup)
+			ui.Switch(sig, "").Key("tl-cleanup-switch").Label(i18n.T("Basic clean-up")).OnChange(func() {
+				on := sig.Get()
+				f.Cleanup = on
 				a.updateSettings(func(s *settings.Settings) { s.Features.Translate.Cleanup = on })
-			}
+			})
 		})
-	settingRow(c, "tl-card", i18n.T("Show the result in a card"),
+	settingRow("tl-card", i18n.T("Show the result in a card"),
 		i18n.T("Text selected where it cannot be edited, such as a web page, always shows in the card."), func() {
-			if ui.Switch(c.Key("tl-card-switch"), &f.ShowCard).Label(i18n.T("Show the result in a card")).Changed() {
-				on := f.ShowCard
+			sig := bindSig(a, &f.ShowCard)
+			ui.Switch(sig, "").Key("tl-card-switch").Label(i18n.T("Show the result in a card")).OnChange(func() {
+				on := sig.Get()
+				f.ShowCard = on
 				a.updateSettings(func(s *settings.Settings) { s.Features.Translate.ShowCard = on })
-			}
+			})
 		})
 }
 
 // rewriteSettings are Rewrite's own: the instruction's clean-up. Every
 // answer shows in the answer card (Voxt's), nothing to choose there.
-func (a *app) rewriteSettings(c *ui.Context) {
+func (a *app) rewriteSettings() {
 	f := &a.prefs.Features.Rewrite
-	settingRow(c, "rw-cleanup", i18n.T("Clean up the instruction"),
+	settingRow("rw-cleanup", i18n.T("Clean up the instruction"),
 		i18n.T("Only your spoken instruction; the selected text is never cleaned up."), func() {
-			if ui.Switch(c.Key("rw-cleanup-switch"), &f.Cleanup).Label(i18n.T("Clean up the instruction")).Changed() {
-				on := f.Cleanup
+			sig := bindSig(a, &f.Cleanup)
+			ui.Switch(sig, "").Key("rw-cleanup-switch").Label(i18n.T("Clean up the instruction")).OnChange(func() {
+				on := sig.Get()
+				f.Cleanup = on
 				a.updateSettings(func(s *settings.Settings) { s.Features.Rewrite.Cleanup = on })
-			}
+			})
 		})
 }
 
@@ -194,19 +205,32 @@ const promptSaveDelay = 800 * time.Millisecond
 // featurePrompt is the feature's task prompt, the user's to edit (it
 // replaces the built-in one; the rest of the request stays the app's,
 // which the full prompt below shows), with the variables to insert.
-func (a *app) featurePrompt(c *ui.Context, feature string) {
-	t := c.Theme()
+func (a *app) featurePrompt(feature string) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := uitext.FeaturePrefix(feature)
 	u := a.fui(feature)
 	a.promptSync(feature)
-	sectionTitleTip(c, i18n.T("Prompt"), i18n.T("VoxtMini adds the input, your dictionary and App enhancement's scene itself."))
-	in := ui.TextArea(c.Key(p+"-prompt"), &u.prompt).Label(i18n.T("Prompt for %s", uitext.FeatureTitle(feature))).MinHeight(px(t, 200))
-	if in.Focused() {
+	sectionTitleTip(i18n.T("Prompt"), i18n.T("VoxtMini adds the input, your dictionary and App enhancement's scene itself."))
+	promptSig := bindSig(a, &u.prompt)
+	in := ui.TextArea(promptSig)
+	in.Key(p + "-prompt").Label(i18n.T("Prompt for %s", uitext.FeatureTitle(feature))).Style(style.MinHeight(px(t, 200))).OnFocus(func(focused bool) {
 		s, e := in.TextSelection()
 		u.caret, u.caretSet = [2]int{s, e}, true
-	}
-	if in.Changed() {
+		if !focused && u.promptDirty {
+			c.Post(func() {
+				if u.promptDirty {
+					a.savePrompt(feature)
+					a.bump()
+				}
+			})
+		}
+	})
+	in.OnChange(func() {
+		u.prompt = promptSig.Get()
+		s, e := in.TextSelection()
+		u.caret, u.caretSet = [2]int{s, e}, true
 		u.promptDirty = true
 		u.promptSeq++
 		if seq := u.promptSeq; a.win != nil {
@@ -218,38 +242,47 @@ func (a *app) featurePrompt(c *ui.Context, feature string) {
 				})
 			})
 		}
-	} else if u.promptDirty && !in.Focused() {
-		a.savePrompt(feature) // it lost the focus
-	}
-	ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
+	})
+	ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
 		// The variables as chips, inserted at the caret; what each holds
 		// is its tooltip.
-		ui.Row(c.Key(p + "-vars")).Wrap().Gap(px(t, 6)).Grow(1).MinWidth(0).Children(func() {
+		ui.Row().Key(p+"-vars").Style(style.Wrap(true), style.Gap(px(t, 6)), style.Grow(1), style.MinWidth(0)).Children(func() {
 			for _, name := range compose.TaskVariables(featureTask(feature)) {
 				token := "{{" + name + "}}"
-				ui.Row(c.Key("var-" + name)).AlignItems(ui.Center).Children(func() {
-					b := ui.ButtonBase(c.Key("insert")).Padding(px(t, 2), px(t, 6)).Radius(px(t, radiusChip)).Background(k.Hover).Label(i18n.T("Insert %s", token)).Tooltip(variableInfo(name)).Shrink(0)
-					if b.Hovered() {
-						b.Background(k.Pressed)
-					}
+				ui.Row().Key("var-" + name).Style(style.Align(style.Center)).Children(func() {
+					b := ui.ButtonBase().Key("insert").Style(
+						style.Padding(px(t, 2), px(t, 6)),
+						style.Radius(px(t, radiusChip)),
+						style.Background(k.Hover),
+						style.Hover(style.Background(k.Pressed)),
+						style.NoShrink(true),
+					).Label(i18n.T("Insert %s", token)).Tooltip(variableInfo(name))
 					b.Children(func() {
-						ui.Text(c, token).FontSize(px(t, fsCaption)).Font("monospace").SingleLine()
+						ui.Text(token).Style(style.FontSize(px(t, fsCaption)), style.Font("monospace"), style.SingleLine(true))
 					})
-					if b.Clicked() {
+					b.OnClick(func() {
 						a.insertVariable(feature, token)
-					}
+						a.bump()
+					})
 				})
 			}
 		})
-		custom := promptOf(a.prefs, feature) != "" || u.promptDirty && !compose.IsDefault(featureTask(feature), u.prompt)
-		if ghostIconButton(c.Key(p+"-prompt-reset"), icons.Refresh, i18n.T("Reset to default")).Disabled(!custom).Shrink(0).Clicked() {
+		ghostIconButton(icons.Refresh, i18n.T("Reset to default")).Key(p + "-prompt-reset").Disabled(func() bool {
+			v := promptSig.Get()
+			custom := promptOf(a.prefs, feature) != "" || (u.promptDirty && !compose.IsDefault(featureTask(feature), v))
+			return !custom
+		}).Style(style.NoShrink(true)).OnClick(func() {
 			u.prompt = ""
 			a.savePrompt(feature)
-		}
+			a.bump()
+		})
 	})
-	collapsible(c.Key(p+"-preview"), i18n.T("Show the full prompt"), &u.preview, nil, func() {
-		a.previewBody(c, feature)
-	})
+	collapsible(i18n.T("Show the full prompt"), bindSig(a, &u.preview), nil, func() {
+		ui.Dynamic(func() {
+			_ = promptSig.Get()
+			a.previewBody(feature)
+		})
+	}).Key(p + "-preview")
 }
 
 // rewriteSample is the instruction and the selection Rewrite's preview
@@ -284,31 +317,32 @@ func (a *app) composedPreview(feature string) (compose.Output, error) {
 	return compose.Build(in)
 }
 
-func (a *app) previewBody(c *ui.Context, feature string) {
+func (a *app) previewBody(feature string) {
+	c := ui.Current()
 	t := c.Theme()
 	k := tok(t)
 	p := uitext.FeaturePrefix(feature)
 	switch feature {
 	case hotkey.Transcribe:
 		if !a.prefs.Features.Transcribe.Enhance {
-			caption(c, i18n.T("Clean-up is off: nothing is sent to a language model."))
+			caption(i18n.T("Clean-up is off: nothing is sent to a language model."))
 		}
 	case hotkey.Translate:
-		caption(c, i18n.T("Spoken text, as below; selected text is translated without the clean-up and keeps its form."))
+		caption(i18n.T("Spoken text, as below; selected text is translated without the clean-up and keeps its form."))
 	case hotkey.Rewrite:
-		caption(c, i18n.T("With a selection, as below; with nothing selected the model writes from the instruction and answers with a title and the text."))
+		caption(i18n.T("With a selection, as below; with nothing selected the model writes from the instruction and answers with a title and the text."))
 	}
 	out, err := a.composedPreview(feature)
 	if err != nil {
-		caption(c, err.Error())
+		caption(err.Error())
 		return
 	}
-	caption(c, i18n.T("Your dictionary's terms and App enhancement's scene are added when they apply."))
+	caption(i18n.T("Your dictionary's terms and App enhancement's scene are added when they apply."))
 	block := func(key, title, text string) {
-		ui.Column(c.Key(key)).Gap(px(t, 4)).Children(func() {
-			ui.Text(c, title).FontSize(px(t, fsCaption)).FontWeight(600).TextColor(k.Text2)
-			fillCard(c).Padding(px(t, sp3)).Children(func() {
-				ui.Text(c, text).FontSize(px(t, fsCaption)).Font("monospace").Selectable()
+		ui.Column().Key(key).Style(style.Gap(px(t, 4))).Children(func() {
+			ui.Text(title).Style(style.FontSize(px(t, fsCaption)), style.FontWeight(600), style.TextColor(k.Text2))
+			fillCard().Style(style.Padding(px(t, sp3))).Children(func() {
+				ui.Text(text).Style(style.FontSize(px(t, fsCaption)), style.Font("monospace")).Selectable()
 			})
 		})
 	}

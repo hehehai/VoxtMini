@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -80,6 +81,7 @@ func (a *app) openProviderDialog(kind providers.Kind, id string) {
 	if _, read := a.keyMask(acc); !read {
 		a.loadRemoteKeys([]string{acc})
 	}
+	a.bump()
 }
 
 func intText(n int) string {
@@ -154,7 +156,8 @@ func (d *providerDialog) setup() (settings.Provider, string) {
 	return p, ""
 }
 
-func (a *app) providerDialogView(c *ui.Context) {
+func (a *app) providerDialogView() {
+	c := ui.Current()
 	d := &a.rmDlg
 	if !d.open {
 		if d.fam.joined { // closed unsaved after "Use this key"
@@ -164,7 +167,7 @@ func (a *app) providerDialogView(c *ui.Context) {
 		}
 		return
 	}
-	t := c.Theme()
+	t := curTheme(c)
 	pr, _ := providers.LookupPreset(d.kind, d.id)
 	acc := providers.Account(d.kind, d.id)
 	name := uitext.PresetName(pr)
@@ -172,8 +175,11 @@ func (a *app) providerDialogView(c *ui.Context) {
 	if d.kind == providers.LLM {
 		sub = i18n.T("Language model · %s", uitext.ModeLabel(pr))
 	}
-	dialogFrame(c, "rm-dialog", &d.open, name, sub, 560, func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
+	openSig := bindSig(a, &d.open)
+	endpointSig := bindSig(a, &d.endpoint)
+	modelSig := bindSig(a, &d.model)
+	dialogFrame("rm-dialog", openSig, name, sub, 560, func() {
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			what := i18n.T("When a feature uses it, your recordings are sent to %s to be recognised.", name)
 			switch {
 			case d.kind == providers.LLM && pr.Custom:
@@ -181,86 +187,111 @@ func (a *app) providerDialogView(c *ui.Context) {
 			case d.kind == providers.LLM:
 				what = i18n.T("When a feature uses it, recognised and selected text is sent to %s.", name)
 			}
-			caption(c, what).Grow(1).Basis(px(t, 240))
+			caption(what).Style(style.Grow(1), style.Basis(px(t, 240)))
 			if pr.KeyURL != "" {
-				ui.Link(c.Key("rm-keyurl"), i18n.T("Get a key"), pr.KeyURL).FontSize(px(t, fsCaption))
+				ui.Link(i18n.T("Get a key"), pr.KeyURL).Key("rm-keyurl").Style(style.FontSize(px(t, fsCaption)))
 			}
 		})
-		settingRow(c, "rm-enabled", i18n.T("Use this service"), i18n.T("Off keeps its setup and key."), func() {
-			ui.Switch(c.Key("rm-enabled-switch"), &d.enabled).Label(i18n.T("Use this service"))
+		settingRow("rm-enabled", i18n.T("Use this service"), i18n.T("Off keeps its setup and key."), func() {
+			sig := bindSig(a, &d.enabled)
+			ui.Switch(sig, "").Key("rm-enabled-switch").Label(i18n.T("Use this service")).OnChange(func() {
+				d.enabled = sig.Get()
+			})
 		})
 		if pr.Custom {
-			fieldInfo(c, i18n.T("Name"), "", func() {
-				ui.TextInput(c.Key("rm-name"), &d.name).Placeholder(name).Label(i18n.T("Name"))
+			fieldInfo(i18n.T("Name"), "", func() {
+				sig := bindSig(a, &d.name)
+				ui.TextInput(sig).Placeholder(name).OnChange(func() {
+					d.name = sig.Get()
+				}).Key("rm-name").Label(i18n.T("Name"))
 			})
 		}
 		if pr.AppID {
-			fieldInfo(c, i18n.T("App ID"), i18n.T("From the app in the Volcengine speech console, with its Access Token below. A key of the newer console needs no App ID."), func() {
-				ui.TextInput(c.Key("rm-appid"), &d.appID).Placeholder(i18n.T("Optional")).Label(i18n.T("App ID"))
+			fieldInfo(i18n.T("App ID"), i18n.T("From the app in the Volcengine speech console, with its Access Token below. A key of the newer console needs no App ID."), func() {
+				sig := bindSig(a, &d.appID)
+				ui.TextInput(sig).Placeholder(i18n.T("Optional")).OnChange(func() {
+					d.appID = sig.Get()
+				}).Key("rm-appid").Label(i18n.T("App ID"))
 			})
 		}
 		if e := a.rmKeyErr[acc]; e != "" && d.key == "" {
-			notice(c, "rm-key-err", noticeWarn, i18n.T("Could not read the key from the Keychain. Check that VoxtMini may use the login Keychain, then open this again."), e, nil, nil)
+			notice("rm-key-err", noticeWarn, i18n.T("Could not read the key from the Keychain. Check that VoxtMini may use the login Keychain, then open this again."), e, nil, nil)
 		}
 		mask, _ := a.keyMask(acc)
 		if a.offerShown(mask) {
-			a.sharedKeyOffer(c, name)
+			a.sharedKeyOffer(name)
 		} else {
-			a.keyField(c, name, mask, pr.KeyOptional)
-			a.sharedKeyNotes(c, mask)
+			a.keyField(name, mask, pr.KeyOptional)
+			keySig := bindSig(a, &d.key)
+			ui.Dynamic(func() {
+				_ = keySig.Get()
+				a.sharedKeyNotes(mask)
+			})
 		}
-		fieldInfo(c, i18n.T("Endpoint"), i18n.T("Leave empty for the service's own. https:// (wss:// for streaming); http:// only to this Mac or a private network (LAN, Tailscale)."), func() {
+		fieldInfo(i18n.T("Endpoint"), i18n.T("Leave empty for the service's own. https:// (wss:// for streaming); http:// only to this Mac or a private network (LAN, Tailscale)."), func() {
 			ph := pr.Endpoint
 			if ph == "" {
 				ph = "https://…/v1"
 			}
-			ui.TextInput(c.Key("rm-endpoint"), &d.endpoint).Placeholder(ph).Label(i18n.T("Endpoint"))
-			if plainOverNetwork(d.endpoint) {
+			ui.TextInput(endpointSig).Placeholder(ph).OnChange(func() {
+				d.endpoint = endpointSig.Get()
+			}).Key("rm-endpoint").Label(i18n.T("Endpoint"))
+			ui.Show(func() bool { return plainOverNetwork(endpointSig.Get()) }, func() {
 				note := i18n.T("Not encrypted: your key and text cross the network in plain text.")
-				statusMark(c, icons.DangerTriangle, tok(t).Warning, note).Tooltip(note)
-			}
+				statusMark(icons.DangerTriangle, tok(t).Warning, note).Tooltip(note)
+			})
 		})
-		fieldInfo(c, i18n.T("Model"), "", func() {
+		fieldInfo(i18n.T("Model"), "", func() {
 			opts := append(slices.Clone(pr.Models), otherModel())
 			if !slices.Contains(opts, d.model) {
 				opts = append([]string{d.model}, opts...)
 			}
-			ui.Select(c.Key("rm-model"), &d.model, opts).Label(i18n.T("Model")).Width(px(t, 320))
-			if d.model == otherModel() {
-				ui.TextInput(c.Key("rm-model-custom"), &d.customModel).Placeholder(i18n.T("Model id")).Label(i18n.T("Model id"))
-			}
+			ui.Select(modelSig, opts).Key("rm-model").Label(i18n.T("Model")).Style(style.Width(px(t, 320))).OnChange(func() {
+				d.model = modelSig.Get()
+			})
+			ui.Show(func() bool { return modelSig.Get() == otherModel() }, func() {
+				sig := bindSig(a, &d.customModel)
+				ui.TextInput(sig).Placeholder(i18n.T("Model id")).OnChange(func() {
+					d.customModel = sig.Get()
+				}).Key("rm-model-custom").Label(i18n.T("Model id"))
+			})
 		})
-		collapsible(c, i18n.T("Advanced"), &d.advanced, nil, func() {
+		collapsible(i18n.T("Advanced"), bindSig(a, &d.advanced), nil, func() {
 			if d.kind == providers.ASR {
-				a.speechAdvanced(c, pr)
+				a.speechAdvanced(pr)
 			} else {
-				a.chatAdvanced(c, pr)
+				a.chatAdvanced(pr)
 			}
-		})
+		}).Key("rm-advanced")
 		if d.err != "" {
-			notice(c, "rm-dlg-err", noticeError, d.err, d.errMore, nil, func() { d.err, d.errMore = "", "" })
+			notice("rm-dlg-err", noticeError, d.err, d.errMore, nil, func() {
+				d.err, d.errMore = "", ""
+				a.bump()
+			})
 		}
 	}, func() {
-		if ui.Button(c.Key("rm-dlg-test"), i18n.T("Test connection")).Disabled(d.test.running || d.saving).Shrink(0).Clicked() {
+		ui.Button(i18n.T("Test connection")).Key("rm-dlg-test").Disabled(d.test.running || d.saving).Style(style.NoShrink(true)).OnClick(func() {
 			a.testDialog()
-		}
+		})
 		// The test's state, beside its button; a long reason is cut, its
 		// ⓘ tells the whole of it.
-		ui.Row(c.Key("rm-dlg-status")).Gap(px(t, sp1)).AlignItems(ui.Center).Grow(1).Shrink(1).Basis(0).MinWidth(0).Children(func() {
-			testStatus(c, d.test, true)
+		ui.Row().Key("rm-dlg-status").Style(style.Gap(px(t, sp1)), style.Align(style.Center), style.Grow(1), style.Shrink(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+			testStatus(d.test, true)
 		})
-		if ghostButton(c.Key("rm-dlg-cancel"), i18n.T("Cancel")).Shrink(0).Clicked() {
+		ghostButton(i18n.T("Cancel")).Key("rm-dlg-cancel").Style(style.NoShrink(true)).OnClick(func() {
 			d.open = false
-		}
-		if primaryButton(c.Key("rm-dlg-save"), i18n.T("Save")).Disabled(d.saving).Shrink(0).Clicked() {
+			a.bump()
+		})
+		primaryButton(i18n.T("Save")).Key("rm-dlg-save").Disabled(d.saving).Style(style.NoShrink(true)).OnClick(func() {
 			a.saveProviderDialog()
-		}
+		})
 	})
 }
 
 // speechAdvanced are a speech service's advanced parameters.
-func (a *app) speechAdvanced(c *ui.Context, pr providers.Preset) {
-	t := c.Theme()
+func (a *app) speechAdvanced(pr providers.Preset) {
+	c := ui.Current()
+	t := curTheme(c)
 	d := &a.rmDlg
 	codes := []string{"", providers.LanguageAuto}
 	labels := []string{i18n.T("Main language (as local models)"), i18n.T("Detect automatically")}
@@ -272,29 +303,38 @@ func (a *app) speechAdvanced(c *ui.Context, pr providers.Preset) {
 	if !slices.Contains(codes, d.language) { // a language no longer spoken: the main one
 		d.language = ""
 	}
-	sel := labels[slices.Index(codes, d.language)]
-	fieldInfo(c, i18n.T("Language"), "", func() {
-		if ui.Select(c.Key("rm-lang"), &sel, labels).Label(i18n.T("Language")).Width(px(t, 320)).Changed() {
-			d.language = codes[slices.Index(labels, sel)]
-		}
+	selSig := ui.NewSignal(labels[slices.Index(codes, d.language)])
+	fieldInfo(i18n.T("Language"), "", func() {
+		ui.Select(selSig, labels).Key("rm-lang").Label(i18n.T("Language")).Style(style.Width(px(t, 320))).OnChange(func() {
+			if idx := slices.Index(labels, selSig.Get()); idx >= 0 {
+				d.language = codes[idx]
+			}
+		})
 	})
-	settingRow(c, "rm-hints", i18n.T("Send the dictionary"), i18n.T("Your dictionary's terms go to the service with each recording."), func() {
-		ui.Switch(c.Key("rm-hints-switch"), &d.hints).Label(i18n.T("Send the dictionary"))
+	settingRow("rm-hints", i18n.T("Send the dictionary"), i18n.T("Your dictionary's terms go to the service with each recording."), func() {
+		sig := bindSig(a, &d.hints)
+		ui.Switch(sig, "").Key("rm-hints-switch").Label(i18n.T("Send the dictionary")).OnChange(func() {
+			d.hints = sig.Get()
+		})
 	})
 	if pr.Prompt {
-		fieldInfo(c, i18n.T("Recognition prompt"), i18n.T("Topics and names that help recognition. Your dictionary's terms are added."), func() {
-			ui.TextArea(c.Key("rm-prompt"), &d.prompt).Placeholder(i18n.T("Optional")).Label(i18n.T("Recognition prompt")).MinHeight(px(t, 64))
+		fieldInfo(i18n.T("Recognition prompt"), i18n.T("Topics and names that help recognition. Your dictionary's terms are added."), func() {
+			sig := bindSig(a, &d.prompt)
+			ui.TextArea(sig).Placeholder(i18n.T("Optional")).OnChange(func() {
+				d.prompt = sig.Get()
+			}).Key("rm-prompt").Label(i18n.T("Recognition prompt")).Style(style.MinHeight(px(t, 64)))
 		})
 	}
 }
 
 // chatAdvanced are a language model's advanced parameters.
-func (a *app) chatAdvanced(c *ui.Context, pr providers.Preset) {
-	t := c.Theme()
+func (a *app) chatAdvanced(pr providers.Preset) {
+	c := ui.Current()
+	t := curTheme(c)
 	d := &a.rmDlg
-	a.chatAPI(c, pr) // remote_dialog_api.go
+	a.chatAPI(pr) // remote_dialog_api.go
 	def := i18n.T("Default")
-	ui.Row(c).Gap(px(t, sp3)).Wrap().Children(func() {
+	ui.Row().Style(style.Gap(px(t, sp3)), style.Wrap(true)).Children(func() {
 		for _, f := range []struct {
 			key, label, info string
 			v                *string
@@ -303,15 +343,22 @@ func (a *app) chatAdvanced(c *ui.Context, pr providers.Preset) {
 			{"rm-topp", i18n.T("Top-p"), i18n.T("0–1. Default: the service's."), &d.topP},
 			{"rm-maxtok", i18n.T("Max output tokens"), i18n.T("Default: the service's."), &d.maxTok},
 		} {
-			ui.Column(c).Grow(1).Basis(px(t, 140)).Children(func() {
-				fieldInfo(c, f.label, f.info, func() {
-					ui.TextInput(c.Key(f.key), f.v).Placeholder(def).Label(f.label)
+			ptr := f.v
+			sig := bindSig(a, ptr)
+			ui.Column().Style(style.Grow(1), style.Basis(px(t, 140))).Children(func() {
+				fieldInfo(f.label, f.info, func() {
+					ui.TextInput(sig).Placeholder(def).OnChange(func() {
+						*ptr = sig.Get()
+					}).Key(f.key).Label(f.label)
 				})
 			})
 		}
 	})
-	fieldInfo(c, i18n.T("Extra body (JSON)"), i18n.T("Merged into every request, over the service's defaults: for example {\"thinking\": {\"type\": \"enabled\"}} turns thinking on where VoxtMini turns it off."), func() {
-		ui.TextArea(c.Key("rm-body"), &d.body).Placeholder("{}").Label(i18n.T("Extra body (JSON)")).MinHeight(px(t, 56))
+	fieldInfo(i18n.T("Extra body (JSON)"), i18n.T("Merged into every request, over the service's defaults: for example {\"thinking\": {\"type\": \"enabled\"}} turns thinking on where VoxtMini turns it off."), func() {
+		sig := bindSig(a, &d.body)
+		ui.TextArea(sig).Placeholder("{}").OnChange(func() {
+			d.body = sig.Get()
+		}).Key("rm-body").Label(i18n.T("Extra body (JSON)")).Style(style.MinHeight(px(t, 56)))
 	})
 }
 
@@ -319,14 +366,15 @@ func (a *app) chatAdvanced(c *ui.Context, pr providers.Preset) {
 // green tick and its time once it works, a red mark and a short reason
 // when it failed, with the long one and what the service said in a
 // tooltip (and an ⓘ, when long is set: the dialog's).
-func testStatus(c *ui.Context, tr providerTest, long bool) {
-	t := c.Theme()
+func testStatus(tr providerTest, long bool) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	switch {
 	case tr.running:
-		ui.Spinner(c).Size(px(t, 14), px(t, 14)).Shrink(0)
+		ui.Spinner().Style(style.Width(px(t, 14)), style.Height(px(t, 14)), style.NoShrink(true))
 		if long {
-			caption(c, i18n.T("Testing…")).SingleLine().Ellipsis("…").MinWidth(0)
+			caption(i18n.T("Testing…")).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 		}
 	case tr.res.At.IsZero() && tr.res.Err == nil && tr.res.Latency == 0:
 	case tr.res.Err == nil:
@@ -334,17 +382,17 @@ func testStatus(c *ui.Context, tr providerTest, long bool) {
 		if long {
 			text = i18n.T("Connection OK · %d ms", tr.res.Latency.Milliseconds())
 		}
-		statusMark(c, icons.CheckCircle, k.Success, text).Shrink(1).Tooltip(text)
+		statusMark(icons.CheckCircle, k.Success, text).Style(style.Shrink(1)).Tooltip(text)
 	default:
 		short := uitext.ProviderErrorShort(tr.res.Err)
 		msg, _ := uitext.ProviderErrorText(tr.res.Err)
 		tip := msg + "\n\n" + uitext.ProviderErrorDetail(tr.res.Err)
 		if !long {
-			statusMark(c, icons.CloseCircle, k.Danger, i18n.T("Failed")).Shrink(0).Tooltip(short + "\n" + tip)
+			statusMark(icons.CloseCircle, k.Danger, i18n.T("Failed")).Style(style.NoShrink(true)).Tooltip(short + "\n" + tip)
 			return
 		}
-		statusMark(c, icons.CloseCircle, k.Danger, short).Shrink(1).Tooltip(tip)
-		infoTip(c, tip).Shrink(0)
+		statusMark(icons.CloseCircle, k.Danger, short).Style(style.Shrink(1)).Tooltip(tip)
+		infoTip(tip).Style(style.NoShrink(true))
 	}
 }
 
@@ -356,14 +404,17 @@ func (a *app) testDialog() {
 	p, bad := d.setup()
 	if bad != "" {
 		d.err, d.errMore = bad, ""
+		a.bump()
 		return
 	}
 	p.Enabled = true
 	if err := providers.CheckEndpoint(kind, p); err != nil {
 		d.err, d.test = "", providerTest{res: providers.TestResult{Err: err, At: time.Now()}}
+		a.bump()
 		return
 	}
 	d.err, d.test = "", providerTest{running: true}
+	a.bump()
 	acc := providers.Account(kind, p.ID)
 	typed, remove, keys, proxy, id, logs := strings.TrimSpace(d.key), d.removeKey, a.rkeys, a.remoteProxy(), d.id, a.logs
 	cs, vendor := a.famKeys.Load(), ""
@@ -404,15 +455,18 @@ func (a *app) saveProviderDialog() {
 	p, bad := d.setup()
 	if bad != "" {
 		d.err, d.errMore = bad, ""
+		a.bump()
 		return
 	}
 	if err := providers.CheckEndpoint(kind, p); err != nil {
 		d.err, d.errMore = uitext.ProviderErrorText(err)
+		a.bump()
 		return
 	}
 	acc := providers.Account(kind, p.ID)
 	plan := a.dialogKeyPlan(p, "VoxtMini "+uitext.ProviderName(kind, p))
 	d.saving, d.err = true, ""
+	a.bump()
 	a.async(func() {
 		ref, err := plan.run()
 		p.CredentialRef = ref
@@ -434,26 +488,33 @@ func (a *app) saveProviderDialog() {
 
 // keyField is the dialog's key: a password field over the saved key's
 // mask, and Remove.
-func (a *app) keyField(c *ui.Context, name, mask string, optional bool) {
-	t := c.Theme()
+func (a *app) keyField(name, mask string, optional bool) {
+	c := ui.Current()
+	t := curTheme(c)
 	d := &a.rmDlg
 	info := i18n.T("Saved only in this Mac's Keychain.")
 	if optional {
 		info = i18n.T("Optional. Saved only in this Mac's Keychain.")
 	}
-	fieldInfo(c, uitext.KeyLabel(d.kind, d.id), info, func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
+	fieldInfo(uitext.KeyLabel(d.kind, d.id), info, func() {
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
 			ph := i18n.T("Paste the key")
 			if mask != "" && !d.removeKey {
 				ph = i18n.T("Saved: %s · paste a new one to replace it", mask)
 			}
-			ui.TextInput(c.Key("rm-key"), &d.key).Password().Placeholder(ph).Label(i18n.T("Key for %s", name)).Grow(1).MinWidth(0)
-			if mask != "" && !d.removeKey && ghostButton(c.Key("rm-key-remove"), i18n.T("Remove")).Label(i18n.T("Remove the saved key")).Clicked() {
-				d.removeKey, d.key = true, ""
+			keySig := bindSig(a, &d.key)
+			ui.TextInput(keySig).Password(true).Placeholder(ph).OnChange(func() {
+				d.key = keySig.Get()
+			}).Key("rm-key").Label(i18n.T("Key for %s", name)).Style(style.Grow(1), style.MinWidth(0))
+			if mask != "" && !d.removeKey {
+				ghostButton(i18n.T("Remove")).Key("rm-key-rm").Label(i18n.T("Remove the saved key")).OnClick(func() {
+					d.removeKey, d.key = true, ""
+					a.bump()
+				})
 			}
 		})
 		if d.removeKey {
-			caption(c, i18n.T("The saved key is removed when you save."))
+			caption(i18n.T("The saved key is removed when you save."))
 		}
 	})
 }

@@ -42,6 +42,7 @@ func TestLogLinesRedrawOnlyShownLogs(t *testing.T) {
 	}
 	a.navigate("/home")
 	a.logsPanel = true
+	a.bump()
 	frames(tt)
 	posts.Store(0)
 	line()

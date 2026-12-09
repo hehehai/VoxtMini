@@ -43,7 +43,7 @@ func TestStorageModels(t *testing.T) {
 	old := appRelaunch
 	appRelaunch = func() { relaunched = true }
 	defer func() { appRelaunch = old }()
-	tt.SetSize(windowWidth, 1400)
+	tt.Resize(windowWidth, 1400)
 	// Erase… is below the settings dialog's fold since the Time Machine
 	// row (spec §7.12): its button's action.
 	if !has(tt, "Erase") {
@@ -55,6 +55,7 @@ func TestStorageModels(t *testing.T) {
 		t.Fatalf("no kept models: %q", tt.Texts())
 	}
 	a.resetText = "DELETE"
+	a.bump()
 	click(t, tt, "Erase and restart")
 	if !relaunched {
 		t.Fatal("no restart")

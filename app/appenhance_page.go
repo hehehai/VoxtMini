@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
@@ -114,57 +115,60 @@ func (a *app) deleteGroup(id string) {
 	a.toast(i18n.T("Group deleted"))
 }
 
-func (a *app) appEnhancementPage(c *ui.Context) {
-	t := c.Theme()
+func (a *app) appEnhancementPage() {
+	c := ui.Current()
+	t := curTheme(c)
 	p := &a.aePage
-	inline, shown := p.list.layout(a, c, px(t, aeListW), px(t, aeMainMinW))
-	pageHeaderTip(c, i18n.T("App enhancement"), i18n.T("A group's scene prompt applies while you dictate in its apps or websites."), func() {
+	inline, shown := p.list.layout(a, px(t, aeListW), px(t, aeMainMinW))
+	pageHeaderTip(i18n.T("App enhancement"), i18n.T("A group's scene prompt applies while you dictate in its apps or websites."), func() {
 		if !inline {
-			p.list.toggle(c.Key("ae-list-toggle"), icons.SidebarMinimalistic, shown, i18n.T("Show the groups"), i18n.T("Hide the groups"))
+			p.list.toggle(icons.SidebarMinimalistic, shown, i18n.T("Show the groups"), i18n.T("Hide the groups"))
 		}
 		on := &a.prefs.AppEnhancement.Enabled
 		state := i18n.T("Off")
 		if *on {
 			state = i18n.T("On")
 		}
-		caption(c, state).SingleLine()
-		if ui.Switch(c.Key("ae-on"), on).Label(i18n.T("Use App enhancement")).Tooltip(i18n.T("Use App enhancement")).Changed() {
-			v := *on
+		caption(state).Style(style.SingleLine(true))
+		onSig := bindSig(a, on)
+		ui.Switch(onSig, "").Key("ae-on").Label(i18n.T("Use App enhancement")).Tooltip(i18n.T("Use App enhancement")).OnChange(func() {
+			v := onSig.Peek()
+			*on = v
 			a.updateSettings(func(s *settings.Settings) { s.AppEnhancement.Enabled = v })
-		}
-		if primaryIconButton(c.Key("ae-new"), icons.Add, i18n.T("New group")).Clicked() {
+		})
+		primaryIconButton(icons.Add, i18n.T("New group")).Key("ae-new-group").OnClick(func() {
 			a.addGroup()
-		}
+		})
 		// The browsers: a setting of the page, not a group, so not in
 		// the groups' list.
-		if iconButton(c.Key("ae-browsers"), icons.Global, i18n.T("Browsers")).
-			Tooltip(i18n.T("Browsers: which apps are browsers, read for their tab's address")).Clicked() {
+		iconButton(icons.Global, i18n.T("Browsers")).Key("ae-browsers").
+			Tooltip(i18n.T("Browsers: which apps are browsers, read for their tab's address")).OnClick(func() {
 			a.openBrowsers()
-		}
+		})
 	})
-	ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-		p.list.view(c, "ae-groups", i18n.T("Groups"), inline, shown, true, px(t, aeListW), func() { a.aeGroupList(c) })
-		ui.Scroll(c.Key("ae-main")).Grow(1).MinWidth(0).Children(func() {
-			ui.Column(c).Padding(0, px(t, sp6), px(t, sp6)).Gap(px(t, sp3)).MaxWidth(px(t, 760)).Children(func() {
-				a.aePreviewCard(c)
+	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		p.list.view("ae-groups", i18n.T("Groups"), inline, shown, true, px(t, aeListW), func() { a.aeGroupList() })
+		ui.ScrollView().Key("ae-main").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Column().Style(style.Padding(0, px(t, sp6), px(t, sp6)), style.Gap(px(t, sp3)), style.MaxWidth(px(t, 760))).Children(func() {
+				a.aePreviewCard()
 				if !a.prefs.AppEnhancement.Enabled {
-					notice(c, "ae-off", noticeInfo, i18n.T("App enhancement is off."), "", nil, nil)
+					notice("ae-off", noticeInfo, i18n.T("App enhancement is off."), "", nil, nil)
 				}
 				if a.aeErr != "" {
-					notice(c, "ae-err", noticeError, i18n.T("Could not read the groups."), a.aeErr, nil, nil)
+					notice("ae-err", noticeError, i18n.T("Could not read the groups."), a.aeErr, nil, nil)
 				}
 				g, i := a.aeGroup()
 				if i < 0 {
-					a.aeEmpty(c)
+					a.aeEmpty()
 					return
 				}
-				a.aeDetail(c, g)
+				a.aeDetail(g)
 			})
 		})
 	})
-	a.aeAppsDialog(c)
-	a.aeBrowsersDialog(c)
-	a.aeDeleteDialog(c)
+	a.aeAppsDialog()
+	a.aeBrowsersDialog()
+	a.aeDeleteDialog()
 	a.flushIcons() // appicons.go: the icons the rows asked for
 }
 
@@ -178,12 +182,12 @@ func (a *app) openBrowsers() {
 }
 
 // aeEmpty is the page without groups.
-func (a *app) aeEmpty(c *ui.Context) {
-	emptyState(c, appEnhancementIcon, i18n.T("Rules for the app or website in front"),
+func (a *app) aeEmpty() {
+	emptyState(appEnhancementIcon, i18n.T("Rules for the app or website in front"),
 		i18n.T("Give a group of apps and websites its own scene prompt (chat, mail, code review), added to the features' rules there."), func() {
-			if ghostIconButton(c.Key("ae-empty-new"), icons.Add, i18n.T("New group")).Clicked() {
+			ghostIconButton(icons.Add, i18n.T("New group")).OnClick(func() {
 				a.addGroup()
-			}
+			})
 		})
 }
 
@@ -204,45 +208,50 @@ func groupSummary(g appctx.Group) string {
 	return strings.Join(parts, " · ")
 }
 
-func (a *app) aeGroupList(c *ui.Context) {
-	t := c.Theme()
+func (a *app) aeGroupList() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	p := &a.aePage
 	_, _ = a.aeGroup()
 	match := a.previewMatch()
-	ui.Column(c).Padding(px(t, sp2), px(t, sp2), px(t, sp4)).Gap(px(t, 2)).Children(func() {
+	ui.Column().Style(style.Padding(px(t, sp2), px(t, sp2), px(t, sp4)), style.Gap(px(t, 2))).Children(func() {
 		for _, g := range a.aeRules.Groups {
-			row := ui.ButtonBase(c.Key("ae-group-"+g.ID)).Padding(px(t, 6), px(t, sp2)).Radius(px(t, radiusControl)).
-				Label(g.Name).Gap(px(t, sp2)).AlignItems(ui.Center)
-			switch {
-			case p.sel == g.ID:
-				row.Background(k.Pressed)
-			case row.Hovered():
-				row.Background(k.Hover)
+			g := g
+			row := ui.ButtonBase().Key("ae-group-"+g.ID).Style(
+				style.Padding(px(t, 6), px(t, sp2)),
+				style.Radius(px(t, radiusControl)),
+				style.Gap(px(t, sp2)),
+				style.Align(style.Center),
+				style.Hover(style.Background(k.Hover)),
+			).Label(g.Name)
+			if p.sel == g.ID {
+				row.Style(style.Background(k.Pressed))
 			}
-			if row.Clicked() {
+			row.OnClick(func() {
 				p.sel = g.ID
 				p.list.open = false
-			}
+				a.bump()
+			})
 			row.Children(func() {
 				col := k.Success
 				if !g.Enabled {
 					col = k.G[5]
 				}
-				statusDot(c, col)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 1)).Children(func() {
+				statusDot(col)
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 1))).Children(func() {
 					name := g.Name
 					if name == "" {
 						name = i18n.T("Untitled")
 					}
-					tx := ui.Text(c, name).SingleLine().Ellipsis("…").MinWidth(0)
+					tx := ui.Text(name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 					if !g.Enabled {
-						tx.TextColor(k.Text2)
+						tx.Style(style.TextColor(k.Text2))
 					}
-					ui.Text(c, groupSummary(g)).FontSize(px(t, fsCaption)).TextColor(k.Text3).SingleLine().Ellipsis("…").MinWidth(0)
+					ui.Text(groupSummary(g)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				})
 				if match.GroupID() == g.ID {
-					iconMark(c, icons.Target, k.Accent, i18n.T("Matches the app in front"))
+					iconMark(icons.Target, k.Accent, i18n.T("Matches the app in front"))
 				}
 			})
 		}

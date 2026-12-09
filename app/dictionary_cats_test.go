@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/store"
@@ -198,7 +199,7 @@ func TestDictionaryImportCategories(t *testing.T) {
 // changed and list it.
 func TestHistoryCorrections(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1200)
+	tt.Resize(windowWidth, 1200)
 	e := dictionaryEntry()
 	if err := a.lib.store.History().Put(context.Background(), e); err != nil {
 		t.Fatal(err)
@@ -209,10 +210,10 @@ func TestHistoryCorrections(t *testing.T) {
 	if !has(tt, "vox tunew → VoxtMini, 逗包 → 豆包") {
 		t.Errorf("no corrections %q", firstTexts(tt))
 	}
-	spans := markSpans(e.Result, []string{"VoxtMini", "豆包"}, ui.Span{Weight: 600})
+	spans := markSpans(e.Result, []string{"VoxtMini", "豆包"}, ui.Span{Style: style.FontWeight(600)})
 	var marked []string
 	for _, s := range spans {
-		if s.Weight == 600 {
+		if style.Resolve(s.Style).FontWeight() == 600 {
 			marked = append(marked, s.Text)
 		}
 	}

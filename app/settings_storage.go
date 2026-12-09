@@ -10,7 +10,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/datadir"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -292,130 +293,155 @@ func (a *app) resetSettings() {
 }
 
 // storageSettings is Settings → Storage.
-func (a *app) storageSettings(c *ui.Context) {
-	t := c.Theme()
+func (a *app) storageSettings() {
+	c := ui.Current()
+	t := curTheme(c)
 	if a.stReport == nil && !a.stLoading {
 		a.loadStorage()
 	}
 	r := a.stReport
-	muted := func(s string) { ui.Text(c, s).FontSize(px(t, fsCaption)).TextColor(t.TextMuted) }
+	muted := func(s string) {
+		ui.Text(s).Style(style.FontSize(px(t, fsCaption)), style.TextColor(style.Palette.TextMuted))
+	}
 	open := func(key, dir string) {
-		if dir != "" && a.win != nil && ui.Button(c.Key(key), i18n.T("Open")).Clicked() {
-			mygo.Shell.OpenPath(dir)
+		if dir != "" && a.win != nil {
+			ui.Button(i18n.T("Open")).Key(key).OnClick(func() {
+				mygo.Shell.OpenPath(dir)
+			})
 		}
 	}
 
-	sectionTitle(c, i18n.T("Data folder"))
-	settingRow(c, "st-data", uitext.ShortPath(a.dataDir()), "", func() {
+	sectionTitle(i18n.T("Data folder"))
+	settingRow("st-data", uitext.ShortPath(a.dataDir()), "", func() {
 		open("st-open-data", a.dataDir())
-		if ui.Button(c.Key("st-move"), i18n.T("Move")).Disabled(a.moving).Clicked() {
+		ui.Button(i18n.T("Move")).Key("st-move").Disabled(a.moving).OnClick(func() {
 			chooseMoveDir(a, a.startMove)
-		}
+		})
 	})
 	if dir := a.prefs.History.AudioDir; dir != "" {
 		// Recordings kept elsewhere (history_settings.go).
-		settingRowNote(c, "st-audio", i18n.T("Recordings folder"), uitext.ShortPath(dir), func() {
-			if ui.Button(c.Key("st-audio-settings"), i18n.T("History settings")).Clicked() {
+		settingRowNote("st-audio", i18n.T("Recordings folder"), uitext.ShortPath(dir), func() {
+			ui.Button(i18n.T("History settings")).Key("st-audio-settings").OnClick(func() {
 				a.showHistorySettings()
-			}
+			})
 		})
 	}
 	if l := a.stLoc; l.Previous != "" {
-		settingRowNote(c, "st-prev", i18n.T("The previous data folder is still there"), uitext.ShortPath(l.Previous), func() {
-			if ui.Button(c.Key("st-prev-rm"), i18n.T("Remove it")).Clicked() {
+		settingRowNote("st-prev", i18n.T("The previous data folder is still there"), uitext.ShortPath(l.Previous), func() {
+			ui.Button(i18n.T("Remove it")).Key("st-prev-rm").OnClick(func() {
 				a.removePrevious()
-			}
+			})
 		})
 	}
 	if l := a.stLoc; l.Failed != "" {
-		settingRowNote(c, "st-failed", i18n.T("The last move did not happen"), l.Failed, func() {
-			if ui.Button(c.Key("st-failed-ok"), i18n.T("Dismiss")).Clicked() {
+		settingRowNote("st-failed", i18n.T("The last move did not happen"), l.Failed, func() {
+			ui.Button(i18n.T("Dismiss")).Key("st-failed-ok").OnClick(func() {
 				a.dismissMoveFailure()
-			}
+			})
 		})
 	}
 	if a.moveErr != "" {
-		ui.Text(c, a.moveErr).FontSize(px(t, fsCaption)).TextColor(t.Danger)
+		ui.Text(a.moveErr).Style(style.FontSize(px(t, fsCaption)), style.TextColor(style.Palette.Danger))
 	}
 
-	a.modelFolderRows(c, r, open) // settings_storage_erase.go
+	a.modelFolderRows(r, open) // settings_storage_erase.go
 
-	sectionTitle(c, i18n.T("What takes room"))
+	sectionTitle(i18n.T("What takes room"))
 	if r == nil {
-		ui.Row(c).Gap(px(t, sp2)).Children(func() {
-			ui.Spinner(c)
+		ui.Row().Style(style.Gap(px(t, sp2))).Children(func() {
+			ui.Spinner()
 			muted(i18n.T("Measuring…"))
 		})
 	} else {
 		muted(i18n.T("Data folder: %s · free on its disk: %s", uitext.HumanBytes(r.data), uitext.HumanBytes(r.free)))
-		ui.Grid(c.Key("st-cats")).ColumnTracks(ui.Fr(1), ui.Fixed(px(t, 90)), ui.Fixed(px(t, stActionW))).GapX(px(t, sp3)).GapY(px(t, 6)).AlignItems(ui.Center).Children(func() {
+		ui.Box().Key("st-cats").Style(style.Columns(style.Tracks(style.Fr(1), style.Fixed(px(t, 90)), style.Fixed(px(t, stActionW)))), style.GapX(px(t, sp3)), style.GapY(px(t, 6)), style.Align(style.Center)).Children(func() {
 			for _, cat := range r.cats {
-				ui.Text(c, cat.title)
-				ui.Text(c, uitext.HumanBytes(cat.bytes)).TextColor(t.TextMuted).TextAlign(ui.End)
-				ui.Row(c.Key("cat-" + cat.id)).Children(func() { open("open", cat.dir) })
+				ui.Text(cat.title)
+				ui.Text(uitext.HumanBytes(cat.bytes)).Style(style.TextColor(style.Palette.TextMuted), style.TextAlign(style.End))
+				ui.Row().Key("cat-" + cat.id).Children(func() { open("open", cat.dir) })
 			}
 		})
 	}
 
-	sectionTitle(c, i18n.T("Reset"))
-	settingRow(c, "st-reset-look", i18n.T("Reset the look"), i18n.T("Theme, size, sidebar and language."), func() {
-		if ui.Button(c.Key("st-reset-look"), i18n.T("Reset")).Clicked() {
+	sectionTitle(i18n.T("Reset"))
+	settingRow("st-reset-look", i18n.T("Reset the look"), i18n.T("Theme, size, sidebar and language."), func() {
+		ui.Button(i18n.T("Reset")).Key("st-reset-look").OnClick(func() {
 			a.resetLook()
-		}
+		})
 	})
-	settingRow(c, "st-reset-settings", i18n.T("Reset all settings"), i18n.T("Your history and dictionary stay."), func() {
-		if ui.Button(c.Key("st-reset-settings"), i18n.T("Reset")).Clicked() {
+	settingRow("st-reset-settings", i18n.T("Reset all settings"), i18n.T("Your history and dictionary stay."), func() {
+		ui.Button(i18n.T("Reset")).Key("st-reset-settings").OnClick(func() {
 			a.resetAsk = "settings"
-		}
+		})
 	})
-	settingRow(c, "st-erase", i18n.T("Erase everything"), i18n.T("Deletes your history, recordings, dictionary, app enhancement rules, the local models no other ActNow app uses, settings and logs, then restarts VoxtMini as new."), func() {
-		if ui.Button(c.Key("st-erase"), i18n.T("Erase")).Disabled(a.erasing).Clicked() {
+	settingRow("st-erase", i18n.T("Erase everything"), i18n.T("Deletes your history, recordings, dictionary, app enhancement rules, the local models no other ActNow app uses, settings and logs, then restarts VoxtMini as new."), func() {
+		ui.Button(i18n.T("Erase")).Key("st-erase").Disabled(a.erasing).OnClick(func() {
 			a.askErase()
-		}
+		})
 	})
-	a.storageDialogs(c)
+	a.storageDialogs()
 }
 
 // storageDialogs are the confirmations and the move's progress.
-func (a *app) storageDialogs(c *ui.Context) {
-	t := c.Theme()
-	open := a.resetAsk == "settings"
-	modal(c.Key("st-ask-settings"), &open, func() {
-		ui.Text(c, i18n.T("Reset all settings?")).Bold()
-		ui.Text(c, i18n.T("Your history and dictionary stay.")).Width(px(t, 380))
-		ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-			if ui.Button(c.Key("st-ask-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+func (a *app) storageDialogs() {
+	c := ui.Current()
+	t := curTheme(c)
+	if a.resetAsk == "settings" {
+		openSig := ui.NewSignal(true)
+		ui.Effect(func() {
+			if !openSig.Get() && a.resetAsk == "settings" {
 				a.resetAsk = ""
-			}
-			if ui.Button(c.Key("st-ask-ok"), i18n.T("Reset the settings")).Clicked() {
-				a.resetAsk = ""
-				a.resetSettings()
+				a.bump()
 			}
 		})
-	})
-	if !open && a.resetAsk == "settings" {
-		a.resetAsk = ""
-	}
-	a.eraseDialog(c)  // settings_storage_erase.go
-	a.orphanDialog(c) // settings_storage_orphans.go
-	moving := a.moving
-	ui.DialogBase(c.Key("st-moving"), &moving, func(backdrop, panel ui.Element) {
-		backdrop.Background(ui.RGBA(0, 0, 0, 0.3))
-		panel.Width(px(t, 440)).Radius(px(t, radiusDialog)).Background(t.Background).Border(1, t.Border).Padding(px(t, sp5)).Label(i18n.T("Moving the data folder"))
-		ui.Column(c).Gap(px(t, 10)).Children(func() {
-			ui.Text(c, i18n.T("Moving the data folder")).Bold()
-			ui.Text(c, i18n.T("Copying to %s. VoxtMini restarts when the copy is checked, and finishes the move as it starts.", uitext.ShortPath(a.moveTo))).FontSize(px(t, fsCaption))
-			frac := 0.0
-			if a.moveTotal > 0 {
-				frac = float64(a.moveDone) / float64(a.moveTotal)
-			}
-			ui.Progress(c, frac)
-			ui.Text(c, fmt.Sprintf("%s / %s", uitext.HumanBytes(a.moveDone), uitext.HumanBytes(a.moveTotal))).FontSize(px(t, fsCaption)).TextColor(t.TextMuted)
-			ui.Row(c).Justify(ui.End).Children(func() {
-				if ui.Button(c.Key("st-move-cancel"), i18n.T("Cancel")).Disabled(a.moveCancel == nil).Clicked() && a.moveCancel != nil {
-					a.moveCancel()
-				}
+		modal(openSig, func() {
+			ui.Text(i18n.T("Reset all settings?")).Style(style.FontWeight(style.Bold))
+			ui.Text(i18n.T("Your history and dictionary stay.")).Style(style.Width(px(t, 380)))
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
+				ui.Button(i18n.T("Cancel")).Key("st-ask-cancel").AutoFocus().OnClick(func() {
+					a.resetAsk = ""
+					openSig.Set(false)
+					a.bump()
+				})
+				ui.Button(i18n.T("Reset the settings")).Key("st-ask-ok").OnClick(func() {
+					a.resetAsk = ""
+					openSig.Set(false)
+					a.resetSettings()
+				})
 			})
 		})
-	})
+	}
+	a.eraseDialog()  // settings_storage_erase.go
+	a.orphanDialog() // settings_storage_orphans.go
+	if a.moving {
+		movingSig := ui.NewSignal(true)
+		ui.DialogBase(movingSig, func(backdrop, panel ui.Element) {
+			backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.3)))
+			panel.Key("st-moving").Style(
+				style.Width(px(t, 440)),
+				style.Radius(px(t, radiusDialog)),
+				style.Background(style.Palette.Background),
+				style.BorderWidth(1), style.BorderColor(style.Palette.Border),
+				style.Padding(px(t, sp5)),
+			).Label(i18n.T("Moving the data folder"))
+			ui.Column().Style(style.Gap(px(t, 10))).Children(func() {
+				ui.Text(i18n.T("Moving the data folder")).Style(style.FontWeight(style.Bold))
+				ui.Text(i18n.T("Copying to %s. VoxtMini restarts when the copy is checked, and finishes the move as it starts.", uitext.ShortPath(a.moveTo))).Style(style.FontSize(px(t, fsCaption)))
+				frac := 0.0
+				if a.moveTotal > 0 {
+					frac = float64(a.moveDone) / float64(a.moveTotal)
+				}
+				ui.ProgressBar(frac)
+				ui.Textf("%s / %s", uitext.HumanBytes(a.moveDone), uitext.HumanBytes(a.moveTotal)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(style.Palette.TextMuted))
+				ui.Row().Style(style.Justify(style.End)).Children(func() {
+					ui.Button(i18n.T("Cancel")).Key("st-move-cancel").Disabled(a.moveCancel == nil).OnClick(func() {
+						if a.moveCancel != nil {
+							a.moveCancel()
+						}
+					})
+				})
+			})
+		})
+	}
+
 }

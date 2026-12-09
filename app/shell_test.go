@@ -355,6 +355,7 @@ func TestNotificationsAndLogs(t *testing.T) {
 	a.logs.Append(core.LogEntry{Time: time.Now(), Level: core.SeverityInfo, Source: "app", Message: "VoxtMini started"})
 	a.navigate("/logs")
 	a.logsSource = helper.LogSource
+	a.bump()
 	if !has(tt, "fake helper ready") || has(tt, "VoxtMini started") {
 		t.Errorf("logs: %q", firstTexts(tt))
 	}

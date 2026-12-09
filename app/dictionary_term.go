@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/dict"
@@ -40,6 +41,7 @@ func (a *app) openTerm(term store.Term) {
 	d.editOpen = true
 	d.edit = termEdit{id: term.ID, term: term.Term, aliases: strings.Join(term.Aliases, ", "), note: term.Note,
 		enabled: term.Enabled, createdAt: term.CreatedAt, original: term.Term, category: term.Category, group: term.Group}
+	a.bump()
 }
 
 // choice is a select's options and the ids behind them: labels made
@@ -59,17 +61,19 @@ func (ch *choice) add(id, label string) {
 
 // pick shows a select of ch bound to the id *id (an unknown id shows the
 // first option).
-func (ch *choice) pick(c *ui.Context, key, label string, id *string) {
-	t := c.Theme()
+func (ch *choice) pick(key, label string, id *string) {
+	c := ui.Current()
+	t := curTheme(c)
 	i := max(slices.Index(ch.ids, *id), 0)
-	sel := ch.labels[i]
-	if ui.Select(c.Key(key), &sel, ch.labels).Label(label).Width(px(t, 260)).Changed() {
-		*id = ch.ids[max(slices.Index(ch.labels, sel), 0)]
-	}
+	selSig := ui.NewSignal(ch.labels[i])
+	ui.Select(selSig, ch.labels).Key(key).Label(label).Style(s.Width(px(t, 260))).OnChange(func() {
+		*id = ch.ids[max(slices.Index(ch.labels, selSig.Peek()), 0)]
+	})
 }
 
-func (a *app) termDialog(c *ui.Context) {
-	t := c.Theme()
+func (a *app) termDialog() {
+	c := ui.Current()
+	t := curTheme(c)
 	d := &a.dv
 	if !d.editOpen {
 		return
@@ -79,21 +83,39 @@ func (a *app) termDialog(c *ui.Context) {
 	if e.id != "" {
 		title = i18n.T("Edit term")
 	}
-	dialogFrame(c, "term-dlg", &d.editOpen, title, "", 460, func() {
-		fieldInfo(c, i18n.T("Term"), "", func() {
-			in := ui.TextInput(c.Key("term-term"), &e.term).Label(i18n.T("Term as written")).Placeholder("VoxtMini").AutoFocus()
-			if in.Changed() {
-				e.err = ""
-			}
-			if in.Submitted() {
+	openSig := bindSig(a, &d.editOpen)
+	termSig := bindSig(a, &e.term)
+	aliasesSig := bindSig(a, &e.aliases)
+	noteSig := bindSig(a, &e.note)
+	enabledSig := bindSig(a, &e.enabled)
+	syncFields := func() {
+		e.term = termSig.Peek()
+		e.aliases = aliasesSig.Peek()
+		e.note = noteSig.Peek()
+		e.enabled = enabledSig.Peek()
+	}
+	dialogFrame("term-dlg", openSig, title, "", 460, func() {
+		fieldInfo(i18n.T("Term"), "", func() {
+			ui.TextInput(termSig).Placeholder("VoxtMini").OnSubmit(func() {
+				syncFields()
 				a.submitTerm()
-			}
+			}).OnChange(func() {
+				e.term = termSig.Peek()
+				if e.err != "" {
+					e.err = ""
+					a.bump()
+				}
+			}).Key("term-term").Label(i18n.T("Term as written")).AutoFocus()
 		})
-		fieldInfo(c, i18n.T("Aliases"), i18n.T("Misrecognitions to replace, separated by commas: Vox Tunew, 沃克斯牛."), func() {
-			ui.TextInput(c.Key("term-aliases"), &e.aliases).Label(i18n.T("Aliases of the term")).Placeholder(i18n.T("Vox Tunew, 沃克斯牛"))
+		fieldInfo(i18n.T("Aliases"), i18n.T("Misrecognitions to replace, separated by commas: Vox Tunew, 沃克斯牛."), func() {
+			ui.TextInput(aliasesSig).Placeholder(i18n.T("Vox Tunew, 沃克斯牛")).OnChange(func() {
+				e.aliases = aliasesSig.Peek()
+			}).Key("term-aliases").Label(i18n.T("Aliases of the term"))
 		})
-		fieldInfo(c, i18n.T("Note"), i18n.T("For you only: it is sent nowhere."), func() {
-			ui.TextArea(c.Key("term-note"), &e.note).Label(i18n.T("Note on the term")).MinHeight(px(t, 56))
+		fieldInfo(i18n.T("Note"), i18n.T("For you only: it is sent nowhere."), func() {
+			ui.TextArea(noteSig).OnChange(func() {
+				e.note = noteSig.Peek()
+			}).Key("term-note").Label(i18n.T("Note on the term")).Style(s.MinHeight(px(t, 56)))
 		})
 		if len(d.cats) > 0 {
 			var ch choice
@@ -101,7 +123,7 @@ func (a *app) termDialog(c *ui.Context) {
 			for _, cat := range d.cats {
 				ch.add(cat.ID, cat.Name)
 			}
-			fieldInfo(c, i18n.T("Category"), "", func() { ch.pick(c, "term-cat", i18n.T("Category of the term"), &e.category) })
+			fieldInfo(i18n.T("Category"), "", func() { ch.pick("term-cat", i18n.T("Category of the term"), &e.category) })
 		}
 		if groups := a.aeRules.Groups; len(groups) > 0 {
 			var ch choice
@@ -109,26 +131,34 @@ func (a *app) termDialog(c *ui.Context) {
 			for _, g := range groups {
 				ch.add(g.ID, g.Name)
 			}
-			fieldInfo(c, i18n.T("Used in"), i18n.T("A group's term applies only in that group's apps."), func() {
-				ch.pick(c, "term-group", i18n.T("Where the term is used"), &e.group)
+			fieldInfo(i18n.T("Used in"), i18n.T("A group's term applies only in that group's apps."), func() {
+				ch.pick("term-group", i18n.T("Where the term is used"), &e.group)
 			})
 		}
-		ui.Checkbox(c.Key("term-enabled"), &e.enabled, i18n.T("Use this term"))
+		ui.Checkbox(enabledSig, i18n.T("Use this term")).Key("term-enabled").OnChange(func() {
+			e.enabled = enabledSig.Peek()
+		})
 		if e.err != "" {
-			warnLine(c, e.err)
+			warnLine(e.err)
 		}
 	}, func() {
-		if e.id != "" && ghostButton(c.Key("term-delete"), i18n.T("Delete")).Clicked() {
-			d.editOpen = false
-			a.deleteTerm(store.Term{ID: e.id, Term: e.original})
+		if e.id != "" {
+			ghostButton(i18n.T("Delete")).Key("term-del").OnClick(func() {
+				d.editOpen = false
+				openSig.Set(false)
+				a.deleteTerm(store.Term{ID: e.id, Term: e.original})
+			})
 		}
-		ui.Spacer(c)
-		if ui.Button(c.Key("term-cancel"), i18n.T("Cancel")).Clicked() {
+		ui.Spacer()
+		ui.Button(i18n.T("Cancel")).Key("term-cancel").OnClick(func() {
 			d.editOpen = false
-		}
-		if primaryButton(c.Key("term-save"), i18n.T("Save")).Disabled(e.saving).Clicked() {
+			openSig.Set(false)
+			a.bump()
+		})
+		primaryButton(i18n.T("Save")).Key("term-save").Disabled(e.saving).OnClick(func() {
+			syncFields()
 			a.submitTerm()
-		}
+		})
 	})
 }
 
@@ -139,6 +169,7 @@ func (a *app) submitTerm() {
 		Category: e.category, Group: e.group})
 	if err := dict.Check(term); err != nil {
 		e.err = uitext.TermErrorText(err)
+		a.bump()
 		return
 	}
 	e.saving = true

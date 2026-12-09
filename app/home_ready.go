@@ -5,6 +5,7 @@ package main
 // ready.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/helper"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
@@ -138,15 +139,16 @@ func homeMissing(list []readiness) (missing, ready []readiness) {
 // homeReadiness is what is still missing, a line each (the whole line
 // fixes it), and below it, quieter, what is ready. Nothing when all is
 // ready: Home is then the day's numbers and the recent results.
-func (a *app) homeReadiness(c *ui.Context) {
-	t := c.Theme()
+func (a *app) homeReadiness() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	missing, ready := homeMissing(a.readinessList())
 	if len(missing) == 0 {
 		return
 	}
-	sectionTitle(c, i18n.N(len(missing), "%d step to go", "%d steps to go", len(missing)))
-	card(c.Key("home-missing")).Padding(px(t, sp1)).Gap(0).Children(func() {
+	sectionTitle(i18n.N(len(missing), "%d step to go", "%d steps to go", len(missing)))
+	card().Style(s.Padding(px(t, sp1)), s.Gap(0)).Children(func() {
 		for _, r := range missing {
 			ic, col := icons.InfoCircle, k.Text2
 			switch r.kind {
@@ -155,43 +157,45 @@ func (a *app) homeReadiness(c *ui.Context) {
 			case noticeError:
 				ic, col = icons.DangerCircle, k.Danger
 			}
-			row := ui.ButtonBase(c.Key(r.key)).Padding(px(t, sp2), px(t, sp3)).Radius(px(t, radiusControl)).
-				Gap(px(t, sp3)).AlignItems(ui.Center).Label(i18n.T("%s: %s", r.title, r.action)).Tooltip(r.action).Disabled(r.fix == nil)
-			if row.Hovered() && r.fix != nil {
-				row.Background(k.Hover)
+			r := r
+			row := ui.ButtonBase().Key(r.key).Style(s.Padding(px(t, sp2), px(t, sp3)), s.Radius(px(t, radiusControl)), s.Gap(px(t, sp3)), s.Align(s.Center)).Label(i18n.T("%s: %s", r.title, r.action)).Tooltip(r.action).Disabled(r.fix == nil)
+			if r.fix != nil {
+				row.Style(s.Hover(s.Background(k.Hover)))
 			}
 			row.Children(func() {
-				ui.Icon(c, ic.Linear).Size(px(t, 16), px(t, 16)).TextColor(col).Shrink(0)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
-					ui.Text(c, r.title).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0)
-					ui.Text(c, r.text).FontSize(px(t, fsCaption)).TextColor(k.Text2).MinWidth(0)
+				ui.Icon(ic.Linear).Style(s.Width(px(t, 16)), s.Height(px(t, 16)), s.TextColor(col), s.NoShrink(true))
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, 2))).Children(func() {
+					ui.Text(r.title).Style(s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+					ui.Text(r.text).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2), s.MinWidth(0))
 				})
 				if r.fix != nil {
-					ui.Row(c).Gap(px(t, 2)).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, r.action).FontSize(px(t, fsCaption)).TextColor(k.Text2).SingleLine()
-						ui.Icon(c, icons.AltArrowRight.Linear).Size(px(t, 14), px(t, 14)).TextColor(k.Text3)
+					ui.Row().Style(s.Gap(px(t, 2)), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+						ui.Text(r.action).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2), s.SingleLine(true))
+						ui.Icon(icons.AltArrowRight.Linear).Style(s.Width(px(t, 14)), s.Height(px(t, 14)), s.TextColor(k.Text3))
 					})
 				}
 			})
-			if row.Clicked() && r.fix != nil {
-				r.fix()
-			}
+			row.OnClick(func() {
+				if r.fix != nil {
+					r.fix()
+				}
+			})
 		}
 	})
 	if len(ready) == 0 {
 		return
 	}
 	// What is ready, quieter: a mark and a name each.
-	ui.Row(c.Key("home-ready")).Wrap().GapX(px(t, sp4)).GapY(px(t, sp1)).Padding(0, px(t, sp1)).Children(func() {
+	ui.Row().Key("home-ready").Style(s.Wrap(true), s.GapX(px(t, sp4)), s.GapY(px(t, sp1)), s.Padding(0, px(t, sp1))).Children(func() {
 		for _, r := range ready {
 			ic, col := icons.CheckCircle, k.Success
 			if r.warn {
 				ic, col = icons.DangerTriangle, k.Warning
 			}
-			ui.Row(c.Key(r.key)).Gap(px(t, 6)).AlignItems(ui.Center).MinWidth(0).Tooltip(r.text).Children(func() {
-				ui.Icon(c, ic.Linear).Size(px(t, 14), px(t, 14)).TextColor(col).Shrink(0)
-				ui.Text(c, r.title).FontSize(px(t, fsCaption)).TextColor(k.Text3).SingleLine()
-				ui.Text(c, r.text).FontSize(px(t, fsCaption)).TextColor(k.Text2).SingleLine().Ellipsis("…").MinWidth(0).MaxWidth(px(t, 220))
+			ui.Row().Key(r.key).Style(s.Gap(px(t, 6)), s.Align(s.Center), s.MinWidth(0)).Tooltip(r.text).Children(func() {
+				ui.Icon(ic.Linear).Style(s.Width(px(t, 14)), s.Height(px(t, 14)), s.TextColor(col), s.NoShrink(true))
+				ui.Text(r.title).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.SingleLine(true))
+				ui.Text(r.text).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.MaxWidth(px(t, 220)))
 			})
 		}
 	})

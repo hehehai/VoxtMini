@@ -28,7 +28,7 @@ import (
 func trTester(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 2400)
+	tt.Resize(float32(windowWidth), 2400)
 	a.navigate("/transcribe")
 	frames(tt)
 	return a, tt
@@ -38,6 +38,7 @@ func trTester(t *testing.T) (*app, *ui.Tester) {
 func readyModels(a *app) {
 	a.local = readyLocal()
 	a.checkModels() // as installing does: the models' card goes
+	a.bump()
 }
 
 func TestTranscribePageRenders(t *testing.T) {
@@ -192,6 +193,7 @@ func TestTranscribeServicesAndSwitches(t *testing.T) {
 	a, tt := trTester(t)
 	readyModels(a)
 	a.local.(*fakeLocal).MoreLLM = []local.Model{{Kind: local.LLM, ID: models.LLMFast, Name: "Fast language model"}}
+	a.bump()
 	frames(tt)
 	if has(tt, "No speech model installed.") {
 		t.Error("notice with a model installed")
@@ -278,7 +280,7 @@ func clickSwitch(t *testing.T, tt *ui.Tester, title string) {
 	if !ok {
 		t.Fatalf("no %q", title)
 	}
-	tt.ClickAt(float32(windowWidth-24-18), r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: float32(windowWidth-24-18), Y: r.Y+r.H/2})
 	frames(tt)
 }
 
@@ -367,7 +369,7 @@ func transcribeShots(a *app, tt *ui.Tester, save func(string)) {
 		frames(tt)
 		w, h := snapshotSize()
 		for range 5 {
-			tt.Scroll(float32(w)-100, float32(h)/2, 0, 2000)
+			tt.Scroll(ui.Point{X: float32(w)-100, Y: float32(h)/2}, 0, 2000)
 			frames(tt)
 		}
 		save("page-transcribe-try-" + string(st))
@@ -390,7 +392,7 @@ func TestTranscribeFullPage(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			a, tt := trTester(t)
 			a.navigate("/" + feature)
-			tt.SetSize(w, 2600)
+			tt.Resize(float32(w), 2600)
 			tt.SetDark(dark)
 			readyModels(a)
 			if feature == hotkey.Transcribe {
@@ -436,7 +438,7 @@ func TestSectionTitleAdd(t *testing.T) {
 	for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}} {
 		for _, lang := range []string{"en", "zh-Hans"} {
 			a, _, tt := newTestApp(t)
-			tt.SetSize(size[0], size[1])
+			tt.Resize(float32(size[0]), float32(size[1]))
 			if lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })
 			}
@@ -466,7 +468,7 @@ func TestSectionTitleAdd(t *testing.T) {
 			a.setRules(sampleRules())
 			a.navigate("/app-enhancement")
 			a.aePage.sel = "g-chat"
-			tt.SetSize(size[0], 1600) // the Apps section, below the prompt
+			tt.Resize(float32(size[0]), 1600) // the Apps section, below the prompt
 			check("Apps", "Add apps", i18n.T("Remove %s", "Slack"))
 		}
 	}
@@ -480,7 +482,7 @@ func TestFeatureHeaderAdd(t *testing.T) {
 	for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}} {
 		for _, lang := range []string{"en", "zh-Hans"} {
 			a, _, tt := newTestApp(t)
-			tt.SetSize(size[0], size[1])
+			tt.Resize(float32(size[0]), float32(size[1]))
 			if lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })
 			}
@@ -498,7 +500,7 @@ func TestFeatureHeaderAdd(t *testing.T) {
 					t.Errorf("%v %s %s: Add a shortcut at %+v", size, lang, f, br)
 				}
 				n := len(hotkey.HotkeysOf(a.prefs.Features, f))
-				tt.ClickAt(br.X+br.W/2, br.Y+br.H/2)
+				tt.ClickAt(ui.Point{X: br.X+br.W/2, Y: br.Y+br.H/2})
 				frames(tt)
 				if got := len(hotkey.HotkeysOf(a.prefs.Features, f)); got != n+1 {
 					t.Errorf("%v %s %s: %d shortcuts after Add, had %d", size, lang, f, got, n)

@@ -20,7 +20,7 @@ func TestReadmeShotsPages(t *testing.T) {
 	out := os.Getenv("VOXTMINI_README_SHOTS")
 	for _, lang := range []string{"en", "zh-Hans"} {
 		a, _, tt := newTestApp(t)
-		tt.SetSize(readmeShotsW, readmeShotsH)
+		tt.Resize(readmeShotsW, readmeShotsH)
 		tt.SetScale(2)
 		if err := readmeSetUp(a, lang); err != nil {
 			t.Fatal(err)

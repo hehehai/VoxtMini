@@ -6,6 +6,7 @@ package main
 // only where the service searches over the API chosen.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/llm"
@@ -13,8 +14,9 @@ import (
 	"github.com/hehehai/VoxtMini/internal/settings"
 )
 
-func (a *app) chatAPI(c *ui.Context, pr providers.Preset) {
-	t := c.Theme()
+func (a *app) chatAPI(pr providers.Preset) {
+	c := ui.Current()
+	t := curTheme(c)
 	d := &a.rmDlg
 	if pr.Responses {
 		labels := []string{i18n.T("Chat Completions"), i18n.T("Responses")}
@@ -22,20 +24,25 @@ func (a *app) chatAPI(c *ui.Context, pr providers.Preset) {
 		if d.api == llm.APIResponses {
 			sel = labels[1]
 		}
-		fieldInfo(c, i18n.T("API"), i18n.T("Some services search the web only through Responses."), func() {
-			if ui.Select(c.Key("rm-api"), &sel, labels).Label(i18n.T("API")).Width(px(t, 320)).Changed() {
+		selSig := ui.NewSignal(sel)
+		fieldInfo(i18n.T("API"), i18n.T("Some services search the web only through Responses."), func() {
+			ui.Select(selSig, labels).Key("rm-api").Label(i18n.T("API")).Style(s.Width(px(t, 320))).OnChange(func() {
 				d.api = ""
-				if sel == labels[1] {
+				if selSig.Get() == labels[1] {
 					d.api = llm.APIResponses
 				}
-			}
+				a.bump()
+			})
 		})
 	}
 	if !providers.SearchSupported(settings.Provider{ID: d.id, API: d.api, Endpoint: d.endpoint}) {
 		return
 	}
-	settingRow(c, "rm-search", i18n.T("Search the web when rewriting"),
+	settingRow("rm-search", i18n.T("Search the web when rewriting"),
 		i18n.T("Slower, and it may cost more. Transcribe and Translate never search."), func() {
-			ui.Switch(c.Key("rm-search-switch"), &d.search).Label(i18n.T("Search the web when rewriting"))
+			sig := bindSig(a, &d.search)
+			ui.Switch(sig, "").Key("rm-search-switch").Label(i18n.T("Search the web when rewriting")).OnChange(func() {
+				d.search = sig.Get()
+			})
 		})
 }

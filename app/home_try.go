@@ -62,6 +62,7 @@ func (a *app) tryStarted(place tryPlace, kind store.Kind, id string, n *sessionN
 	case placeOnboarding:
 		a.obTryStarted(id, n) // onboarding.go
 	}
+	a.bump()
 }
 
 // homeShowsTry says whether Home offers its Try area: until VoxtMini has

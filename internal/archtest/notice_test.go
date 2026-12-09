@@ -109,13 +109,25 @@ func TestMyGoLicence(t *testing.T) {
 	if !ok {
 		t.Fatal("go.mod does not replace github.com/egoist/mygo with ActNow's fork")
 	}
-	out, err := exec.Command("go", "env", "GOMODCACHE").Output()
-	if err != nil {
-		t.Skipf("go env GOMODCACHE: %v", err)
-	}
-	upstream, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), escapePath(fork.Path)+"@"+fork.Version, "LICENSE"))
-	if err != nil {
-		t.Skipf("the fork's module is not downloaded: %v", err)
+	var upstream []byte
+	if fork.Version == "" {
+		dir := fork.Path
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(root, dir)
+		}
+		upstream, err = os.ReadFile(filepath.Join(dir, "LICENSE"))
+		if err != nil {
+			t.Skipf("the local replacement is not present: %v", err)
+		}
+	} else {
+		out, err := exec.Command("go", "env", "GOMODCACHE").Output()
+		if err != nil {
+			t.Skipf("go env GOMODCACHE: %v", err)
+		}
+		upstream, err = os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), escapePath(fork.Path)+"@"+fork.Version, "LICENSE"))
+		if err != nil {
+			t.Skipf("the fork's module is not downloaded: %v", err)
+		}
 	}
 	copied, err := os.ReadFile(filepath.Join(root, noticeElsewhere["github.com/egoist/mygo"]))
 	if err != nil || !bytes.Equal(copied, upstream) {
@@ -145,6 +157,10 @@ func replacement(gomod, path string) (m struct{ Path, Version string }, ok bool)
 		f := strings.Fields(strings.TrimPrefix(line, "replace "))
 		if len(f) == 4 && f[0] == path && f[1] == "=>" {
 			m.Path, m.Version = f[2], f[3]
+			return m, true
+		}
+		if len(f) == 3 && f[0] == path && f[1] == "=>" {
+			m.Path = f[2]
 			return m, true
 		}
 	}

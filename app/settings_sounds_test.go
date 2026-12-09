@@ -29,12 +29,12 @@ func newSoundsRig(t *testing.T) *soundsRig {
 		r.plays = append(r.plays, s.Name)
 		return func() { r.plays = append(r.plays, "-"+s.Name) }
 	}
-	tt.SetSize(windowWidth, 1400)
+	tt.Resize(windowWidth, 1400)
 	a.navigate("/settings/audio")
 	frames(tt)
 	// The dialog is settingsMaxH high: scrolled to its end, the sounds
 	// show whole.
-	tt.Scroll(windowWidth*0.6, 700, 0, 1000)
+	tt.Scroll(ui.Point{X: windowWidth*0.6, Y: 700}, 0, 1000)
 	frames(tt)
 	return r
 }
@@ -68,14 +68,14 @@ func TestSoundsRow(t *testing.T) {
 	try, _ := r.tt.Find("Try the start sound")
 	_, y := r.center(t, "Play sounds")
 	sw := try.X + try.W/2 - 4
-	r.tt.ClickAt(sw, y)
+	r.tt.ClickAt(ui.Point{X: sw, Y: y})
 	frames(r.tt)
 	if r.prefs.Audio.Sounds || has(r.tt, "When recording starts") || has(r.tt, "Try the start sound") {
 		rc, _ := r.tt.Find("Play sounds")
 		t.Fatalf("the cues show while the sounds are off: on %v, title at %+v", r.prefs.Audio.Sounds, rc)
 	}
 	_, y = r.center(t, "Play sounds") // the shorter section scrolled
-	r.tt.ClickAt(sw, y)
+	r.tt.ClickAt(ui.Point{X: sw, Y: y})
 	frames(r.tt)
 	if !r.prefs.Audio.Sounds || !has(r.tt, "Tally") {
 		t.Fatal("the cues did not come back")

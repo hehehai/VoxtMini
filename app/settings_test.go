@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -77,6 +78,7 @@ func TestShortcutsSettings(t *testing.T) {
 	if !has(tt, "None") {
 		t.Error("a feature without shortcut")
 	}
+	see(t, tt, "Paste the last result ⌃⌥V")
 	click(t, tt, "Paste the last result ⌃⌥V")
 	if a.settingsOpen || a.shownPath() != "/transcribe" {
 		t.Fatalf("row click: %v %s", a.settingsOpen, a.shownPath())
@@ -194,10 +196,10 @@ func TestSettingsColumnFits(t *testing.T) {
 		t.Run(lang, func(t *testing.T) {
 			i18n.SetLocale(lang)
 			t.Cleanup(func() { i18n.SetLocale("en") })
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Text(c, "probe")
+			tt := ui.NewTester(func() {
+				ui.Text("probe")
 				for _, s := range settingsSections() {
-					w, _ := c.MeasureText(0, ui.Span{Text: s.title, Size: fsBody, Weight: 600})
+					w := ui.ShapeRichText([]ui.Span{{Text: s.title, Style: style.Of(style.FontSize(fsBody), style.FontWeight(600))}}, style.Attr{}, 0).Width
 					if room := settingsColumnW - chrome - w; room < 2 {
 						t.Errorf("%q is %v wide: %v to spare in the column", s.title, w, room)
 					}

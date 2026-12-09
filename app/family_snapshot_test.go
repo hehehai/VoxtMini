@@ -24,7 +24,7 @@ func snapshotsFamily(t *testing.T, out string) {
 		dark bool
 	}{{"en", false}, {"zh-Hans", true}} {
 		a, _, tt := newTestApp(t)
-		tt.SetSize(w, h)
+		tt.Resize(float32(w), float32(h))
 		if run.lang != "en" {
 			a.updateSettings(func(s *settings.Settings) { s.General.Language = run.lang })
 		}

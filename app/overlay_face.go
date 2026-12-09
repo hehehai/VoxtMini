@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -19,59 +20,71 @@ import (
 )
 
 // overlayView is the overlay window's content.
-func (a *app) overlayView(c *ui.Context) {
+func (a *app) overlayView() {
+	c := ui.Current()
+	a.ovCtx = c
 	c.SetTheme(overlayTheme())
 	// The root draws the theme's background unless told not to: in this
-	// transparent window only the face may show. Last, once the view is
-	// built: the kit's ink buttons swap the theme while they build
-	// (AudioSmith's pill).
-	defer c.Root().Background(ui.Transparent)
-	a.overlayMeasure(c)
-	if a.ov.reveal {
-		// This frame draws the new face: opaque from the next one.
-		a.ov.reveal = false
-		a.post(a.revealOverlay)
-	}
-	motion := a.overlayMotion()
-	if !motion {
-		c.DisableAnimations()
-	}
-	switch {
-	case motion && (a.ov.mode == ovRecording || a.ov.mode == ovWorking || a.ov.mode == ovAnswer && (a.cardRecording() || a.cardNow().spinning())):
-		c.After(layout.Tick)
-	case a.ov.mode == ovRecording && a.prefs.Overlay.ShowTime:
-		c.After(250 * time.Millisecond) // the time
-	}
-	look := pillLook{time: a.prefs.Overlay.ShowTime, motion: motion, phase: a.overlayPhase(), w: a.ov.w}
-	fit := a.overlayFaceFit(c) // overlay_motion.go: the face as it moves
-	ui.Column(c).Fill().Padding(layout.Pad).AlignItems(ui.Center).Justify(a.overlayJustify()).Children(func() {
-		o := a.prefs.Overlay
-		switch a.ov.mode {
-		case ovAnswer:
-			// Voxt's card does not move (isMovableByWindowBackground off):
-			// its text is selectable.
-			fit.face(faceStyle(ui.Column(c.Key("ov-face")), o, ovAnswer, a.ov.h)).Children(func() {
-				fit.content(c, func() { a.overlayCard(c) })
-			})
-		case ovNotice:
-			a.overlayNotice(c, fit)
-		default:
-			// The pointer goes through it (passThrough): nothing to drag.
-			fit.face(faceStyle(ui.Column(c.Key("ov-face")), o, a.ov.mode, a.ov.h)).Children(func() {
-				fit.content(c, func() {
-					overlayPill(c, a.pillSession(), a.ov.mode, look) // mute_link.go: the output's note
-				})
-			})
+	// transparent window only the face may show.
+	c.Root().Style(style.Background(style.Transparent))
+	a.ov.frameLoop = ui.OnFrame(func(ui.Frame) bool {
+		a.bumpOverlay()
+		return a.ov.motion.Moving() || a.contentAlpha() < 1
+	})
+	ui.Dynamic(func() {
+		_ = a.ovRev.Get()
+		defer c.Root().Style(style.Background(style.Transparent))
+		a.overlayMeasure()
+		if a.ov.reveal {
+			// This frame draws the new face: opaque from the next one.
+			a.ov.reveal = false
+			a.post(a.revealOverlay)
 		}
+		motion := a.overlayMotion()
+		if !motion {
+			c.DisableAnimations()
+		}
+		if a.ov.tickCancel != nil {
+			a.ov.tickCancel()
+			a.ov.tickCancel = nil
+		}
+		switch {
+		case motion && (a.ov.mode == ovRecording || a.ov.mode == ovWorking || a.ov.mode == ovAnswer && (a.cardRecording() || a.cardNow().spinning())):
+			a.ov.tickCancel = c.After(layout.Tick, a.bumpOverlay)
+		case a.ov.mode == ovRecording && a.prefs.Overlay.ShowTime:
+			a.ov.tickCancel = c.After(250*time.Millisecond, a.bumpOverlay) // the time
+		}
+		look := pillLook{time: a.prefs.Overlay.ShowTime, motion: motion, phase: a.overlayPhase(), w: a.ov.w}
+		fit := a.overlayFaceFit() // overlay_motion.go: the face as it moves
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(layout.Pad), style.Align(style.Center), style.Justify(a.overlayJustify())).Children(func() {
+			o := a.prefs.Overlay
+			switch a.ov.mode {
+			case ovAnswer:
+				// Voxt's card does not move (isMovableByWindowBackground off):
+				// its text is selectable.
+				fit.face(faceStyle(ui.Column().Key("ov-face"), o, ovAnswer, a.ov.h)).Children(func() {
+					fit.content(func() { a.overlayCard() })
+				})
+			case ovNotice:
+				a.overlayNotice(fit)
+			default:
+				// The pointer goes through it (passThrough): nothing to drag.
+				fit.face(faceStyle(ui.Column().Key("ov-face"), o, a.ov.mode, a.ov.h)).Children(func() {
+					fit.content(func() {
+						overlayPill(a.pillSession(), a.ov.mode, look) // mute_link.go: the output's note
+					})
+				})
+			}
+		})
 	})
 }
 
 // Colours of the face; the live text's is Voxt's: white, 85 %.
 var (
-	ovText      = ui.RGB(245, 245, 247)
-	ovText2     = ui.RGBA(235, 235, 245, 0.62)
-	ovIcon      = ui.RGBA(255, 255, 255, 0.92)
-	ovLiveColor = ui.RGBA(255, 255, 255, ovLiveAlpha)
+	ovText      = style.RGB(245, 245, 247)
+	ovText2     = style.RGBA(235, 235, 245, 0.62)
+	ovIcon      = style.RGBA(255, 255, 255, 0.92)
+	ovLiveColor = style.RGBA(255, 255, 255, ovLiveAlpha)
 )
 
 const ovLiveAlpha = 0.85
@@ -89,8 +102,13 @@ func faceRadius(o settings.Overlay, mode overlayMode, h int) float32 {
 // faceStyle gives e, the face, its look in mode, h DIPs high: the radius,
 // the translucent fill, the hairline and the shadow. Give it children.
 func faceStyle(e ui.Element, o settings.Overlay, mode overlayMode, h int) ui.Element {
-	return e.Fill().Radius(faceRadius(o, mode, h)).Background(ui.RGBA(22, 22, 26, layout.FaceAlpha(o))).
-		Border(1, ui.RGBA(255, 255, 255, 0.12)).Shadow(0, layout.ShadowY, layout.ShadowBlur, 0, ui.RGBA(0, 0, 0, layout.ShadowA))
+	return e.Style(
+		style.Width(style.Fill), style.Height(style.Fill),
+		style.Radius(faceRadius(o, mode, h)),
+		style.Background(style.RGBA(22, 22, 26, layout.FaceAlpha(o))),
+		style.BorderWidth(1), style.BorderColor(style.RGBA(255, 255, 255, 0.12)),
+		style.Shadow(style.BoxShadow{X: 0, Y: layout.ShadowY, Blur: layout.ShadowBlur, Color: style.RGBA(0, 0, 0, layout.ShadowA)}),
+	)
 }
 
 // pillLook is how the pill draws: with the time, moving, at phase
@@ -107,46 +125,45 @@ type pillLook struct {
 // matched group when they show, in a row centred in the pill (Voxt's
 // compact card); with live text the row and the text's line under it,
 // both centred, in the wider padding of Voxt's card with text.
-func overlayPill(c *ui.Context, s session.Snapshot, mode overlayMode, look pillLook) {
+func overlayPill(s session.Snapshot, mode overlayMode, look pillLook) {
 	text, hint := pillLine(s)
 	// The face's border takes layout.Border of its padding (MyGo's border box).
-	col := ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Padding(layout.PillPadY-layout.Border, layout.PillPadX-layout.Border)
+	col := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(layout.PillPadY-layout.Border, layout.PillPadX-layout.Border))
 	if text != "" {
-		col.Padding(layout.LivePadY-layout.Border, layout.LivePadX-layout.Border).Gap(layout.LiveGap)
+		col.Style(style.Padding(layout.LivePadY-layout.Border, layout.LivePadX-layout.Border), style.Gap(layout.LiveGap))
 	}
 	col.Children(func() {
-		ui.Row(c).Height(layout.RowH).Shrink(0).Gap(layout.Gap).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Height(layout.RowH), style.NoShrink(true), style.Gap(layout.Gap), style.Align(style.Center)).Children(func() {
 			if mode == ovRecording && s.Waiting != session.WaitNone {
-				startingIcon(c, s, look)
+				startingIcon(s, look)
 			} else {
-				ui.Box(c).Size(layout.IconSlot, layout.RowH).Shrink(0).Center().Children(func() {
-					ui.Icon(c, overlayKindIcon(s.Kind).Bold).Size(layout.IconSize, layout.IconSize).TextColor(ovIcon).Shrink(0).Label(uitext.KindTitle(s.Kind))
+				ui.Box().Style(style.Width(layout.IconSlot), style.Height(layout.RowH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Icon(overlayKindIcon(s.Kind).Bold).Style(style.Width(layout.IconSize), style.Height(layout.IconSize), style.TextColor(ovIcon), style.NoShrink(true)).Label(uitext.KindTitle(s.Kind))
 				})
 			}
 			if mode == ovRecording {
-				waveform(c, s.Levels, !s.HeardAt.IsZero(), look)
+				waveform(s.Levels, !s.HeardAt.IsZero(), look)
 				if look.time {
-					ui.Box(c).Size(layout.TimeW, layout.RowH).Shrink(0).Center().Children(func() {
-						ui.Text(c, clock(s.Elapsed(time.Now()))).FontSize(12).Font("monospace").TextColor(ovText2).SingleLine().Shrink(0)
+					ui.Box().Style(style.Width(layout.TimeW), style.Height(layout.RowH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						ui.Text(clock(s.Elapsed(time.Now()))).Style(style.FontSize(12), style.Font("monospace"), style.TextColor(ovText2), style.SingleLine(true), style.NoShrink(true))
 					})
 				}
 			} else {
-				overlayLoader(c, uitext.WorkingText(s), look)
+				overlayLoader(uitext.WorkingText(s), look)
 			}
 			if name := uitext.SceneShort(s); name != "" {
-				ui.Text(c, name).FontSize(layout.SceneSize).TextColor(ovText2).SingleLine().Ellipsis("…").MaxWidth(layout.SceneMaxW).MinWidth(0).Shrink(1).
+				ui.Text(name).Style(style.FontSize(layout.SceneSize), style.TextColor(ovText2), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(layout.SceneMaxW), style.MinWidth(0), style.Shrink(1)).
 					Label(i18n.T("App enhancement: %s", uitext.SceneLabel(s)))
 			}
 		})
 		switch {
 		case hint:
 			// What it waits for, centred and dim, until the live text comes.
-			ui.Row(c.Key("ov-wait")).Width(float32(max(look.w, layout.PillW) - 2*layout.LivePadX)).Height(layout.LineH).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Clip().Children(func() {
-				ui.Text(c, text).FontSize(layout.LiveSize).FontWeight(layout.LiveWeight).TextColor(ovText2).SingleLine().Shrink(0)
+			ui.Row().Key("ov-wait").Style(style.Width(float32(max(look.w, layout.PillW)-2*layout.LivePadX)), style.Height(layout.LineH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip)).Children(func() {
+				ui.Text(text).Style(style.FontSize(layout.LiveSize), style.FontWeight(style.Weight(layout.LiveWeight)), style.TextColor(ovText2), style.SingleLine(true), style.NoShrink(true))
 			})
 		case text != "":
-			liveLine(c.Key("ov-live-"+s.ID), text, float32(max(look.w, layout.PillW)-2*layout.LivePadX), look.motion)
+			liveLine(text, float32(max(look.w, layout.PillW)-2*layout.LivePadX), look.motion)
 		}
 	})
 }
@@ -171,11 +188,16 @@ func pillLine(s session.Snapshot) (text string, hint bool) {
 // startingIcon is the pill's icon while the microphone or the speech
 // model starts: Voxt's initializing hourglass (icons.VoxtStarting), which
 // turns, swells and brightens (layout.Starting); still without motion.
-func startingIcon(c *ui.Context, s session.Snapshot, look pillLook) {
+func startingIcon(s session.Snapshot, look pillLook) {
 	deg, scale, alpha := layout.Starting(look.phase, look.motion)
-	ui.Box(c.Key("ov-starting")).Size(layout.IconSlot, layout.RowH).Shrink(0).Center().Label(uitext.WaitText(s)).Children(func() {
-		ui.Icon(c, icons.VoxtStarting.Bold).Size(layout.IconSize, layout.IconSize).TextColor(ui.RGBA(255, 255, 255, float32(alpha))).
-			Scale(float32(scale), float32(scale)).Rotate(float32(deg)).Shrink(0)
+	ui.Box().Key("ov-starting").Style(style.Width(layout.IconSlot), style.Height(layout.RowH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Label(uitext.WaitText(s)).Children(func() {
+		ui.Icon(icons.VoxtStarting.Bold).Style(
+			style.Width(layout.IconSize), style.Height(layout.IconSize),
+			style.TextColor(style.RGBA(255, 255, 255, float32(alpha))),
+			style.NoShrink(true),
+			style.Scale(float32(scale)),
+			style.Rotate(float32(deg)),
+		)
 	})
 }
 
@@ -190,25 +212,29 @@ func liveLineText(s session.Snapshot) string {
 // edge, sliding left as more come (180 ms, Voxt's 0.2 s ease-out), the
 // letters at the left edge fading out to say that more came before. The
 // key is the session's: a new one starts where its text is, not sliding.
-func liveLine(c *ui.Context, text string, width float32, motion bool) {
-	measure := func(t string) float32 { w, _ := c.MeasureText(0, liveTextKey(t).span()); return w }
-	box := ui.Row(c).Width(width).Height(layout.LineH).Shrink(0).AlignItems(ui.Center).Clip().Label(text)
+func liveLine(text string, width float32, motion bool) {
+	measure := func(t string) float32 {
+		k := liveTextKey(t)
+		return ui.ShapeRichText([]ui.Span{k.span()}, style.Of(style.FontSize(k.size), style.FontWeight(style.Weight(k.weight))), 0).Width
+	}
+	box := ui.Row().Style(style.Width(width), style.Height(layout.LineH), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip)).Label(text)
 	// Centred under the row while it fits; else its end at the right edge.
 	target := width - measure(text)
 	if target > 0 {
 		target /= 2
 	}
 	x := target
-	if motion {
-		x = box.AnimateTo("x", target, ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut})
-	}
-	shown, at, spans := text, x, []ui.Span{{Text: text, Size: layout.LiveSize, Weight: layout.LiveWeight, Color: ovLiveColor}}
+	shown, at, spans := text, x, []ui.Span{{Text: text, Style: style.Of(style.FontSize(layout.LiveSize), style.FontWeight(style.Weight(layout.LiveWeight)), style.TextColor(ovLiveColor))}}
 	if x < 0 {
 		shown, at, spans = fadeSpans(text, -x, measure)
 		at = x + at
 	}
 	box.Children(func() {
-		ui.RichText(c, spans...).NoWrap().Shrink(0).FixedLineHeight(layout.LineH).Translate(at, 0).Label(shown)
+		attrs := []style.Attr{style.NoWrap(true), style.NoShrink(true), style.FixedLineHeight(layout.LineH), style.X(at)}
+		if motion {
+			attrs = append(attrs, ui.Animate(&ui.Transition{Pose: true, Animation: ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.EaseOut}}))
+		}
+		ui.Spans(spans).Style(attrs...).Label(shown)
 	})
 }
 
@@ -236,11 +262,11 @@ func fadeSpans(text string, off float32, measure func(string) float32) (string, 
 		end := measure(string(r[:i+1])) - off
 		mid := max(0, (start+end)/2)
 		a := min(mid/layout.FadeW, 1)
-		spans = append(spans, ui.Span{Text: string(r[i]), Size: layout.LiveSize, Weight: layout.LiveWeight, Color: ui.RGBA(255, 255, 255, ovLiveAlpha*(0.1+0.9*a))})
+		spans = append(spans, ui.Span{Text: string(r[i]), Style: style.Of(style.FontSize(layout.LiveSize), style.FontWeight(style.Weight(layout.LiveWeight)), style.TextColor(style.RGBA(255, 255, 255, ovLiveAlpha*(0.1+0.9*a))))})
 		start = end
 	}
 	if i < len(r) {
-		spans = append(spans, ui.Span{Text: string(r[i:]), Size: layout.LiveSize, Weight: layout.LiveWeight, Color: ovLiveColor})
+		spans = append(spans, ui.Span{Text: string(r[i:]), Style: style.Of(style.FontSize(layout.LiveSize), style.FontWeight(style.Weight(layout.LiveWeight)), style.TextColor(ovLiveColor))})
 	}
 	return string(r[lo:]), from, spans
 }
@@ -286,44 +312,46 @@ func kindIcon(k store.Kind) icons.Icon {
 
 // overlayNotice is a notice: the pill with an icon and one line in place
 // of the waveform; with an action, a click on it runs the action.
-func (a *app) overlayNotice(c *ui.Context, fit faceFit) {
+func (a *app) overlayNotice(fit faceFit) {
 	if a.notice != nil {
-		noticeFace(c, a.notice, a.prefs.Overlay, a.ov.h, fit, a)
+		noticeFace(a.notice, a.prefs.Overlay, a.ov.h, fit, a)
 	}
 }
 
 // noticeFace draws the notice n with the look o, h DIPs high, fit as
 // it moves; a click on its action runs it in the app live (nil: the
 // settings' preview, where nothing runs).
-func noticeFace(c *ui.Context, n *sessionNotice, o settings.Overlay, h int, fit faceFit, live *app) {
+func noticeFace(n *sessionNotice, o settings.Overlay, h int, fit faceFit, live *app) {
+	c := ui.Current()
 	t := c.Theme()
 	label := noticeActionLabel(n.action)
 	content := func() {
 		// Centred, as the pill's row: a notice narrower than layout.NoticeW
 		// keeps its sides even. The border takes layout.Border of the padding.
-		ui.Row(c).Fill().Padding(0, layout.PillPadX-layout.Border).Gap(layout.Gap).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, layout.PillPadX-layout.Border), style.Gap(layout.Gap), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			ic, col := icons.DangerCircle, tok(t).Danger
 			if n.warn {
 				ic, col = icons.DangerTriangle, tok(t).Warning
 			}
-			ui.Box(c).Size(layout.IconSlot, layout.RowH).Shrink(0).Center().Children(func() {
-				ui.Icon(c, ic.Bold).Size(layout.IconSize, layout.IconSize).TextColor(col).Shrink(0)
+			ui.Box().Style(style.Width(layout.IconSlot), style.Height(layout.RowH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(ic.Bold).Style(style.Width(layout.IconSize), style.Height(layout.IconSize), style.TextColor(col), style.NoShrink(true))
 			})
-			ui.Text(c, n.text).FontSize(layout.NoticeSize).TextColor(ovText).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(n.text).Style(style.FontSize(layout.NoticeSize), style.TextColor(ovText), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			if label != "" {
-				ui.Icon(c, icons.AltArrowRight.Linear).Size(14, 14).TextColor(ovText2).Shrink(0).Margin(0, 0, 0, -2)
+				ui.Icon(icons.AltArrowRight.Linear).Style(style.Width(14), style.Height(14), style.TextColor(ovText2), style.NoShrink(true), style.Margin(0, 0, 0, -2))
 			}
 		})
 	}
 	if label == "" {
-		fit.face(faceStyle(ui.Column(c.Key("ov-face")), o, ovNotice, h)).DragWindow().Label(n.text).Children(func() { fit.content(c, content) })
+		fit.face(faceStyle(ui.Column().Key("ov-face"), o, ovNotice, h)).DragWindow().Label(n.text).Children(func() { fit.content(content) })
 		return
 	}
-	b := fit.face(faceStyle(ui.ButtonBase(c.Key("ov-notice")), o, ovNotice, h)).Label(n.text + " · " + label)
-	if b.Hovered() {
-		b.Background(ui.RGBA(34, 34, 40, min(layout.FaceAlpha(o)+0.06, 1)))
-	}
-	if b.Children(func() { fit.content(c, content) }).Clicked() && live != nil {
-		live.noticeAction(n.action)
-	}
+	b := fit.face(faceStyle(ui.ButtonBase().Key("ov-notice"), o, ovNotice, h)).Style(
+		style.Hover(style.Background(style.RGBA(34, 34, 40, min(layout.FaceAlpha(o)+0.06, 1)))),
+	).Label(n.text + " · " + label)
+	b.Children(func() { fit.content(content) }).OnClick(func() {
+		if live != nil {
+			live.noticeAction(n.action)
+		}
+	})
 }

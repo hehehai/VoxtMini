@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -57,6 +58,7 @@ func (a *app) openNetwork() {
 	a.fillNetwork(actnow.KeyProxy)
 	a.fillNetwork(actnow.KeyHFEndpoints)
 	a.netOpen = true
+	a.bump()
 }
 
 // fillNetwork sets the form's fields of key to the value VoxtMini uses.
@@ -137,11 +139,13 @@ func (a *app) saveNetwork() bool {
 func (a *app) testNetwork() {
 	proxy, source, ok := a.formNetwork()
 	if !ok || a.netForm.testing {
+		a.bump()
 		return
 	}
 	a.netProbeSeq++
 	seq, probe := a.netProbeSeq, newNetProbe(proxy, source)
 	a.netForm.testing, a.netForm.tested = true, nil
+	a.bump()
 	a.async(func() {
 		rs := probe.run()
 		a.post(func() {
@@ -155,15 +159,16 @@ func (a *app) testNetwork() {
 
 // netTestRows are the connection test's results while the form is what
 // was tested: a mark, the host, the time or why it did not answer.
-func (a *app) netTestRows(c *ui.Context) {
-	t := c.Theme()
+func (a *app) netTestRows() {
+	c := ui.Current()
+	t := curTheme(c)
 	f := &a.netForm
-	ui.Row(c.Key("net-test")).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		if ui.Button(c.Key("net-test-run"), i18n.T("Test connection")).Disabled(f.testing).Clicked() {
+	ui.Row().Key("net-test").Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+		ui.Button(i18n.T("Test connection")).Key("net-test-run").Disabled(f.testing).OnClick(func() {
 			a.testNetwork()
-		}
+		})
 		if f.testing {
-			ui.Spinner(c)
+			ui.Spinner()
 		}
 	})
 	if f.testing || len(f.tested) == 0 {
@@ -173,14 +178,14 @@ func (a *app) netTestRows(c *ui.Context) {
 		return
 	}
 	for _, r := range f.tested {
-		mark, col, detail := icons.CheckCircle, t.Success, i18n.T("%d ms", r.Latency.Milliseconds())
+		mark, col, detail := icons.CheckCircle, style.Palette.Success, i18n.T("%d ms", r.Latency.Milliseconds())
 		if !r.OK {
-			mark, col, detail = icons.CloseCircle, t.Danger, netReason(r)
+			mark, col, detail = icons.CloseCircle, style.Palette.Danger, netReason(r)
 		}
-		ui.Row(c.Key("net-test-" + r.Host)).Gap(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, mark.Linear).Size(px(t, 14), px(t, 14)).TextColor(col).Shrink(0)
-			ui.Text(c, r.Host).Width(px(t, 160)).SingleLine()
-			caption(c, detail).Grow(1).MinWidth(0)
+		ui.Row().Key("net-test-"+r.Host).Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
+			ui.Icon(mark.Linear).Style(style.Width(px(t, 14)), style.Height(px(t, 14)), style.TextColor(col), style.NoShrink(true))
+			ui.Text(r.Host).Style(style.Width(px(t, 160)), style.SingleLine(true))
+			caption(detail).Style(style.Grow(1), style.MinWidth(0))
 		})
 	}
 }
@@ -202,6 +207,7 @@ func (a *app) closeNetwork() {
 			s.Family.Conflicts = slices.DeleteFunc(slices.Clone(s.Family.Conflicts), isNetworkKey)
 		})
 	}
+	a.bump()
 }
 
 func isNetworkKey(key string) bool { return key == actnow.KeyProxy || key == actnow.KeyHFEndpoints }
@@ -209,65 +215,84 @@ func isNetworkKey(key string) bool { return key == actnow.KeyProxy || key == act
 // networkDialog is the Network dialog.
 // netHeading is a heading of the Network dialog with a ⓘ telling what
 // the choice below it does.
-func netHeading(c *ui.Context, title, tip string) {
-	t := c.Theme()
-	ui.Row(c.Key("net-h-" + title)).Gap(px(t, 6)).AlignItems(ui.Start).Children(func() {
-		labelTip(c, ui.Text(c, title).FontWeight(600), title, t.FontSize, 600, tip)
+func netHeading(title, tip string) {
+	c := ui.Current()
+	t := curTheme(c)
+	ui.Row().Key("net-h-"+title).Style(style.Gap(px(t, 6)), style.Align(style.Start)).Children(func() {
+		labelTip(ui.Text(title).Style(style.FontWeight(600)), title, t.FontSize, 600, tip)
 	})
 }
 
-func (a *app) networkDialog(c *ui.Context) {
+func (a *app) networkDialog() {
+	c := ui.Current()
 	if !a.netOpen {
 		return
 	}
-	t := c.Theme()
+	t := curTheme(c)
 	f := &a.netForm
-	open := true
-	dialogFrame(c, "net-dlg", &open, i18n.T("Network"), i18n.T("How model downloads reach Hugging Face"), 540, func() {
+	openSig := ui.NewSignal(true)
+	ui.Watch(openSig.Get, func(v, _ bool) {
+		if !v && a.netOpen {
+			a.closeNetwork()
+		}
+	})
+	dialogFrame("net-dlg", openSig, i18n.T("Network"), i18n.T("How model downloads reach Hugging Face"), 540, func() {
 		proxyTip := i18n.T("Automatic: the proxy in the Mac's network settings.")
 		if f.proxyMode == proxyNone {
 			proxyTip = ""
 		}
-		netHeading(c, i18n.T("Proxy"), proxyTip)
-		segmentedFit(c.Key("net-proxy"), &f.proxyMode, i18n.T("Automatic"), i18n.T("No proxy"), i18n.T("Custom")).Label(i18n.T("Proxy"))
+		netHeading(i18n.T("Proxy"), proxyTip)
+		proxyModeSig := bindSig(a, &f.proxyMode)
+		segmentedFit(proxyModeSig, i18n.T("Automatic"), i18n.T("No proxy"), i18n.T("Custom")).Key("net-proxy").Label(i18n.T("Proxy")).OnChange(func() {
+			f.proxyMode = proxyModeSig.Get()
+			a.bump()
+		})
 		if f.proxyMode != proxyAuto && f.proxyMode != proxyNone {
-			ui.TextInput(c.Key("net-proxy-url"), &f.proxyURL).Label(i18n.T("Proxy address")).Placeholder("http://127.0.0.1:7890").Font("monospace").Width(px(t, 320))
+			proxyURLSig := bindSig(a, &f.proxyURL)
+			ui.TextInput(proxyURLSig).Placeholder("http://127.0.0.1:7890").OnChange(func() {
+				f.proxyURL = proxyURLSig.Get()
+			}).Key("net-proxy-url").Label(i18n.T("Proxy address")).Style(style.Font("monospace"), style.Width(px(t, 320)))
 			if f.proxyErr != "" {
-				caption(c, f.proxyErr).TextColor(t.Danger)
+				caption(f.proxyErr).Style(style.TextColor(style.Palette.Danger))
 			}
 		}
-		a.familyLine(c, actnow.KeyProxy, i18n.T("Other ActNow apps use a different proxy."), a.followNetwork, nil)
+		a.familyLine(actnow.KeyProxy, i18n.T("Other ActNow apps use a different proxy."), a.followNetwork, nil)
 
-		ui.Box(c).Height(px(t, sp2)).Shrink(0)
+		ui.Box().Style(style.Height(px(t, sp2)), style.NoShrink(true))
 		sourceTip := i18n.T("Automatic: Hugging Face or hf-mirror.com, whichever answers first. Every file is checked.")
 		if f.source > 0 && f.source < len(networkSources) {
 			sourceTip = ""
 		}
-		netHeading(c, i18n.T("Download source"), sourceTip)
+		netHeading(i18n.T("Download source"), sourceTip)
 		labels := []string{i18n.T("Automatic"), i18n.T("Hugging Face only"), i18n.T("hf-mirror.com only")}
 		if f.sourceURL != "" {
 			labels = append(labels, i18n.T("Other"))
 		}
-		segmentedFit(c.Key("net-source"), &f.source, labels...).Label(i18n.T("Download source"))
+		sourceSig := bindSig(a, &f.source)
+		segmentedFit(sourceSig, labels...).Key("net-source").Label(i18n.T("Download source")).OnChange(func() {
+			f.source = sourceSig.Get()
+			a.bump()
+		})
 		if f.source >= len(networkSources) {
-			caption(c, i18n.T("Custom servers: %s", f.sourceURL))
+			caption(i18n.T("Custom servers: %s", f.sourceURL))
 		}
-		a.familyLine(c, actnow.KeyHFEndpoints, i18n.T("Other ActNow apps use a different download source."), a.followNetwork, nil)
+		a.familyLine(actnow.KeyHFEndpoints, i18n.T("Other ActNow apps use a different download source."), a.followNetwork, nil)
 
-		ui.Box(c).Height(px(t, sp2)).Shrink(0)
-		a.netTestRows(c)
+		ui.Box().Style(style.Height(px(t, sp2)), style.NoShrink(true))
+		a.netTestRows()
 	}, func() {
-		ui.Spacer(c)
-		if ui.Button(c.Key("net-cancel"), i18n.T("Cancel")).Clicked() {
-			open = false
-		}
-		if primaryButton(c.Key("net-save"), i18n.T("Save")).Clicked() && a.saveNetwork() {
-			open = false
-		}
+		ui.Spacer()
+		ui.Button(i18n.T("Cancel")).Key("net-cancel").OnClick(func() {
+			a.closeNetwork()
+		})
+		primaryButton(i18n.T("Save")).Key("net-save").OnClick(func() {
+			if a.saveNetwork() {
+				a.closeNetwork()
+			} else {
+				a.bump()
+			}
+		})
 	})
-	if !open {
-		a.closeNetwork()
-	}
 }
 
 // keySuffix is a shared key as a part of an element key.

@@ -306,18 +306,18 @@ func (a *app) appUpdated() {
 func (a *app) relaunch() { appRelaunch() }
 
 // updateSettingsSection is the Updates part of Settings → About.
-func (a *app) updateSettingsSection(c *ui.Context) {
+func (a *app) updateSettingsSection() {
 	if a.upd == nil {
 		return
 	}
 	a.loadUpdates()
 	p := a.updPrefs
-	sectionTitle(c, i18n.T("Updates"))
+	sectionTitle(i18n.T("Updates"))
 	if a.bundleUpdated {
-		settingRowNote(c, "about-relaunch", i18n.T("Update installed"), i18n.T("The new version runs once VoxtMini restarts."), func() {
-			if primaryButton(c.Key("about-relaunch"), i18n.T("Restart VoxtMini")).Clicked() {
+		settingRowNote("about-relaunch", i18n.T("Update installed"), i18n.T("The new version runs once VoxtMini restarts."), func() {
+			primaryButton(i18n.T("Restart VoxtMini")).OnClick(func() {
 				a.relaunch()
-			}
+			})
 		})
 	}
 	var desc, tip string
@@ -331,32 +331,40 @@ func (a *app) updateSettingsSection(c *ui.Context) {
 	default:
 		desc = i18n.T("Last checked %s.", uitext.TimeAgo(p.LastCheck))
 	}
-	settingRowNoteTip(c, "about-update", i18n.T("Check for updates"), tip, desc, func() {
-		if ui.Button(c.Key("about-update"), i18n.T("Check for Updates")).Clicked() {
+	settingRowNoteTip("about-update", i18n.T("Check for updates"), tip, desc, func() {
+		ui.Button(i18n.T("Check for Updates")).Key("about-update").OnClick(func() {
 			a.checkForUpdates()
-		}
+		})
 	})
 	if !a.updKnown || !p.Enabled {
 		return
 	}
-	settingRow(c, "about-update-auto", i18n.T("Check automatically"), i18n.T("Once a day. A new version installs only when you say so."), func() {
-		if ui.Switch(c.Key("about-update-auto-switch"), &a.updPrefs.AutoCheck).Label(i18n.T("Check for updates automatically")).Changed() {
+	settingRow("about-update-auto", i18n.T("Check automatically"), i18n.T("Once a day. A new version installs only when you say so."), func() {
+		sig := bindSig(a, &a.updPrefs.AutoCheck)
+		ui.Switch(sig, "").Key("about-update-auto-switch").Label(i18n.T("Check for updates automatically")).OnChange(func() {
+			a.updPrefs.AutoCheck = sig.Peek()
 			a.setAutoCheck(a.updPrefs.AutoCheck)
-		}
+			a.bump()
+		})
 	})
 	beta := a.betaOn()
 	note := i18n.T("Betas bring new features sooner, and more bugs.")
 	if !beta && strings.Contains(a.version, "-") {
 		note = i18n.T("This beta stays until a newer release comes out.")
 	}
-	settingRow(c, "about-update-beta", i18n.T("Beta updates"), note, func() {
-		if ui.Switch(c.Key("about-update-beta-switch"), &beta).Label(i18n.T("Get beta versions")).Changed() {
-			a.setBeta(beta)
-		}
+	settingRow("about-update-beta", i18n.T("Beta updates"), note, func() {
+		sig := ui.NewSignal(beta)
+		ui.Switch(sig, "").Key("about-update-beta-switch").Label(i18n.T("Get beta versions")).OnChange(func() {
+			a.setBeta(sig.Peek())
+			a.bump()
+		})
 	})
-	settingRow(c, "about-update-install", i18n.T("Install updates automatically"), i18n.T("VoxtMini then asks to restart."), func() {
-		if ui.Switch(c.Key("about-update-install-switch"), &a.updPrefs.AutoInstall).Label(i18n.T("Install updates without asking")).Disabled(!a.updPrefs.AutoCheck).Changed() {
+	settingRow("about-update-install", i18n.T("Install updates automatically"), i18n.T("VoxtMini then asks to restart."), func() {
+		sig := bindSig(a, &a.updPrefs.AutoInstall)
+		ui.Switch(sig, "").Key("about-update-install-switch").Label(i18n.T("Install updates without asking")).Disabled(!a.updPrefs.AutoCheck).OnChange(func() {
+			a.updPrefs.AutoInstall = sig.Peek()
 			a.setAutoInstall(a.updPrefs.AutoInstall)
-		}
+			a.bump()
+		})
 	})
 }

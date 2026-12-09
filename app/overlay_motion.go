@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/overlay/layout"
 )
@@ -75,7 +76,8 @@ func faceKind(m overlayMode) overlayMode {
 // the window's material to it in the same frame, and once the face
 // rests shrinks the window to it (on the next turn of the main loop: the
 // build resizes nothing). Main thread, in the build.
-func (a *app) overlayShape(c *ui.Context) layout.Shape {
+func (a *app) overlayShape() layout.Shape {
+	c := ui.Current()
 	m := &a.ov.motion
 	if m.Moving() && c.Preferences().ReduceMotion {
 		m.Snap(m.Target())
@@ -83,7 +85,9 @@ func (a *app) overlayShape(c *ui.Context) layout.Shape {
 	}
 	s := m.Step(a.ovTime())
 	if m.Moving() || a.contentAlpha() < 1 {
-		c.AnimationFrame()
+		if a.ov.frameLoop != nil {
+			a.ov.frameLoop.Start()
+		}
 	}
 	a.syncOverlayMaterial()
 	if !m.Moving() && (a.ov.roomW != a.ov.w || a.ov.roomH != a.ov.h) {
@@ -102,13 +106,14 @@ func (a *app) overlaySettle() {
 	moved := frame != a.ov.frame
 	a.ov.frame = frame
 	if a.ov.win == nil {
+		a.bumpOverlay()
 		return
 	}
 	if moved {
 		a.ov.win.SetContentBounds(frame)
 	}
 	a.syncOverlayMaterial()
-	a.ov.win.Invalidate()
+	a.bumpOverlay()
 }
 
 // contentAlpha is how opaque the face's content is: a new face's fades in.
@@ -154,40 +159,47 @@ func (f faceFit) face(e ui.Element) ui.Element {
 	if f.w == 0 {
 		return e
 	}
-	e = e.Size(float32(f.s.W), float32(f.s.H)).Shrink(0).Radius(float32(f.s.R)).AlignItems(ui.Center).Justify(ui.Start)
+	e = e.Style(
+		mygostyle.Width(float32(f.s.W)),
+		mygostyle.Height(float32(f.s.H)),
+		mygostyle.NoShrink(true),
+		mygostyle.Radius(float32(f.s.R)),
+		mygostyle.Align(mygostyle.Center),
+		mygostyle.Justify(mygostyle.Start),
+	)
 	if f.s.W < float64(f.w) || f.s.H < float64(f.h) {
-		e = e.Clip() // only while smaller than its content: a clip shades the edge's pixels a little
+		e = e.Style(mygostyle.Overflow(mygostyle.Clip)) // only while smaller than its content: a clip shades the edge's pixels a little
 	}
 	return e
 }
 
 // content lays out fn, the face's content, at the target size.
-func (f faceFit) content(c *ui.Context, fn func()) {
+func (f faceFit) content(fn func()) {
 	if f.w == 0 {
 		fn()
 		return
 	}
-	e := ui.Column(c).Size(float32(f.w-2*layout.Border), float32(f.h-2*layout.Border)).Shrink(0)
+	e := ui.Column().Style(mygostyle.Width(float32(f.w-2*layout.Border)), mygostyle.Height(float32(f.h-2*layout.Border)), mygostyle.NoShrink(true))
 	if f.alpha < 1 {
-		e.Opacity(f.alpha)
+		e.Style(ui.LiveOpacity(f.alpha))
 	}
 	e.Children(fn)
 }
 
 // overlayFaceFit is the face's fit in this frame (overlayShape); none
 // before the overlay showed.
-func (a *app) overlayFaceFit(c *ui.Context) faceFit {
+func (a *app) overlayFaceFit() faceFit {
 	if a.ov.w == 0 {
 		return faceFit{}
 	}
-	s := a.overlayShape(c)
+	s := a.overlayShape()
 	return faceFit{s: s, w: a.ov.w, h: a.ov.h, alpha: float32(a.contentAlpha())}
 }
 
 // overlayJustify places the face in its room: on the anchor edge.
-func (a *app) overlayJustify() ui.Align {
+func (a *app) overlayJustify() mygostyle.Alignment {
 	if a.prefs.Overlay.Position == "top" {
-		return ui.Start
+		return mygostyle.Start
 	}
-	return ui.End
+	return mygostyle.End
 }

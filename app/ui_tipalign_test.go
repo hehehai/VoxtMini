@@ -26,7 +26,7 @@ func TestInfoTipCentred(t *testing.T) {
 	for _, lang := range []string{"en", "zh-Hans"} {
 		for _, w := range []int{windowWidth, 680} {
 			a, _, tt := newTestApp(t)
-			tt.SetSize(w, 1000)
+			tt.Resize(float32(w), 1000)
 			tt.SetScale(scale)
 			if lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })

@@ -23,7 +23,7 @@ func snapshotsNetwork(t *testing.T, out string) {
 		dark bool
 	}{{"zh-Hans", false}, {"en", false}} {
 		a, _, tt := newTestApp(t)
-		tt.SetSize(windowWidth, windowHeight)
+		tt.Resize(windowWidth, windowHeight)
 		if run.lang != "en" {
 			a.updateSettings(func(s *settings.Settings) { s.General.Language = run.lang })
 		}

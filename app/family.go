@@ -172,6 +172,7 @@ func (a *app) familyFound(found []registry.Found) {
 	a.famApps = found
 	a.famConflicts = a.fam.Conflicts(a.prefs)
 	a.shortcutPrompt() // settings_shortcuts_family.go: the one-time prompt
+	a.bump()
 }
 
 // familyOthers reports whether the last discovery found a release of

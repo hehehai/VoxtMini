@@ -4,6 +4,7 @@ package main
 // it fits, else a drawer under the header.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/icons"
 )
@@ -11,9 +12,11 @@ import (
 // ---- Side panels ----
 
 // pageWidth is the width of the page beside the sidebar (or the rail).
-func (a *app) pageWidth(c *ui.Context) float32 {
+func (a *app) pageWidth() float32 { return a.pageWidthOf(ui.Current()) }
+
+func (a *app) pageWidthOf(c *ui.Context) float32 {
 	t := c.Theme()
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	side := a.sideW
 	if a.railMode() {
 		side = px(t, railWidth)
@@ -26,23 +29,28 @@ func (a *app) pageWidth(c *ui.Context) float32 {
 // column; call it inside the page's body row), or else as a drawer over
 // the page, under its header, which a click outside or Escape closes
 // (close may be nil: then only the panel's own controls close it).
-func sidePanel(c *ui.Context, key string, w float32, inline bool, label string, close func(), fn func()) {
-	t := c.Theme()
+func sidePanel(key string, w float32, inline bool, label string, close func(), fn func()) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	if inline {
-		ui.Box(c).Width(1).Background(k.Line).Shrink(0)
-		ui.Scroll(c.Key(key)).Width(w).Shrink(0).Label(label).Children(fn)
+		ui.Box().Style(s.Width(1), s.Background(k.Line), s.NoShrink(true))
+		ui.ScrollView().Key(key).Style(s.Width(w), s.NoShrink(true)).Label(label).Children(fn)
 		return
 	}
-	ui.Overlay(c, func() {
-		_, h := c.Size()
-		panel := ui.Scroll(c.Key(key+"-drawer")).Absolute().Right(0).Top(titleBarHeight).Width(w).
-			Height(h-titleBarHeight).Background(k.Bg).BorderWidth(0, 0, 0, 1).BorderColor(k.Line).
-			Shadow(-8, 0, 24, 0, ui.RGBA(0, 0, 0, 0.12)).Label(label)
-		panel.Children(fn)
-		if close != nil && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
-			close()
+	ui.Overlay(func() {
+		h := c.Size().Peek().Height
+		panel := ui.ScrollView().Key(key+"-drawer").Style(
+			s.Position(s.Absolute), s.Right(0), s.Top(titleBarHeight),
+			s.Width(w), s.Height(h-titleBarHeight),
+			s.Background(k.Bg), s.BorderColor(k.Line),
+			s.Shadow(s.BoxShadow{X: -8, Y: 0, Blur: 24, Spread: 0, Color: s.RGBA(0, 0, 0, 0.12)}),
+			s.BorderWidth(0, 0, 0, 1),
+		).Label(label)
+		if close != nil {
+			panel.OnPressOutside(close).OverlayShortcut(0, ui.KeyEscape, close)
 		}
+		panel.Children(fn)
 	})
 }
 
@@ -51,12 +59,14 @@ func sidePanel(c *ui.Context, key string, w float32, inline bool, label string, 
 // opened by its toggle as a drawer over the page.
 type panelState struct {
 	open, set bool // the toggle's choice, once it was used
+	onChange  func()
 }
 
 // layout says whether the panel, width wide, fits beside a main column
 // of at least minMain (inline), and whether it shows.
-func (sp *panelState) layout(a *app, c *ui.Context, width, minMain float32) (inline, shown bool) {
-	inline = a.pageWidth(c)-width >= minMain
+func (sp *panelState) layout(a *app, width, minMain float32) (inline, shown bool) {
+	sp.onChange = a.bump
+	inline = a.pageWidth()-width >= minMain
 	shown = inline
 	if sp.set {
 		shown = sp.open
@@ -65,43 +75,55 @@ func (sp *panelState) layout(a *app, c *ui.Context, width, minMain float32) (inl
 }
 
 // toggle is the panel's header button (an inspector's toggle): ic on the pressed face while the panel shows.
-func (sp *panelState) toggle(c *ui.Context, ic icons.Icon, shown bool, showTip, hideTip string) {
+func (sp *panelState) toggle(ic icons.Icon, shown bool, showTip, hideTip string) {
 	tip := showTip
 	if shown {
 		tip = hideTip
 	}
-	if panelToggle(c, ic, shown, tip).Clicked() {
+	panelToggle(ic, shown, tip).OnClick(func() {
 		sp.open, sp.set = !shown, true
-	}
+		if sp.onChange != nil {
+			sp.onChange()
+		}
+	})
 }
 
 // view builds the panel when it shows: sidePanel on the
 // right (beside the main column, or a drawer), or the same on the left
 // (call it where the panel goes in the page's row).
-func (sp *panelState) view(c *ui.Context, key, label string, inline, shown, left bool, width float32, build func()) {
+func (sp *panelState) view(key, label string, inline, shown, left bool, width float32, build func()) {
+	c := ui.Current()
 	if !shown {
 		return
 	}
-	hide := func() { sp.open, sp.set = false, true }
+	hide := func() {
+		sp.open, sp.set = false, true
+		if sp.onChange != nil {
+			sp.onChange()
+		}
+	}
 	if !left {
-		sidePanel(c, key, width, inline, label, hide, build)
+		sidePanel(key, width, inline, label, hide, build)
 		return
 	}
-	t := c.Theme()
+	t := curTheme(c)
 	k := tok(t)
 	if inline {
-		ui.Scroll(c.Key(key)).Width(width).Shrink(0).Label(label).Children(build)
-		ui.Box(c).Width(1).Background(k.Line).Shrink(0)
+		ui.ScrollView().Key(key).Style(s.Width(width), s.NoShrink(true)).Label(label).Children(build)
+		ui.Box().Style(s.Width(1), s.Background(k.Line), s.NoShrink(true))
 		return
 	}
-	ui.Overlay(c, func() {
-		w, h := c.Size()
-		panel := ui.Scroll(c.Key(key+"-drawer")).Absolute().Left(0).Top(titleBarHeight).Width(min(width, w-px(t, 48))).
-			Height(h-titleBarHeight).Background(k.Bg).BorderWidth(0, 1, 0, 0).BorderColor(k.Line).
-			Shadow(8, 0, 24, 0, ui.RGBA(0, 0, 0, 0.12)).Label(label)
+	ui.Overlay(func() {
+		sz := c.Size().Peek()
+		panel := ui.ScrollView().Key(key+"-drawer").Style(
+			s.Position(s.Absolute), s.Left(0), s.Top(titleBarHeight),
+			s.Width(min(width, sz.Width-px(t, 48))),
+			s.Height(sz.Height-titleBarHeight),
+			s.Background(k.Bg), s.BorderColor(k.Line),
+			s.Shadow(s.BoxShadow{X: 8, Y: 0, Blur: 24, Spread: 0, Color: s.RGBA(0, 0, 0, 0.12)}),
+			s.BorderWidth(0, 1, 0, 0),
+		).Label(label)
+		panel.OnPressOutside(hide).OverlayShortcut(0, ui.KeyEscape, hide)
 		panel.Children(build)
-		if panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape) {
-			hide()
-		}
 	})
 }

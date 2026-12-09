@@ -19,6 +19,7 @@ import (
 	"github.com/hehehai/VoxtMini/internal/apple"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -122,18 +123,19 @@ func (a *app) obReady(kind local.Kind) []local.Model {
 
 // obModelsStep is the step: the reuse card, a row by kind, and Download
 // for what is missing.
-func (a *app) obModelsStep(c *ui.Context) {
-	t := c.Theme()
+func (a *app) obModelsStep() {
+	c := ui.Current()
+	t := curTheme(c)
 	reuse := a.obReuse()
 	if len(reuse) > 0 {
-		a.obReuseCard(c, reuse)
+		a.obReuseCard(reuse)
 	}
 	var want []string
 	var size int64
 	busy := false
 	for _, kind := range []local.Kind{local.ASR, local.LLM} {
 		if list := a.obReady(kind); len(list) > 0 {
-			a.obModelRow(c, kind, list[0].ID, list[0].Name, true, false)
+			a.obModelRow(kind, list[0].ID, list[0].Name, true, false)
 			continue
 		}
 		id := obRecommended(kind)
@@ -146,31 +148,32 @@ func (a *app) obModelsStep(c *ui.Context) {
 			size += m.Size() - st.Done
 		}
 		busy = busy || st.Downloading
-		a.obModelRow(c, kind, id, uitext.ModelName(id), false, len(reuse) > 0)
+		a.obModelRow(kind, id, uitext.ModelName(id), false, len(reuse) > 0)
 	}
 	if len(want) > 0 {
 		label := i18n.T("Download (%s)", uitext.HumanBytes(size))
 		if len(want) > 1 {
 			label = i18n.T("Download both (%s)", uitext.HumanBytes(size))
 		}
-		ui.Row(c).Margin(px(t, sp2), 0, 0, 0).Children(func() {
-			if secondaryIconButton(c.Key("ob-download"), icons.DownloadMinimalistic, label).Clicked() {
+		ui.Row().Style(s.Margin(px(t, sp2), 0, 0, 0)).Children(func() {
+			secondaryIconButton(icons.DownloadMinimalistic, label).OnClick(func() {
 				for _, id := range want {
 					a.downloadModel(id)
 				}
-			}
+			})
 		})
 	}
 	if busy {
-		caption(c, i18n.T("Downloads continue in the background."))
+		caption(i18n.T("Downloads continue in the background."))
 	}
 }
 
 // obReuseCard is the card of the models already on this Mac: how many,
 // who installed them and their size, their names, Use them and Choose
 // models….
-func (a *app) obReuseCard(c *ui.Context, found []models.Found) {
-	t := c.Theme()
+func (a *app) obReuseCard(found []models.Found) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	var size int64
 	var names, ids []string
@@ -188,23 +191,23 @@ func (a *app) obReuseCard(c *ui.Context, found []models.Found) {
 		// Not the app's name (actnowkit v0.22.1).
 		sub = i18n.T("Shared across ActNow · %s · no download needed", uitext.HumanBytes(size))
 	}
-	card(c.Key("ob-reuse")).Children(func() {
-		ui.Row(c).Gap(px(t, sp3)).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, icons.CheckCircle.Linear).Size(px(t, 20), px(t, 20)).TextColor(k.Success).Shrink(0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, sp2)).Children(func() {
-				ui.Column(c).Gap(px(t, 2)).Children(func() {
-					ui.Text(c, i18n.N(len(found), "%d model is already on this Mac", "%d models are already on this Mac", len(found))).FontWeight(600)
-					caption(c, sub)
+	card().Children(func() {
+		ui.Row().Style(s.Gap(px(t, sp3)), s.Align(s.Start)).Children(func() {
+			ui.Icon(icons.CheckCircle.Linear).Style(s.Width(px(t, 20)), s.Height(px(t, 20)), s.TextColor(k.Success), s.NoShrink(true))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, sp2))).Children(func() {
+				ui.Column().Style(s.Gap(px(t, 2))).Children(func() {
+					ui.Text(i18n.N(len(found), "%d model is already on this Mac", "%d models are already on this Mac", len(found))).Style(s.FontWeight(600))
+					caption(sub)
 				})
-				ui.Text(c, strings.Join(names, " · ")).FontSize(px(t, fsCaption))
-				ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
-					if primaryButton(c.Key("ob-reuse-use"), i18n.T("Use them")).Clicked() {
+				ui.Text(strings.Join(names, " · ")).Style(s.FontSize(px(t, fsCaption)))
+				ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					primaryButton(i18n.T("Use them")).OnClick(func() {
 						a.obUse(ids...)
-					}
-					if ghostButton(c.Key("ob-reuse-choose"), i18n.T("Choose models")).Clicked() {
+					})
+					ghostButton(i18n.T("Choose models")).OnClick(func() {
 						a.closeOnboarding()
 						a.navigate(modelsPath)
-					}
+					})
 				})
 			})
 		})
@@ -215,8 +218,9 @@ func (a *app) obReuseCard(c *ui.Context, found []models.Found) {
 // (ready), or the recommended one: on this Mac already (the card's), or
 // its size (what is still to download, under the card), its download,
 // and the alternative on this Mac.
-func (a *app) obModelRow(c *ui.Context, kind local.Kind, id, name string, ready, underCard bool) {
-	t := c.Theme()
+func (a *app) obModelRow(kind local.Kind, id, name string, ready, underCard bool) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	title := i18n.T("Speech recognition")
 	if kind == local.LLM {
@@ -225,46 +229,46 @@ func (a *app) obModelRow(c *ui.Context, kind local.Kind, id, name string, ready,
 	st := a.modelStatus[id]
 	found, onDisk := a.obFound(id)
 	m, _ := models.Lookup(id)
-	ui.Column(c.Key("ob-models-"+string(kind))).Gap(px(t, sp1)).Margin(px(t, sp2), 0, 0, 0).Children(func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
-			sectionTitleText(c, title)
+	ui.Column().Key("ob-models-"+string(kind)).Style(s.Gap(px(t, sp1)), s.Margin(px(t, sp2), 0, 0, 0)).Children(func() {
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			sectionTitleText(title)
 			switch {
 			case ready:
-				statusMark(c, icons.CheckCircle, k.Success, i18n.T("Ready: %s", name))
+				statusMark(icons.CheckCircle, k.Success, i18n.T("Ready: %s", name))
 			case onDisk:
-				ui.Text(c, name).FontWeight(600)
+				ui.Text(name).Style(s.FontWeight(600))
 				from := i18n.T("Already on this Mac")
 				if len(found.By) > 0 {
 					from = i18n.T("Installed · from %s", found.By[0])
 				}
-				statusMark(c, icons.CheckCircle, k.Text2, from)
+				statusMark(icons.CheckCircle, k.Text2, from)
 			default:
-				ui.Text(c, name).FontWeight(600)
+				ui.Text(name).Style(s.FontWeight(600))
 				left := uitext.HumanBytes(m.Size() - st.Done)
 				if underCard {
-					tagChip(c, i18n.T("%s still to download", left))
+					tagChip(i18n.T("%s still to download", left))
 				} else {
-					tagChip(c, uitext.HumanBytes(m.Size()))
+					tagChip(uitext.HumanBytes(m.Size()))
 				}
 			}
 		})
 		if ready || onDisk { // the card's: it says the rest
 			return
 		}
-		caption(c, uitext.ModelAbout(id))
+		caption(uitext.ModelAbout(id))
 		if alt, ok := a.obAlternative(kind); ok {
-			a.obAlternativeLine(c, id, alt)
+			a.obAlternativeLine(id, alt)
 		}
 		if st.Downloading {
 			frac := 0.0
 			if st.Total > 0 {
 				frac = float64(st.Done) / float64(st.Total)
 			}
-			ui.Progress(c, frac).Label(i18n.T("Downloading %s", name))
+			ui.ProgressBar(frac).Label(i18n.T("Downloading %s", name))
 		}
 		if st.Err != nil && !st.Downloading {
 			msg, more := uitext.DownloadErrorText(st.Err)
-			notice(c, "ob-model-err", noticeError, msg, more, nil, nil)
+			notice("ob-model-err", noticeError, msg, more, nil, nil)
 		}
 	})
 }
@@ -272,22 +276,23 @@ func (a *app) obModelRow(c *ui.Context, kind local.Kind, id, name string, ready,
 // obAlternativeLine offers alt, on this Mac, for the recommended model
 // want: Download want (the default: alt is a downgrade) or use alt for
 // now.
-func (a *app) obAlternativeLine(c *ui.Context, want string, alt models.Found) {
-	t := c.Theme()
+func (a *app) obAlternativeLine(want string, alt models.Found) {
+	c := ui.Current()
+	t := curTheme(c)
 	wantName, altName := uitext.ModelName(want), uitext.ModelName(alt.ID)
 	msg := i18n.T("%s isn't installed, but %s is. Use it for now?", wantName, altName)
 	if len(alt.By) > 0 {
 		msg = i18n.T("%s isn't installed, but %s (from %s) is. Use it for now?", wantName, altName, alt.By[0])
 	}
-	fillCard(c.Key("ob-alt-"+want)).Padding(px(t, sp2), px(t, sp3)).Gap(px(t, sp2)).Children(func() {
-		ui.Text(c, msg).FontSize(px(t, fsCaption))
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
-			if secondaryIconButton(c.Key("ob-alt-download"), icons.DownloadMinimalistic, i18n.T("Download %s", wantName)).Clicked() {
+	fillCard().Style(s.Padding(px(t, sp2), px(t, sp3)), s.Gap(px(t, sp2))).Children(func() {
+		ui.Text(msg).Style(s.FontSize(px(t, fsCaption)))
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+			secondaryIconButton(icons.DownloadMinimalistic, i18n.T("Download %s", wantName)).OnClick(func() {
 				a.downloadModel(want)
-			}
-			if ghostButton(c.Key("ob-alt-use"), i18n.X("alternative", "Use %s", altName)).Clicked() {
+			})
+			ghostButton(i18n.X("alternative", "Use %s", altName)).OnClick(func() {
 				a.obUse(alt.ID)
-			}
+			})
 		})
 	})
 }

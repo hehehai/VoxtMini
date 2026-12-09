@@ -96,6 +96,7 @@ func (a *app) openOnboarding() {
 	a.ob.block, a.ob.hint = nil, ""
 	a.ob.found = nil
 	a.recheckPermissions()
+	a.bump()
 }
 
 // maybeOnboard opens the guide on the first start (openWindow).
@@ -144,6 +145,7 @@ func (a *app) obTryStarted(id string, n *sessionNotice) {
 	if id != "" {
 		a.ob.tries[a.ob.step] = id
 	}
+	a.bump()
 }
 
 // tryIgnored says, on the guide's try step, that the shortcut pressed is
@@ -156,9 +158,11 @@ func (a *app) tryIgnored(kind store.Kind) {
 	keys := a.featureKeys(string(want))
 	if keys == "" {
 		a.ob.hint = i18n.T("That was the %s shortcut: this step tries %s.", uitext.KindTitle(kind), uitext.KindTitle(want))
+		a.bump()
 		return
 	}
 	a.ob.hint = i18n.T("That was the %s shortcut: this step tries %s (%s).", uitext.KindTitle(kind), uitext.KindTitle(want), keys)
+	a.bump()
 }
 
 // obSessionChanged passes a step whose own try ended with a result.
@@ -184,6 +188,7 @@ func (a *app) closeOnboarding() {
 		a.updateSettings(func(s *settings.Settings) { s.Setup.Done = true })
 	}
 	a.shortcutPrompt() // settings_shortcuts_family.go: it waited for the guide
+	a.bump()
 }
 
 // obGo moves to a step (Back, Continue, Skip).
@@ -199,13 +204,14 @@ func (a *app) obGo(step int) {
 	case obModels:
 		a.obSurvey() // onboarding_models.go
 	}
+	a.bump()
 }
 
 // onboardingRow is Settings → General's way back to the guide.
-func (a *app) onboardingRow(c *ui.Context) {
-	settingRow(c, "setup-guide", i18n.T("Setup guide"), "", func() {
-		if ui.Button(c.Key("setup-guide-open"), i18n.T("Open the setup guide")).Clicked() {
+func (a *app) onboardingRow() {
+	settingRow("setup-guide", i18n.T("Setup guide"), "", func() {
+		ui.Button(i18n.T("Open the setup guide")).Key("setup-guide-open").OnClick(func() {
 			a.openOnboarding()
-		}
+		})
 	})
 }

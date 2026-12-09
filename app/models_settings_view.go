@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/knobs"
@@ -33,6 +34,7 @@ type modelSettingsForm struct {
 // openModelSettings opens model id's Settings dialog.
 func (a *app) openModelSettings(id string) {
 	a.modelSet = modelSettingsForm{open: true, id: id}
+	a.bump()
 }
 
 // paramText is p's value of numeric knob k as the field shows it ("" for
@@ -212,72 +214,80 @@ func switchOn(p settings.ModelParams, k knobs.Knob) bool {
 }
 
 // modelSettingsDialog is the open dialog.
-func (a *app) modelSettingsDialog(c *ui.Context) {
+func (a *app) modelSettingsDialog() {
+	c := ui.Current()
 	f := &a.modelSet
 	if !f.open {
 		return
 	}
-	t := c.Theme()
+	t := curTheme(c)
 	fields := modelKnobs(f.id)
 	f.sync(a.prefs.Models, fields)
 	saved := a.prefs.Models.ParamsOf(f.id)
-	dialogFrame(c, "model-set", &f.open, uitext.ModelName(f.id), "", 520, func() {
-		changed := false
+	badSig := bindSig(a, &f.bad)
+	dialogFrame("model-set", bindSig(a, &f.open), uitext.ModelName(f.id), "", 520, func() {
 		for _, fl := range fields {
 			if !fl.Knob.Switch() {
 				continue
 			}
-			on := switchOn(saved, fl.Knob)
-			formRow(c, "model-set-"+string(fl.Knob), knobLabel(fl.Knob), knobInfo(fl), func() {
-				if ui.Switch(c.Key("model-set-sw-"+string(fl.Knob)), &on).Label(knobLabel(fl.Knob)).Changed() {
-					p := saved
-					if fl.Knob == knobs.Thinking {
+			knob := fl.Knob
+			onSig := ui.NewSignal(switchOn(saved, knob))
+			formRow("model-set-"+string(knob), knobLabel(knob), knobInfo(fl), func() {
+				ui.Switch(onSig, "").Key("model-set-sw-" + string(knob)).Label(knobLabel(knob)).OnChange(func() {
+					on := onSig.Get()
+					p := a.prefs.Models.ParamsOf(f.id)
+					if knob == knobs.Thinking {
 						p.Think = on
 					} else {
 						p.DetectLanguage = !on
 					}
 					a.saveModelParams(f.id, p, fields)
-				}
+				})
 			})
 		}
-		ui.Row(c).Gap(px(t, sp3)).Wrap().Children(func() {
+		ui.Row().Style(style.Gap(px(t, sp3)), style.Wrap(true)).Children(func() {
 			for _, fl := range fields {
 				if fl.Knob.Switch() {
 					continue
 				}
-				v := f.vals[fl.Knob]
-				ui.Column(c).Grow(1).Basis(px(t, 200)).Children(func() { // two by two
-					fieldInfo(c, knobLabel(fl.Knob), knobInfo(fl), func() {
-						if ui.TextInput(c.Key("model-set-"+string(fl.Knob)), &v).Placeholder(i18n.T("Automatic")).Label(knobLabel(fl.Knob)).Changed() {
-							f.vals[fl.Knob] = v
-							changed = true
-						}
+				knob := fl.Knob
+				vSig := ui.NewSignal(f.vals[knob])
+				ui.Column().Style(style.Grow(1), style.Basis(px(t, 200))).Children(func() { // two by two
+					fieldInfo(knobLabel(knob), knobInfo(fl), func() {
+						ui.TextInput(vSig).Placeholder(i18n.T("Automatic")).OnChange(func() {
+							f.vals[knob] = vSig.Get()
+							p, bad := f.parse(a.prefs.Models.ParamsOf(f.id), fields)
+							f.bad = bad
+							badSig.Set(bad)
+							if bad == "" {
+								a.saveModelParams(f.id, p, fields)
+							}
+						}).Key("model-set-" + string(knob)).Label(knobLabel(knob))
 					})
 				})
 			}
 		})
-		if changed {
-			p, bad := f.parse(saved, fields)
-			if f.bad = bad; bad == "" {
-				a.saveModelParams(f.id, p, fields)
+		ui.Dynamic(func() {
+			if b := badSig.Get(); b != "" {
+				caption(i18n.T("%s is out of range.", b)).Key("model-set-bad").Style(style.TextColor(tok(t).Danger))
 			}
-		}
-		if f.bad != "" {
-			caption(c.Key("model-set-bad"), i18n.T("%s is out of range.", f.bad)).TextColor(tok(t).Danger)
-		}
+		})
 	}, func() {
 		typed := false
 		for _, v := range f.vals {
 			typed = typed || v != ""
 		}
-		if ghostButton(c.Key("model-set-reset"), i18n.T("Reset to default")).Disabled(saved.IsZero() && !typed).Clicked() {
+		ghostButton(i18n.T("Reset to default")).Key("model-set-reset").Disabled(saved.IsZero() && !typed).OnClick(func() {
 			f.vals, f.bad = map[knobs.Knob]string{}, ""
+			badSig.Set("")
 			a.saveModelParams(f.id, settings.ModelParams{}, fields)
-		}
-		ui.Spacer(c)
-		if primaryButton(c.Key("model-set-done"), i18n.T("Done")).Clicked() {
+			a.bump()
+		})
+		ui.Spacer()
+		primaryButton(i18n.T("Done")).Key("model-set-done").OnClick(func() {
 			f.open = false
-		}
+			a.bump()
+		})
 	})
 }
 

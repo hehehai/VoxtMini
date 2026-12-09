@@ -9,6 +9,7 @@ package main
 // page's /remote, open it on that tab or filter (modelsRoute).
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -115,51 +116,52 @@ func (a *app) listModels() modelsList {
 	return l
 }
 
-func (a *app) modelsPage(c *ui.Context) {
-	t := c.Theme()
-	pageHeaderTip(c, i18n.T("Models"), i18n.T("Local models run on this Mac. A remote service gets your audio or text only for a feature you choose it for."), func() {
-		if ghostButton(c.Key("models-network"), i18n.T("Network")).Tooltip(i18n.T("How model downloads and remote services reach the internet")).Clicked() {
+func (a *app) modelsPage() {
+	c := ui.Current()
+	t := curTheme(c)
+	pageHeaderTip(i18n.T("Models"), i18n.T("Local models run on this Mac. A remote service gets your audio or text only for a feature you choose it for."), func() {
+		ghostButton(i18n.T("Network")).Key("models-net").Tooltip(i18n.T("How model downloads and remote services reach the internet")).OnClick(func() {
 			a.openNetwork()
-		}
+		})
 	})
 	_, pkind := a.modelsKinds()
-	ui.Scroll(c.Key("models-scroll")).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Padding(0, px(t, sp6), px(t, sp6)).Gap(px(t, sp3)).MaxWidth(px(t, 880)).Children(func() {
+	ui.ScrollView().Key("models-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp6)), s.Gap(px(t, sp3)), s.MaxWidth(px(t, 880))).Children(func() {
 			l := a.listModels()
-			a.modelsToolbar(c, l)
+			a.modelsToolbar(l)
 			if len(l.rec)+len(l.apples)+len(l.more)+len(l.mine)+len(l.rest) == 0 {
-				emptyState(c, icons.EyeClosed, i18n.T("Every model here is hidden"), i18n.T("Show the hidden models to bring one back."), nil)
+				emptyState(icons.EyeClosed, i18n.T("Every model here is hidden"), i18n.T("Show the hidden models to bring one back."), nil)
 			}
 			if len(l.rec) > 0 {
-				sectionTitleTip(c, i18n.T("Recommended"), a.modelsTip())
+				sectionTitleTip(i18n.T("Recommended"), a.modelsTip())
 				for _, m := range l.rec {
-					a.modelCard(c, m)
+					a.modelCard(m)
 				}
 			}
 			if len(l.apples) > 0 {
-				sectionTitleTip(c, i18n.T("Built into macOS"), i18n.T("Nothing to download; they run on this Mac."))
+				sectionTitleTip(i18n.T("Built into macOS"), i18n.T("Nothing to download; they run on this Mac."))
 				for _, id := range l.apples {
-					a.appleCard(c, id) // models_apple.go
+					a.appleCard(id) // models_apple.go
 				}
 			}
 			if len(l.more) > 0 {
-				sectionTitleTip(c, i18n.T("More models"), i18n.T("Experimental ones are not yet checked on a Mac."))
+				sectionTitleTip(i18n.T("More models"), i18n.T("Experimental ones are not yet checked on a Mac."))
 				for _, m := range l.more {
-					a.modelCard(c, m)
+					a.modelCard(m)
 				}
 			}
 			if len(l.mine)+len(l.rest) > 0 {
-				a.providerCards(c, pkind, l.mine, l.rest) // remote_page.go
+				a.providerCards(pkind, l.mine, l.rest) // remote_page.go
 			}
 			if a.mdFilter != filterRemote {
-				a.modelsAdvanced(c) // models_keep.go
+				a.modelsAdvanced() // models_keep.go
 			}
 		})
 	})
-	a.modelDeleteDialogs(c)  // models_delete.go
-	a.networkDialog(c)       // models_network.go
-	a.providerDialogView(c)  // remote_dialog.go
-	a.modelSettingsDialog(c) // models_settings_view.go
+	a.modelDeleteDialogs()  // models_delete.go
+	a.networkDialog()       // models_network.go
+	a.providerDialogView()  // remote_dialog.go
+	a.modelSettingsDialog() // models_settings_view.go
 }
 
 // modelsTip is the ⓘ of the Recommended section: what the tab's models do.
@@ -174,29 +176,38 @@ func (a *app) modelsTip() string {
 // switch on the left, the filter's chips on the right (All, Local,
 // Remote with their counts, and Show hidden while the tab hides any).
 // In a narrow window the chips wrap under the switch, still on the right.
-func (a *app) modelsToolbar(c *ui.Context, l modelsList) {
-	t := c.Theme()
-	ui.Row(c.Key("models-toolbar")).Wrap().GapX(px(t, sp3)).GapY(px(t, sp2)).AlignItems(ui.Center).Children(func() {
-		ui.Segmented(c.Key("models-tab"), &a.mdTab, i18n.T("Speech models"), i18n.T("Language models")).Label(i18n.T("Kind of model")).Shrink(0)
-		a.modelsFilterChips(c, l)
+func (a *app) modelsToolbar(l modelsList) {
+	c := ui.Current()
+	t := curTheme(c)
+	ui.Row().Key("models-toolbar").Style(s.Wrap(true), s.GapX(px(t, sp3)), s.GapY(px(t, sp2)), s.Align(s.Center)).Children(func() {
+		tabSig := bindSig(a, &a.mdTab)
+		ui.Segmented(tabSig, i18n.T("Speech models"), i18n.T("Language models")).Key("models-tab").Label(i18n.T("Kind of model")).Style(s.NoShrink(true)).OnChange(func() {
+			a.mdTab = tabSig.Get()
+			a.bump()
+		})
+		a.modelsFilterChips(l)
 	})
 }
 
 // modelsFilterChips is the filter's chips, as one group.
-func (a *app) modelsFilterChips(c *ui.Context, l modelsList) {
-	t := c.Theme()
-	ui.Row(c.Key("models-filter")).Gap(px(t, sp1)).AlignItems(ui.Center).Wrap().Justify(ui.End).Grow(1).Shrink(1).MinWidth(0).Children(func() {
+func (a *app) modelsFilterChips(l modelsList) {
+	c := ui.Current()
+	t := curTheme(c)
+	ui.Row().Key("models-filter").Style(s.Gap(px(t, sp1)), s.Align(s.Center), s.Wrap(true), s.Justify(s.End), s.Grow(1), s.Shrink(1), s.MinWidth(0)).Children(func() {
 		for i, label := range []string{i18n.T("All"), i18n.T("Local"), i18n.T("Remote")} {
 			n := []int{l.local + l.remote, l.local, l.remote}[i]
-			if chip(c.Key("models-filter-"+itoa(i)), label, itoa(n), a.mdFilter == i).Clicked() {
-				a.mdFilter = i
-			}
+			idx := i
+			chip(label, itoa(n), a.mdFilter == idx).Key("models-filter-" + itoa(idx)).OnClick(func() {
+				a.mdFilter = idx
+				a.bump()
+			})
 		}
 		if l.hidden > 0 {
-			if chip(c.Key("models-show-hidden"), i18n.T("Show hidden"), itoa(l.hidden), a.mdShowHidden).
-				Tooltip(i18n.T("Hidden models are left out of this list and of the features' model choices. Their files stay on this Mac.")).Clicked() {
+			chip(i18n.T("Show hidden"), itoa(l.hidden), a.mdShowHidden).Key("models-show-hidden").
+				Tooltip(i18n.T("Hidden models are left out of this list and of the features' model choices. Their files stay on this Mac.")).OnClick(func() {
 				a.mdShowHidden = !a.mdShowHidden
-			}
+				a.bump()
+			})
 		}
 	})
 }

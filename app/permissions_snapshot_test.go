@@ -32,7 +32,7 @@ func snapshotsPermissions(t *testing.T, out string) {
 		shot := func(name string, setup func(a *app, sim *helpertest.AppleSim)) {
 			t.Helper()
 			a, fs, tt := newTestApp(t)
-			tt.SetSize(windowWidth, windowHeight)
+			tt.Resize(windowWidth, windowHeight)
 			if run.lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = run.lang })
 			}

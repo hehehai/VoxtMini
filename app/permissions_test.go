@@ -90,8 +90,8 @@ func TestSpeechRowWhenAFeaturePicksApple(t *testing.T) {
 				t.Fatalf("no Speech Recognition row: %q", tt.Texts())
 			}
 			// Refused while in use: the row stays, with System Settings.
-			if n := countText(tt, "Open System Settings"); n != 6 {
-				t.Errorf("%d Open System Settings, want 6 (text and label) (Microphone, Accessibility, Speech Recognition)", n)
+			if n := countText(tt, "Open System Settings"); n != 3 {
+				t.Errorf("%d Open System Settings, want 3 (Microphone, Accessibility, Speech Recognition)", n)
 			}
 			// No Apple Speech on this Mac any more: nothing uses it.
 			sim.Set(func(s *helpertest.AppleSim) { s.Engine = "" })
@@ -112,7 +112,7 @@ func TestSpeechRowLikeTheOthers(t *testing.T) {
 	for _, lang := range []string{"en", "zh-Hans"} {
 		for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}, {1400, 900}} {
 			a, _, tt := permsWithApple(t, proto.PermNotDetermined)
-			tt.SetSize(size[0], size[1])
+			tt.Resize(float32(size[0]), float32(size[1]))
 			if lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })
 			}
@@ -126,8 +126,8 @@ func TestSpeechRowLikeTheOthers(t *testing.T) {
 			if sp.X != mic.X || sp.H != mic.H || sp.W <= 0 {
 				t.Errorf("%s %v: Speech Recognition's name at %+v, the Microphone's at %+v", lang, size, sp, mic)
 			}
-			if n := countText(tt, i18n.T("Open System Settings")); n != 6 {
-				t.Errorf("%s %v: %d Open System Settings, want 6 (text and label)", lang, size, n)
+			if n := countText(tt, i18n.T("Open System Settings")); n != 3 {
+				t.Errorf("%s %v: %d Open System Settings, want 3", lang, size, n)
 			}
 		}
 	}

@@ -36,7 +36,7 @@ func seedTerms(t *testing.T, a *app) {
 func dictTester(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1200)
+	tt.Resize(windowWidth, 1200)
 	a.navigate("/dictionary")
 	frames(tt)
 	return a, tt

@@ -48,6 +48,7 @@ func (a *app) windowAway() {
 	a.winAway = true
 	a.logsOnScreen.Store(false) // shell.go: new lines redraw nothing
 	a.dropIcons()               // appicons.go
+	a.bump()
 }
 
 // windowBack runs when the main window shows again: the Local models
@@ -58,6 +59,7 @@ func (a *app) windowBack() {
 	if a.currentPage() == modelsPath[1:] && !a.memPolling {
 		a.modelsShown() // models_memory.go
 	}
+	a.bump()
 }
 
 // windowShown is whether the main window shows (tests: the fake's).

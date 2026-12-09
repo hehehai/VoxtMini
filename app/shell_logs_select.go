@@ -27,30 +27,36 @@ import (
 // logSelection is the logs view's selection, with the app's state.
 type logSelection struct {
 	m listsel.Model[uint64] // by core.LogEntry.Seq
-	// events are the rows column's pointer events since the last build,
-	// in its box's coordinates.
-	events []logPointer
-	// spans are where the rows were in the list's box (the rows it
-	// built, top to bottom), as built last, and origin where the list was
-	// in the window.
-	spans  []logSpan
+	// selRev bumps when selection changes so row styles and header count
+	// update without rebuilding the ui.List (which would drop pointer capture).
+	selRev *ui.Signal[uint64]
+	// rows holds the visible row elements keyed by Seq so pointer
+	// handlers can resolve hit-testing from live Bounds().
+	rows []logRowRef
+	// origin is where the list was in the window, for tests.
 	origin ui.Rect
 	// views are the page's and the panel's lists (shell_logs_order.go).
 	views [2]logListView
 	// drag is where the pointer was in the list's box, and the box's
-	// height, while a drag selects: for logsAutoScroll in the next build.
-	drag struct{ y, h float32 }
+	// height, while a drag selects: for logsAutoScroll.
+	drag struct{ x, y, h float32 }
 }
 
-type logPointer struct {
-	kind ui.InputKind
-	x, y float32
-	mods ui.Modifiers
+func (s *logSelection) selRevSig() *ui.Signal[uint64] {
+	if s.selRev == nil {
+		s.selRev = ui.NewSignal[uint64](0)
+	}
+	return s.selRev
 }
 
-type logSpan struct {
-	seq         uint64
-	top, bottom float32
+func (s *logSelection) bumpSel() {
+	sig := s.selRevSig()
+	sig.Set(sig.Peek() + 1)
+}
+
+type logRowRef struct {
+	seq uint64
+	el  ui.Element
 }
 
 // logSeqs are the keys of lines, in their order.
@@ -62,132 +68,115 @@ func logSeqs(lines []core.LogEntry) []uint64 {
 	return out
 }
 
-// logsInput takes the rows column's input: the primary button's presses,
-// moves and releases (the secondary one is the context menu's), and the
-// Edit menu's Copy and Select All, which come as commands on macOS.
-func (a *app) logsInput(svc ui.Services, lines []core.LogEntry) func(ui.InputEvent) bool {
-	return func(ev ui.InputEvent) bool {
-		s := &a.logSel
-		switch ev.Kind {
-		case ui.InputPointerDown, ui.InputPointerUp:
-			if ev.Button != 0 {
-				return false
-			}
-		case ui.InputPointerMove:
-			if ev.Button != 0 {
-				return false // the hover's moves (-1): the rows look at their own
-			}
-			if n := len(s.events); n > 0 && s.events[n-1].kind == ui.InputPointerMove {
-				s.events[n-1].x, s.events[n-1].y = ev.X, ev.Y // the drag only needs the last
-				return true
-			}
-		case ui.InputCommand:
-			switch {
-			case ev.Text == "copy" && !s.m.Empty():
-				a.copyLogLines(svc, listsel.Items(&s.m, lines, entrySeq))
-				return true
-			case ev.Text == "selectAll" && len(lines) > 0:
-				s.m.SelectAll(logSeqs(lines))
-				return true
-			}
-			return false
-		default:
-			return false
-		}
-		s.events = append(s.events, logPointer{kind: ev.Kind, x: ev.X, y: ev.Y, mods: ev.Mods})
-		return true
-	}
-}
-
 func entrySeq(e core.LogEntry) uint64 { return e.Seq }
 
-// logsResolve runs the pointer's events against the rows just built
-// (s.spans) and reports whether the selection may have changed: the view
-// then builds once more to show it. col is the rows' list, for where the
-// pointer is now while it presses (the log scrolled under it).
-func (a *app) logsResolve(c *ui.Context, col ui.Element, lines []core.LogEntry) bool {
-	s := &a.logSel
-	if len(s.events) == 0 && !s.m.Pressed() {
-		return false
-	}
-	order := logSeqs(lines)
-	changed := false
-	for _, ev := range s.events {
-		switch ev.kind {
-		case ui.InputPointerDown:
-			seq, ok := s.hit(ev.y, false)
+// logsPointer handles the rows list's primary pointer events: click to
+// copy, Shift/Cmd-click to extend/toggle, drag to select a range.
+func (a *app) logsPointer(c *ui.Context, list ui.Element, o *logListView, lines []core.LogEntry) func(ui.PointerEvent) {
+	return func(ev ui.PointerEvent) {
+		s := &a.logSel
+		if ev.Button != 0 {
+			return
+		}
+		origin := list.Bounds()
+		s.origin = origin
+		order := logSeqs(lines)
+		switch ev.Kind {
+		case ui.PointerPress:
+			list.Focus()
+			seq, ok := s.hit(origin.Y, ev.Y, false)
 			if !ok {
-				// Under the last line: nothing to copy.
-				changed = changed || !s.m.Empty()
-				s.m.Clear()
-				continue
+				if !s.m.Empty() {
+					s.m.Clear()
+					s.bumpSel()
+				}
+				return
 			}
 			var mods listsel.Mods
-			if ev.mods&ui.Shift != 0 {
+			if ev.Mods&ui.Shift != 0 {
 				mods |= listsel.Extend
 			}
-			if ev.mods&ui.Cmd != 0 {
+			if ev.Mods&ui.Cmd != 0 {
 				mods |= listsel.Toggle
 			}
-			s.m.Press(seq, ev.x, ev.y, mods)
-		case ui.InputPointerMove:
-			seq, ok := s.hit(ev.y, true)
-			changed = s.m.Move(ev.x, ev.y, seq, ok, order) || changed
-		case ui.InputPointerUp:
+			s.m.Press(seq, ev.X, ev.Y, mods)
+			s.drag.x, s.drag.y, s.drag.h = ev.X, ev.Y, origin.H
+			s.bumpSel()
+		case ui.PointerMove:
 			if !s.m.Pressed() {
-				continue
+				return
 			}
-			seq, ok := s.hit(ev.y, true)
-			s.m.Move(ev.x, ev.y, seq, ok, order) // a flick within one frame
+			seq, ok := s.hit(origin.Y, ev.Y, true)
+			changed := s.m.Move(ev.X, ev.Y, seq, ok, order)
+			s.drag.x, s.drag.y, s.drag.h = ev.X, ev.Y, origin.H
+			if s.m.Dragging() {
+				logsAutoScroll(c.Theme(), ev.Y, origin.H, o.scrollState())
+			}
+			if changed || s.m.Dragging() {
+				s.bumpSel()
+			}
+		case ui.PointerRelease:
+			if !s.m.Pressed() {
+				return
+			}
+			seq, ok := s.hit(origin.Y, ev.Y, true)
+			s.m.Move(ev.X, ev.Y, seq, ok, order)
 			in, k := s.m.Release(order)
-			changed = true
 			if in == listsel.CopyRow {
 				for _, e := range lines {
 					if e.Seq == k {
-						a.copyLogLines(c.Services(), []core.LogEntry{e})
+						a.copyLogLines(c, []core.LogEntry{e})
 					}
 				}
 			}
+			s.bumpSel()
+		case ui.PointerCancel:
+			if s.m.Cancel() {
+				s.bumpSel()
+			}
 		}
 	}
-	s.events = s.events[:0]
-	if s.m.Dragging() {
-		// The log may have scrolled under a pointer at rest.
-		x, y, _ := col.PointerPosition()
-		seq, ok := s.hit(y, true)
-		changed = s.m.Move(x, y, seq, ok, order) || changed
-		s.drag.y, s.drag.h = y, col.Bounds().H
-	}
-	return changed
 }
 
-// hit returns the row at y in the column (a row takes the gap above it).
-// Above the first row and under the last, clamp gives those (a drag's
-// rows); else there is none.
-func (s *logSelection) hit(y float32, clamp bool) (uint64, bool) {
-	n := len(s.spans)
-	if n == 0 {
-		return 0, false
-	}
-	if y < s.spans[0].top {
-		return s.spans[0].seq, clamp
-	}
-	for _, sp := range s.spans {
-		if y < sp.bottom {
-			return sp.seq, true
+// hit returns the row at y in the list's box (originY is the list's top
+// in window coordinates). Above the first row and under the last, clamp
+// gives those (a drag's rows); else there is none.
+func (s *logSelection) hit(originY, y float32, clamp bool) (uint64, bool) {
+	var firstSeq, lastSeq uint64
+	var firstTop float32
+	found := false
+	for _, r := range s.rows {
+		b := r.el.Bounds()
+		if b.H <= 0 {
+			continue
+		}
+		top := b.Y - originY
+		bottom := top + b.H
+		if !found {
+			firstSeq, firstTop, found = r.seq, top, true
+		}
+		lastSeq = r.seq
+		if y < top {
+			return firstSeq, clamp
+		}
+		if y < bottom {
+			return r.seq, true
 		}
 	}
-	return s.spans[n-1].seq, clamp
+	if !found {
+		return 0, false
+	}
+	if y < firstTop {
+		return firstSeq, clamp
+	}
+	return lastSeq, clamp
 }
 
 // logsAutoScroll scrolls the list (its ScrollState st) while a drag holds
 // the pointer within 24 DIPs of its top or bottom edge (or past them),
-// faster farther on: y is the pointer in the list's box and h the box's
-// height, as the last frame had them (s.drag). It runs before the list is
-// built, which takes the offset; it reports whether the pointer is at an
-// edge, for frames to keep coming while it is.
+// faster farther on.
 func logsAutoScroll(t *ui.Theme, y, h float32, st *ui.ScrollState) bool {
-	if h <= 0 {
+	if h <= 0 || st == nil {
 		return false
 	}
 	edge := px(t, 24)
@@ -204,7 +193,7 @@ func logsAutoScroll(t *ui.Theme, y, h float32, st *ui.ScrollState) bool {
 	if dy < 0 {
 		step = -step
 	}
-	st.Y = min(max(st.Y+step, 0), st.MaxY)
+	st.ScrollTo(st.X(), min(max(st.Y()+step, 0), st.MaxY()))
 	return true
 }
 
@@ -217,53 +206,80 @@ func abs32(v float32) float32 {
 
 // copyLogLines copies lines as the log file has them, the oldest first
 // whatever order they show in, says how many, and clears the selection.
-func (a *app) copyLogLines(svc ui.Services, lines []core.LogEntry) {
+func (a *app) copyLogLines(c *ui.Context, lines []core.LogEntry) {
 	if len(lines) == 0 {
 		return
 	}
 	lines = slices.SortedFunc(slices.Values(lines), func(x, y core.LogEntry) int { return cmp.Compare(x.Seq, y.Seq) })
-	svc.WriteClipboard(listsel.Text(lines, logs.Format))
+	c.WriteClipboard(listsel.Text(lines, logs.Format))
 	a.toast(i18n.N(len(lines), "Copied %d line", "Copied %d lines", len(lines)))
 	a.logSel.m.Clear()
+	a.logSel.bumpSel()
 }
 
 // logsKeys gives the rows' list ⌘A, ⌘C and Esc while it has the focus
-// (on macOS the Edit menu takes ⌘A and ⌘C: logsInput).
+// (on macOS the Edit menu's Copy and Select All route to ⌘C and ⌘A).
 func (a *app) logsKeys(c *ui.Context, col ui.Element, lines []core.LogEntry) {
 	s := &a.logSel
-	if col.Shortcut(ui.Cmd, ui.KeyA) && len(lines) > 0 {
-		s.m.SelectAll(logSeqs(lines))
-	}
-	if col.Shortcut(ui.Cmd, ui.KeyC) && !s.m.Empty() {
-		a.copyLogLines(c.Services(), listsel.Items(&s.m, lines, entrySeq))
-	}
-	// Esc only while there is something to give up: else it is the
-	// window's (a dialog, the palette).
-	if (s.m.Pressed() || !s.m.Empty()) && col.Shortcut(0, ui.KeyEscape) {
-		if !s.m.Cancel() {
-			s.m.Clear()
+	col.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind != ui.InputCommand {
+			return
 		}
-		s.events = s.events[:0]
-	}
+		switch ev.Text {
+		case "selectAll":
+			if len(lines) > 0 {
+				s.m.SelectAll(logSeqs(lines))
+				s.bumpSel()
+			}
+		case "copy":
+			if !s.m.Empty() {
+				a.copyLogLines(c, listsel.Items(&s.m, lines, entrySeq))
+			}
+		}
+	})
+	col.OnKey(func(k ui.KeyEvent) bool {
+		switch {
+		case k.Mods == ui.Cmd && k.Key == ui.KeyA:
+			if len(lines) > 0 {
+				s.m.SelectAll(logSeqs(lines))
+				s.bumpSel()
+			}
+			return true
+		case k.Mods == ui.Cmd && k.Key == ui.KeyC:
+			if !s.m.Empty() {
+				a.copyLogLines(c, listsel.Items(&s.m, lines, entrySeq))
+				return true
+			}
+		case k.Mods == 0 && k.Key == ui.KeyEscape:
+			if s.m.Pressed() || !s.m.Empty() {
+				if !s.m.Cancel() {
+					s.m.Clear()
+				}
+				s.bumpSel()
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // logRowMenu is a row's context menu: this line, the lines selected, every
 // line shown.
-func (a *app) logRowMenu(c *ui.Context, row ui.Element, e core.LogEntry, lines []core.LogEntry) {
-	svc := c.Services()
+func (a *app) logRowMenu(row ui.Element, e core.LogEntry, lines []core.LogEntry) {
+	c := ui.Current()
 	row.ContextMenu(func(m *ui.Menu) {
 		s := &a.logSel
-		if m.Item(i18n.T("Copy this line")).Chosen() {
-			a.copyLogLines(svc, []core.LogEntry{e})
-		}
+		m.Item(i18n.T("Copy this line")).OnClick(func() {
+			a.copyLogLines(c, []core.LogEntry{e})
+		})
 		if n := s.m.Count(); n > 0 {
-			if m.Item(i18n.N(n, "Copy %d selected line", "Copy %d selected lines", n)).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
-				a.copyLogLines(svc, listsel.Items(&s.m, lines, entrySeq))
-			}
+			m.Item(i18n.N(n, "Copy %d selected line", "Copy %d selected lines", n)).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
+				a.copyLogLines(c, listsel.Items(&s.m, lines, entrySeq))
+			})
 		}
-		if m.Item(i18n.T("Copy all lines shown")).Chosen() {
-			a.copyLogLines(svc, lines)
-		}
+		m.Item(i18n.T("Copy all lines shown")).OnClick(func() {
+			a.copyLogLines(c, lines)
+		})
 	})
 }
 

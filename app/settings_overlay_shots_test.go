@@ -20,7 +20,7 @@ func TestOverlayStyleShots(t *testing.T) {
 		for _, lang := range []string{"en", "zh-Hans"} {
 			for _, dark := range []bool{false, true} {
 				a, _, tt := newTestApp(t)
-				tt.SetSize(w, h)
+				tt.Resize(float32(w), float32(h))
 				if lang != "en" {
 					a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })
 				}

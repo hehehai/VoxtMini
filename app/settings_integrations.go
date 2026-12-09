@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/ctlbridge"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -17,92 +18,102 @@ import (
 
 const exampleTriggerURL = "voxtmini://trigger/transcribe?action=toggle&device=<uid>"
 
-func (a *app) integrationsSettings(c *ui.Context) {
-	t := c.Theme()
-	segmentedFit(c.Key("integ-tab"), &a.integTab, i18n.T("MCP"), i18n.T("External trigger"))
-	ui.Column(c.Key("integ-body")).Gap(px(t, sp4)).Children(func() {
+func (a *app) integrationsSettings() {
+	c := ui.Current()
+	t := curTheme(c)
+	tabSig := bindSig(a, &a.integTab)
+	segmentedFit(tabSig, i18n.T("MCP"), i18n.T("External trigger")).Key("integ-tabs").OnChange(func() {
+		a.integTab = tabSig.Peek()
+		a.bump()
+	})
+	ui.Column().Key("integ-body").Style(style.Gap(px(t, sp4))).Children(func() {
 		if a.integTab == 0 {
-			a.integrationsMCPTab(c)
+			a.integrationsMCPTab()
 		} else {
-			a.integrationsTriggerTab(c)
+			a.integrationsTriggerTab()
 		}
 	})
 }
 
-func (a *app) integrationsTriggerTab(c *ui.Context) {
-	t := c.Theme()
+func (a *app) integrationsTriggerTab() {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 
-	settingRow(c, "integ-trig-on", i18n.T("Allow external apps to trigger"),
+	settingRow("integ-trig-on", i18n.T("Allow external apps to trigger"),
 		i18n.T("Let companion apps, Shortcuts or scripts start Transcribe, Translate or Rewrite with a chosen microphone."),
 		func() {
-			if ui.Switch(c.Key("integ-trig-on"), &a.settingsForm.triggerEnabled).Label(i18n.T("Allow external apps to trigger")).Changed() {
-				on := a.settingsForm.triggerEnabled
+			sig := bindSig(a, &a.settingsForm.triggerEnabled)
+			ui.Switch(sig, "").Key("integ-trig-on").Label(i18n.T("Allow external apps to trigger")).OnChange(func() {
+				on := sig.Peek()
+				a.settingsForm.triggerEnabled = on
 				a.updateSettings(func(s *settings.Settings) { s.Trigger.Enabled = on })
-			}
+			})
 		})
 
-	settingRow(c, "integ-trig-url", i18n.T("Allow URL triggers"),
+	settingRow("integ-trig-url", i18n.T("Allow URL triggers"),
 		i18n.T("Accept voxtmini://trigger links from other apps."),
 		func() {
-			if ui.Switch(c.Key("integ-trig-url"), &a.settingsForm.triggerAllowURL).
+			sig := bindSig(a, &a.settingsForm.triggerAllowURL)
+			ui.Switch(sig, "").Key("integ-trig-url").
 				Label(i18n.T("Allow URL triggers")).
-				Disabled(!a.prefs.Trigger.Enabled).Changed() {
-				on := a.settingsForm.triggerAllowURL
+				Disabled(!a.prefs.Trigger.Enabled).OnChange(func() {
+				on := sig.Peek()
+				a.settingsForm.triggerAllowURL = on
 				a.updateSettings(func(s *settings.Settings) { s.Trigger.AllowURL = &on })
-			}
+			})
 		})
 
-	sectionTitle(c, i18n.T("Quick reference"))
-	copyRefRow(c, "integ-ctl-path", i18n.T("CLI path"), ctlbridge.CtlPath(a.resourcesDir), a.toast)
-	copyRefRow(c, "integ-url-example", i18n.T("Example URL"), exampleTriggerURL, a.toast)
+	sectionTitle(i18n.T("Quick reference"))
+	copyRefRow("integ-ctl-path", i18n.T("CLI path"), ctlbridge.CtlPath(a.resourcesDir), a.toast)
+	copyRefRow("integ-url-example", i18n.T("Example URL"), exampleTriggerURL, a.toast)
 
-	ui.Row(c).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-		sectionTitle(c, i18n.T("Microphones"))
-		ui.Spacer(c)
-		if iconButton(c.Key("integ-mics-refresh"), icons.Refresh, i18n.T("Refresh")).Clicked() {
+	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+		sectionTitle(i18n.T("Microphones"))
+		ui.Spacer()
+		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(func() {
 			a.loadDevices()
-		}
+		})
 	})
 	if len(a.audio.devices) == 0 {
-		ui.Text(c, i18n.T("No microphones detected")).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+		ui.Text(i18n.T("No microphones detected")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
 		return
 	}
-	card(c).Padding(px(t, sp2), px(t, sp3)).Gap(px(t, sp2)).Children(func() {
+	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
 		for i, d := range a.audio.devices {
 			if i > 0 {
-				ui.Divider(c)
+				ui.Divider()
 			}
-			ui.Row(c.Key(fmt.Sprintf("integ-mic-%d", i))).AlignItems(ui.Center).Gap(px(t, sp2)).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
+			ui.Row().Key(fmt.Sprintf("integ-mic-%d", i)).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
 					label := d.Name
 					if d.Default {
 						label += " · " + i18n.T("Default")
 					}
-					truncText(c, label).FontSize(px(t, fsBody))
-					truncText(c, d.ID).FontSize(px(t, fsMicro)).TextColor(k.Text2)
+					truncText(label).Style(style.FontSize(px(t, fsBody)))
+					truncText(d.ID).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2))
 				})
-				if ui.Button(c.Key(fmt.Sprintf("integ-mic-copy-%d", i)), i18n.T("Copy UID")).Shrink(0).Clicked() {
-					c.Services().WriteClipboard(d.ID)
+				ui.Button(i18n.T("Copy UID")).Key(fmt.Sprintf("integ-mic-copy-%d", i)).Style(style.NoShrink(true)).OnClick(func() {
+					c.WriteClipboard(d.ID)
 					a.toast(i18n.T("Copied"))
-				}
+				})
 			})
 		}
 	})
 }
 
-func copyRefRow(c *ui.Context, key, label, value string, toast func(string)) {
-	t := c.Theme()
+func copyRefRow(key, label, value string, toast func(string)) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	ui.Column(c.Key(key)).Gap(px(t, sp1)).Children(func() {
-		caption(c, label)
-		ui.Row(c).AlignItems(ui.Center).Gap(px(t, sp2)).Padding(px(t, sp1), px(t, sp2)).
-			Radius(px(t, radiusControl)).Background(k.Subtle).Border(1, k.Line).Children(func() {
-			truncText(c, value).FontSize(px(t, fsMicro)).TextColor(k.Text2).Grow(1)
-			if ui.Button(c.Key(key+"-copy"), i18n.T("Copy")).Shrink(0).Clicked() {
-				c.Services().WriteClipboard(value)
+	ui.Column().Key(key).Style(style.Gap(px(t, sp1))).Children(func() {
+		caption(label)
+		ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2)), style.Padding(px(t, sp1), px(t, sp2)), style.Radius(px(t, radiusControl)), style.Background(k.Subtle), style.BorderWidth(1), style.BorderColor(k.Line)).Children(func() {
+			truncText(value).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2), style.Grow(1))
+			ui.Button(i18n.T("Copy")).Key(key + "-copy").Style(style.NoShrink(true)).OnClick(func() {
+				c.WriteClipboard(value)
 				toast(i18n.T("Copied"))
-			}
+			})
 		})
 	})
 }

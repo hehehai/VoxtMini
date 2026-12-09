@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/session"
@@ -34,45 +35,57 @@ func (a *app) loadRecordingForm() {
 }
 
 // recordingSettings is the section.
-func (a *app) recordingSettings(c *ui.Context) {
-	t := c.Theme()
+func (a *app) recordingSettings() {
+	c := ui.Current()
+	t := curTheme(c)
 	f := &a.settingsForm
-	sectionTitle(c, i18n.T("While recording"))
-	settingRow(c, "esc-cancels", i18n.T("Escape cancels"), "", func() {
-		if ui.Switch(c.Key("esc-cancels-switch"), &f.escCancels).Label(i18n.T("Escape cancels")).Changed() {
+	sectionTitle(i18n.T("While recording"))
+	settingRow("esc-cancels", i18n.T("Escape cancels"), "", func() {
+		sig := bindSig(a, &f.escCancels)
+		ui.Switch(sig, "").Key("esc-cancels-switch").Label(i18n.T("Escape cancels")).OnChange(func() {
+			f.escCancels = sig.Peek()
 			off := !f.escCancels
 			a.updateSettings(func(s *settings.Settings) { s.Features.EscapeOff = off })
-		}
+		})
 	})
-	settingRow(c, "end-command", i18n.T("Voice end command"), i18n.T("Say it, then pause: the recording stops and the word is left out. Stopping by itself needs a speech model with live text (not Whisper)."), func() {
-		if ui.Switch(c.Key("end-command-switch"), &f.endCommand).Label(i18n.T("Voice end command")).Changed() {
-			on := f.endCommand
+	settingRow("end-command", i18n.T("Voice end command"), i18n.T("Say it, then pause: the recording stops and the word is left out. Stopping by itself needs a speech model with live text (not Whisper)."), func() {
+		sig := bindSig(a, &f.endCommand)
+		ui.Switch(sig, "").Key("end-command-switch").Label(i18n.T("Voice end command")).OnChange(func() {
+			on := sig.Peek()
+			f.endCommand = on
 			a.updateSettings(func(s *settings.Settings) { s.Features.EndCommand.On = on })
-		}
+		})
 	})
 	if !f.endCommand {
 		return
 	}
-	settingRow(c, "end-word", i18n.T("End word"), "", func() {
+	settingRow("end-word", i18n.T("End word"), "", func() {
 		custom := i18n.T("Custom")
 		opts := append(slices.Clone(session.EndWords), custom)
-		if ui.Select(c.Key("end-word-select"), &f.endChoice, opts).Label(i18n.T("End word")).Width(px(t, 140)).Changed() {
+		choiceSig := bindSig(a, &f.endChoice)
+		ui.Select(choiceSig, opts).Key("end-word-select").Label(i18n.T("End word")).Style(style.Width(px(t, 140))).OnChange(func() {
+			f.endChoice = choiceSig.Peek()
 			if f.endChoice == custom {
 				f.endCustom = true
 				f.endWord = session.EndWord(a.prefs, i18n.Locale())
+				a.bump()
 				return
 			}
 			f.endCustom = false
 			word := f.endChoice
 			a.updateSettings(func(s *settings.Settings) { s.Features.EndCommand.Word = word })
-		}
+		})
 		if !f.endCustom {
 			return
 		}
-		in := ui.TextInput(c.Key("end-word-input"), &f.endWord).Label(i18n.T("Your end word")).Placeholder("over").Width(px(t, 140))
-		if in.Submitted() || in.Changed() && !in.Focused() {
+		wordSig := bindSig(a, &f.endWord)
+		commit := func() {
+			f.endWord = wordSig.Peek()
 			word := strings.TrimSpace(f.endWord)
 			a.updateSettings(func(s *settings.Settings) { s.Features.EndCommand.Word = word })
 		}
+		ui.TextInput(wordSig).Placeholder("over").OnSubmit(commit).OnChange(func() {
+			f.endWord = wordSig.Peek()
+		}).Key("end-word-input").Label(i18n.T("Your end word")).Style(style.Width(px(t, 140))).OnFocusLeave(commit)
 	})
 }

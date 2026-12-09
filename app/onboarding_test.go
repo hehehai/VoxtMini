@@ -91,7 +91,7 @@ func TestOnboardingSteps(t *testing.T) {
 	}
 	a.navigate("/settings/general")
 	frames(tt)
-	tt.Scroll(windowWidth*0.7, windowHeight*0.6, 0, 600) // the row is under the fold
+	tt.Scroll(ui.Point{X: windowWidth*0.7, Y: windowHeight*0.6}, 0, 600) // the row is under the fold
 	click(t, tt, "Open the setup guide")
 	if !a.ob.open || a.settingsOpen || a.ob.step != obWelcome {
 		t.Errorf("reopen: %v %v %d", a.ob.open, a.settingsOpen, a.ob.step)
@@ -258,7 +258,7 @@ func TestOnboardingStepsOneLine(t *testing.T) {
 			if lang != "en" {
 				a.updateSettings(func(s *settings.Settings) { s.General.Language = lang })
 			}
-			tt.SetSize(size[0], size[1])
+			tt.Resize(float32(size[0]), float32(size[1]))
 			for _, step := range []int{obTranscribe, obTranslate, obRewrite} {
 				a.ob.passed[step] = true
 			}

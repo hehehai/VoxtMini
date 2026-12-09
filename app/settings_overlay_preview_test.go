@@ -37,6 +37,7 @@ func TestOverlayPreviewStates(t *testing.T) {
 	}
 	a.settingsForm.ovStyle.liveText = true
 	a.overlayEdited()
+	frames(tt)
 
 	// The place follows Position, live.
 	bottom, _ := tt.Find("Input level")
@@ -90,7 +91,7 @@ func pressOn(t *testing.T, tt *ui.Tester, s string) {
 	if !ok {
 		t.Fatalf("no %q: %q", s, firstTexts(tt))
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.ClickAt(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2})
 	frames(tt)
 }
 

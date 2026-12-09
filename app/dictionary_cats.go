@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -28,43 +29,51 @@ type catEdit struct {
 
 // catHeader is a category's row: open or close it, its count, and for
 // one of the user's, Rename and Delete.
-func (a *app) catHeader(c *ui.Context, it dictItem) {
-	t := c.Theme()
+func (a *app) catHeader(it dictItem) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	d := &a.dv
 	open := !d.collapsed[it.cat.ID] || d.listFor != ""
-	row := ui.Row(c.Key("cat-"+it.cat.ID)).Padding(px(t, 6), px(t, sp2)).Margin(px(t, sp2), px(t, sp4), 0).Radius(px(t, radiusControl)).
-		Gap(px(t, sp2)).AlignItems(ui.Center).Label(i18n.T("Category %s", it.cat.Name))
-	if row.Hovered() {
-		row.Background(k.Hover)
-	}
-	if row.Clicked() && d.listFor == "" {
-		if d.collapsed == nil {
-			d.collapsed = map[string]bool{}
+	row := ui.Row().Key("cat-"+it.cat.ID).Style(
+		s.Padding(px(t, 6), px(t, sp2)),
+		s.Margin(px(t, sp2), px(t, sp4), 0),
+		s.Radius(px(t, radiusControl)),
+		s.Gap(px(t, sp2)),
+		s.Align(s.Center),
+		s.Hover(s.Background(k.Hover)),
+	).Label(i18n.T("Category %s", it.cat.Name))
+	row.OnClick(func() {
+		if d.listFor == "" {
+			if d.collapsed == nil {
+				d.collapsed = map[string]bool{}
+			}
+			d.collapsed[it.cat.ID] = open
+			a.bump()
 		}
-		d.collapsed[it.cat.ID] = open
-	}
+	})
 	row.Children(func() {
 		rot := float32(90)
 		if !open {
 			rot = 0
 		}
-		ui.Icon(c, icons.AltArrowRight.Linear).Size(px(t, 14), px(t, 14)).TextColor(k.Text2).Rotate(rot)
-		ui.Text(c, it.cat.Name).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		caption(c, i18n.N(it.count, "%d term", "%d terms", it.count)).SingleLine()
-		ui.Spacer(c)
+		ui.Icon(icons.AltArrowRight.Linear).Style(s.Width(px(t, 14)), s.Height(px(t, 14)), s.TextColor(k.Text2), s.Rotate(rot))
+		ui.Text(it.cat.Name).Style(s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		caption(i18n.N(it.count, "%d term", "%d terms", it.count)).Style(s.SingleLine(true))
+		ui.Spacer()
 		if it.cat.ID == "" {
 			return
 		}
 		cat := it.cat
-		moreMenu(c.Key("cat-more"), i18n.T("Actions of %s", cat.Name), func(m *ui.Menu) {
-			if m.Item(i18n.T("Rename")).Chosen() {
+		moreMenu(i18n.T("Actions of %s", cat.Name), func(m *ui.Menu) {
+			m.Item(i18n.T("Rename")).OnClick(func() {
 				a.openCategory(cat)
-			}
-			if m.Item(i18n.T("Delete")).Chosen() {
+			})
+			m.Item(i18n.T("Delete")).OnClick(func() {
 				d.catDel, d.delCat = true, cat
-			}
-		})
+				a.bump()
+			})
+		}).Key("cat-more-" + cat.ID)
 	})
 }
 
@@ -74,10 +83,11 @@ func (a *app) openCategory(cat store.Category) {
 	d := &a.dv
 	d.catOpen = true
 	d.cat = catEdit{id: cat.ID, name: cat.Name, created: cat.CreatedAt}
+	a.bump()
 }
 
 // categoryDialogs are the category dialog and Delete's confirmation.
-func (a *app) categoryDialogs(c *ui.Context) {
+func (a *app) categoryDialogs() {
 	d := &a.dv
 	if d.catOpen {
 		e := &d.cat
@@ -85,25 +95,33 @@ func (a *app) categoryDialogs(c *ui.Context) {
 		if e.id != "" {
 			title = i18n.T("Rename category")
 		}
-		dialogFrame(c, "cat-dlg", &d.catOpen, title, "", 400, func() {
-			in := ui.TextInput(c.Key("cat-name"), &e.name).Label(i18n.T("Category name")).Placeholder(i18n.T("Work")).AutoFocus()
-			if in.Changed() {
-				e.err = ""
-			}
-			if in.Submitted() {
+		openSig := bindSig(a, &d.catOpen)
+		nameSig := bindSig(a, &e.name)
+		dialogFrame("cat-dlg", openSig, title, "", 400, func() {
+			ui.TextInput(nameSig).Placeholder(i18n.T("Work")).OnSubmit(func() {
+				e.name = nameSig.Peek()
 				a.saveCategory()
-			}
+			}).OnChange(func() {
+				e.name = nameSig.Peek()
+				if e.err != "" {
+					e.err = ""
+					a.bump()
+				}
+			}).Key("cat-name").Label(i18n.T("Category name")).AutoFocus()
 			if e.err != "" {
-				warnLine(c, e.err)
+				warnLine(e.err)
 			}
 		}, func() {
-			ui.Spacer(c)
-			if ui.Button(c.Key("cat-cancel"), i18n.T("Cancel")).Clicked() {
+			ui.Spacer()
+			ui.Button(i18n.T("Cancel")).Key("cat-cancel").OnClick(func() {
 				d.catOpen = false
-			}
-			if primaryButton(c.Key("cat-save"), i18n.T("Save")).Disabled(e.saving).Clicked() {
+				openSig.Set(false)
+				a.bump()
+			})
+			primaryButton(i18n.T("Save")).Key("cat-save").Disabled(e.saving).OnClick(func() {
+				e.name = nameSig.Peek()
 				a.saveCategory()
-			}
+			})
 		})
 	}
 	if d.catDel {
@@ -114,21 +132,25 @@ func (a *app) categoryDialogs(c *ui.Context) {
 				n++
 			}
 		}
-		dialogFrame(c, "cat-del", &d.catDel, i18n.T("Delete “%s”?", cat.Name), "", 400, func() {
+		delSig := bindSig(a, &d.catDel)
+		dialogFrame("cat-del", delSig, i18n.T("Delete “%s”?", cat.Name), "", 400, func() {
 			if n > 0 || d.listFor != "" {
-				ui.Text(c, i18n.T("Its terms move to Default."))
+				ui.Text(i18n.T("Its terms move to Default."))
 			} else {
-				ui.Text(c, i18n.T("It has no terms."))
+				ui.Text(i18n.T("It has no terms."))
 			}
 		}, func() {
-			ui.Spacer(c)
-			if ui.Button(c.Key("cat-del-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+			ui.Spacer()
+			ui.Button(i18n.T("Cancel")).Key("cat-del-cancel").AutoFocus().OnClick(func() {
 				d.catDel = false
-			}
-			if recordButton(c.Key("cat-del-ok"), i18n.T("Delete")).Clicked() {
+				delSig.Set(false)
+				a.bump()
+			})
+			recordButton(i18n.T("Delete")).Key("cat-del-ok").OnClick(func() {
 				d.catDel = false
+				delSig.Set(false)
 				a.deleteCategory(cat)
-			}
+			})
 		})
 	}
 }
@@ -140,9 +162,11 @@ func (a *app) saveCategory() {
 	switch {
 	case name == "":
 		e.err = i18n.T("Type a name.")
+		a.bump()
 		return
 	case strings.EqualFold(name, i18n.T("Default")):
 		e.err = i18n.T("A category with this name exists already.")
+		a.bump()
 		return
 	}
 	cat := store.Category{ID: e.id, Name: name, CreatedAt: e.created}

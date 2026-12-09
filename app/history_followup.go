@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/compose"
 	"github.com/hehehai/VoxtMini/internal/hans"
@@ -217,31 +218,34 @@ func (a *app) clearFollowUps(e store.Entry) {
 }
 
 // followUpSection is the follow-up chat of e, under its texts.
-func (a *app) followUpSection(c *ui.Context, e store.Entry) {
+func (a *app) followUpSection(e store.Entry) {
+	c := ui.Current()
 	if askText(e) == "" {
 		return
 	}
 	a.loadFollowUps(e)
-	t := c.Theme()
+	t := curTheme(c)
 	k := tok(t)
 	f := &a.hist.ask
 	_, haveModel := a.askModel()
-	ui.Column(c.Key("hist-ask")).Gap(px(t, sp2)).Children(func() {
-		ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).MinHeight(px(t, 28)).Children(func() {
-			sectionTitleText(c, i18n.T("Follow-up questions")).Grow(1).MinWidth(0)
-			if len(f.list) > 0 && f.asking == "" && iconButton(c.Key("hist-ask-clear"), icons.TrashBinMinimalistic, i18n.T("Clear the follow-up questions")).Clicked() {
-				a.clearFollowUps(e)
+	ui.Column().Key("hist-ask").Style(style.Gap(px(t, sp2))).Children(func() {
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.MinHeight(px(t, 28))).Children(func() {
+			sectionTitleText(i18n.T("Follow-up questions")).Style(style.Grow(1), style.MinWidth(0))
+			if len(f.list) > 0 && f.asking == "" {
+				iconButton(icons.TrashBinMinimalistic, i18n.T("Clear the follow-up questions")).Key("hist-ask-clear").OnClick(func() {
+					a.clearFollowUps(e)
+				})
 			}
 		})
 		turn := func(i int, q, ans string, live bool) {
-			ui.Column(c.Key(fmt.Sprintf("hist-ask-turn-%d", i))).Gap(px(t, sp1)).Children(func() {
-				ui.Text(c, q).FontWeight(500).Selectable()
-				fillCard(c).Padding(px(t, sp2), px(t, sp3)).Children(func() {
+			ui.Column().Key(fmt.Sprintf("hist-ask-turn-%d", i)).Style(style.Gap(px(t, sp1))).Children(func() {
+				ui.Text(q).Style(style.FontWeight(500)).Selectable()
+				fillCard().Style(style.Padding(px(t, sp2), px(t, sp3))).Children(func() {
 					switch {
 					case live && ans == "":
-						ui.Text(c, i18n.T("Thinking…")).TextColor(k.Text3)
+						ui.Text(i18n.T("Thinking…")).Style(style.TextColor(k.Text3))
 					default:
-						ui.Text(c, ans).Selectable()
+						ui.Text(ans).Selectable()
 					}
 				})
 			})
@@ -253,25 +257,28 @@ func (a *app) followUpSection(c *ui.Context, e store.Entry) {
 			turn(len(f.list), f.asking, f.partial, true)
 		}
 		if f.err != "" {
-			notice(c, "hist-ask-err", noticeError, f.err, "", nil, nil)
+			notice("hist-ask-err", noticeError, f.err, "", nil, nil)
 		}
 		if !haveModel {
-			caption(c, i18n.T("Rewrite has no language model to answer with."))
+			caption(i18n.T("Rewrite has no language model to answer with."))
 			return
 		}
-		ui.Row(c).Gap(px(t, sp1)).AlignItems(ui.Center).Children(func() {
-			in := ui.TextInput(c.Key("hist-ask-in"), &f.input).Label(i18n.T("Follow-up question")).
-				Placeholder(i18n.T("Ask about this entry")).Disabled(f.asking != "" || !f.loaded).Grow(1).MinWidth(0)
-			if f.asking != "" {
-				if iconButton(c.Key("hist-ask-stop"), icons.Stop, i18n.T("Stop")).Clicked() {
-					a.stopFollowUp()
-				}
-				return
-			}
-			send := iconButton(c.Key("hist-ask-send"), icons.AltArrowUp, i18n.T("Ask"))
-			if send.Clicked() || in.Submitted() {
+		ui.Row().Style(style.Gap(px(t, sp1)), style.Align(style.Center)).Children(func() {
+			inSig := bindSig(a, &f.input)
+			submit := func() {
 				a.askFollowUp(e)
 			}
+			ui.TextInput(inSig).Placeholder(i18n.T("Ask about this entry")).OnSubmit(submit).OnChange(func() {
+				f.input = inSig.Peek()
+			}).Key("hist-ask-in").Label(i18n.T("Follow-up question")).
+				Disabled(f.asking != "" || !f.loaded).Style(style.Grow(1), style.MinWidth(0))
+			if f.asking != "" {
+				iconButton(icons.Stop, i18n.T("Stop")).Key("hist-ask-stop").OnClick(func() {
+					a.stopFollowUp()
+				})
+				return
+			}
+			iconButton(icons.AltArrowUp, i18n.T("Ask")).Key("hist-ask-send").OnClick(submit)
 		})
 	})
 }

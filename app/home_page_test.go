@@ -23,7 +23,7 @@ import (
 func homeTester(t *testing.T) (*app, *ui.Tester) {
 	t.Helper()
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	a.navigate("/home")
 	frames(tt)
 	return a, tt
@@ -45,6 +45,7 @@ func hasSuffix(tt *ui.Tester, s string) bool {
 func allowAll(a *app) {
 	a.perms.mic, a.perms.access, a.perms.checked = permission.Granted, true, true
 	a.hotkeys.Installed = true
+	a.bump()
 }
 
 func TestHomeReadiness(t *testing.T) {
@@ -115,15 +116,18 @@ func TestHomeReadinessLive(t *testing.T) {
 	}
 	// Accessibility taken away.
 	a.perms.access = false
+	a.bump()
 	if !has(tt, "1 step to go") || !has(tt, "Needed to type results and for shortcuts like Right ⌥.") {
 		t.Errorf("access revoked: %q", tt.Texts())
 	}
 	a.perms.access = true
+	a.bump()
 	if hasSuffix(tt, " to go") {
 		t.Errorf("access back, still a list: %q", tt.Texts())
 	}
 	// The language model removed.
 	a.local.(*fakeLocal).Chat = nil
+	a.bump()
 	if !has(tt, "1 step to go") || !has(tt, "Translate and Rewrite need a language model.") {
 		t.Errorf("model deleted: %q", tt.Texts())
 	}
@@ -425,7 +429,7 @@ func homeShots(a *app, tt *ui.Tester, save func(string)) {
 	save("page-home-ready")
 	w, h := snapshotSize()
 	for range 5 {
-		tt.Scroll(float32(w)-100, float32(h)/2, 0, 2000)
+		tt.Scroll(ui.Point{X: float32(w)-100, Y: float32(h)/2}, 0, 2000)
 		frames(tt)
 	}
 	save("page-home-ready-end")

@@ -4,6 +4,7 @@ package main
 // sections, the Advanced fold, form rows, search fields, empty states.
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -18,26 +19,27 @@ import (
 // controls: set each frame by sidebarFrame, non-zero beside the icon rail.
 var headerInset float32
 
-func pageHeader(c *ui.Context, title string, trailing func()) { pageHeaderTip(c, title, "", trailing) }
+func pageHeader(title string, trailing func()) { pageHeaderTip(title, "", trailing) }
 
 // pageHeaderTip is pageHeader with a ⓘ after the title telling what the
 // page is for (tip, "" for none): the place for a page's description,
 // instead of a paragraph under the title.
-func pageHeaderTip(c *ui.Context, title, tip string, trailing func()) {
-	t := c.Theme()
-	ui.Row(c).Height(titleBarHeight).Shrink(0).AlignItems(ui.Center).Padding(0, px(t, sp4), 0, px(t, sp6)+headerInset).Gap(px(t, sp2)).DragWindow().Children(func() {
+func pageHeaderTip(title, tip string, trailing func()) {
+	c := ui.Current()
+	t := curTheme(c)
+	ui.Row().Style(s.Height(titleBarHeight), s.NoShrink(true), s.Align(s.Center), s.Padding(0, px(t, sp4), 0, px(t, sp6)+headerInset), s.Gap(px(t, sp2))).DragWindow().Children(func() {
 		heading := func() ui.Element {
-			return ui.Text(c, title).FontSize(px(t, fsTitle)).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0)
+			return ui.Text(title).Style(s.FontSize(px(t, fsTitle)), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		}
 		if tip == "" {
-			heading().Grow(1)
+			heading().Style(s.Grow(1))
 		} else {
-			ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Start).MinWidth(0).Children(func() {
+			ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Start), s.MinWidth(0)).Children(func() {
 				tm, im := tipMargins(t, title, px(t, fsTitle), 600)
-				heading().Margin(tm, 0, 0, 0)
-				infoTip(c.Key("page-tip"), tip).Shrink(0).Margin(im, 0, 0, 0)
+				heading().Style(s.Margin(tm, 0, 0, 0))
+				infoTip(tip).Key("page-tip").Style(s.NoShrink(true), s.Margin(im, 0, 0, 0))
 			})
-			ui.Box(c).Grow(1)
+			ui.Box().Style(s.Grow(1))
 		}
 		if trailing != nil {
 			trailing()
@@ -47,79 +49,102 @@ func pageHeaderTip(c *ui.Context, title, tip string, trailing func()) {
 
 // card is a flat card: the page's background inside a hairline border,
 // radius 12. Give it children.
-func card(c *ui.Context) ui.Element {
-	t := c.Theme()
-	return ui.Column(c).Padding(px(t, sp4)).Gap(px(t, sp3)).Radius(px(t, radiusCard)).Border(1, tok(t).Line)
+func card() ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
+	return ui.Column().Style(s.Padding(px(t, sp4)), s.Gap(px(t, sp3)), s.Radius(px(t, radiusCard)), s.BorderWidth(1), s.BorderColor(tok(t).Line))
 }
 
 // fillCard is a flat card on the subtle grey fill, without a border.
-func fillCard(c *ui.Context) ui.Element {
-	t := c.Theme()
-	return ui.Column(c).Padding(px(t, sp4)).Gap(px(t, sp3)).Radius(px(t, radiusCard)).Background(tok(t).Subtle)
+func fillCard() ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
+	return ui.Column().Style(s.Padding(px(t, sp4)), s.Gap(px(t, sp3)), s.Radius(px(t, radiusCard)), s.Background(tok(t).Subtle))
 }
 
 // collapsible is a section that folds: a header row (chevron, title, and
 // what trailing adds on the right, as a summary) that opens and closes
 // it, and fn below it while open.
-func collapsible(c *ui.Context, title string, open *bool, trailing, fn func()) ui.Element {
-	t := c.Theme()
+func collapsible(title string, open *ui.Signal[bool], trailing, fn func()) ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	root := ui.Column(c).Shrink(0)
+	root := ui.Column().Style(s.NoShrink(true))
 	root.Children(func() {
-		parts := ui.CollapsibleBase(c, open)
-		tr := parts.Trigger.Gap(px(t, sp2)).AlignItems(ui.Center).Padding(px(t, 6), px(t, 4)).Radius(px(t, radiusControl)).Label(title)
-		if tr.Hovered() {
-			tr.Background(k.Hover)
-		}
+		parts := ui.CollapsibleBase(open)
+		tr := parts.Trigger.Style(
+			s.Gap(px(t, sp2)),
+			s.Align(s.Center),
+			s.Padding(px(t, 6), px(t, 4)),
+			s.Radius(px(t, radiusControl)),
+			s.Hover(s.Background(k.Hover)),
+		).Label(title)
 		tr.Children(func() {
-			ui.Icon(c, icons.AltArrowRight.Linear).Size(px(t, 14), px(t, 14)).TextColor(k.Text2).Rotate(90 * parts.Progress())
-			ui.Text(c, title).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
+			ui.Icon(icons.AltArrowRight.Linear).Style(
+				s.Width(px(t, 14)), s.Height(px(t, 14)),
+				s.TextColor(k.Text2),
+				s.Rotate(func() float32 {
+					if open.Get() {
+						return 90
+					}
+					return 0
+				}),
+			)
+			ui.Text(title).Style(s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
 			if trailing != nil {
 				trailing()
 			}
 		})
-		// Apply a click now, in this build pass: callers often hand in a
-		// local copied from a map and store it back after this returns, so a
-		// click applied after the frame would land in a dead local and the
-		// section would never open or close.
-		tr.Changed()
-		if p := parts.Panel(fn); p.Valid() {
-			p.Gap(px(t, sp3)).Padding(px(t, sp2), px(t, 4), px(t, 4))
-		}
+		parts.Panel(func(p ui.Element) {
+			p.Style(s.Gap(px(t, sp3)), s.Padding(px(t, sp2), px(t, 4), px(t, 4)))
+			fn()
+		})
 	})
 	return root
 }
 
 // advanced is the fold a page keeps its less used settings in (Inboxly's
-// kit.Advanced): titled Advanced, closed until opened (*open, kept for the
+// kit.Advanced): titled Advanced, closed until opened (open, kept for the
 // run only); while closed its header says in a quiet line what the
 // settings in it are now (summary, "" for nothing), cut when short.
-func advanced(c *ui.Context, open *bool, summary string, body func()) ui.Element {
-	t := c.Theme()
+func advanced(open *ui.Signal[bool], summary string, body func()) ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	title := i18n.T("Advanced")
-	root := ui.Column(c).Shrink(0)
+	root := ui.Column().Style(s.NoShrink(true))
 	root.Children(func() {
-		parts := ui.CollapsibleBase(c, open)
-		tr := parts.Trigger.Gap(px(t, sp2)).AlignItems(ui.Center).Padding(px(t, 6), px(t, 4)).Radius(px(t, radiusControl)).Label(title)
-		if tr.Hovered() {
-			tr.Background(k.Hover)
-		}
-		closed := !*open
+		parts := ui.CollapsibleBase(open)
+		tr := parts.Trigger.Style(
+			s.Gap(px(t, sp2)),
+			s.Align(s.Center),
+			s.Padding(px(t, 6), px(t, 4)),
+			s.Radius(px(t, radiusControl)),
+			s.Hover(s.Background(k.Hover)),
+		).Label(title)
 		tr.Children(func() {
-			ui.Icon(c, icons.AltArrowRight.Linear).Size(px(t, 14), px(t, 14)).TextColor(k.Text2).Rotate(90 * parts.Progress())
+			ui.Icon(icons.AltArrowRight.Linear).Style(
+				s.Width(px(t, 14)), s.Height(px(t, 14)),
+				s.TextColor(k.Text2),
+				s.Rotate(func() float32 {
+					if open.Get() {
+						return 90
+					}
+					return 0
+				}),
+			)
 			// The title keeps its room; the summary is cut first.
-			ui.Text(c, title).FontWeight(600).SingleLine().Shrink(0)
-			if closed && summary != "" {
-				truncText(c, summary).FontSize(px(t, fsCaption)).TextColor(k.Text3).Shrink(1).Grow(1)
-			} else {
-				ui.Box(c).Grow(1)
-			}
+			ui.Text(title).Style(s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
+			ui.Show(func() bool { return !open.Get() && summary != "" }, func() {
+				truncText(summary).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.Shrink(1), s.Grow(1))
+			}, func() {
+				ui.Box().Style(s.Grow(1))
+			})
 		})
-		tr.Changed() // as collapsible: the click applies in this pass
-		if p := parts.Panel(body); p.Valid() {
-			p.Gap(px(t, sp3)).Padding(px(t, sp2), px(t, 4), px(t, 4))
-		}
+		parts.Panel(func(p ui.Element) {
+			p.Style(s.Gap(px(t, sp3)), s.Padding(px(t, sp2), px(t, 4), px(t, 4)))
+			body()
+		})
 	})
 	return root
 }
@@ -151,23 +176,25 @@ func onOff(name string, on bool) string {
 
 // formRow is a setting: its name, a ⓘ with what it does (info, "" for
 // none), and its control on the right.
-func formRow(c *ui.Context, key, title, info string, control func()) {
-	t := c.Theme()
+func formRow(key, title, info string, control func()) {
+	c := ui.Current()
+	t := curTheme(c)
 	// The control goes under the name when both do not fit on a line.
-	ui.Row(c.Key(key)).Wrap().GapX(px(t, sp4)).GapY(px(t, 6)).AlignItems(ui.Center).MinHeight(px(t, 32)).Children(func() {
-		ui.Row(c).Grow(1).Basis(px(t, 160)).MinWidth(px(t, 120)).Gap(px(t, 6)).AlignItems(ui.Start).Children(func() {
-			labelTip(c, ui.Text(c, title).MinWidth(0), title, t.FontSize, 400, info)
+	ui.Row().Key(key).Style(s.Wrap(true), s.GapX(px(t, sp4)), s.GapY(px(t, 6)), s.Align(s.Center), s.MinHeight(px(t, 32))).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Basis(px(t, 160)), s.MinWidth(px(t, 120)), s.Gap(px(t, 6)), s.Align(s.Start)).Children(func() {
+			labelTip(ui.Text(title).Style(s.MinWidth(0)), title, t.FontSize, 400, info)
 		})
-		ui.Row(c).Wrap().Gap(px(t, sp2)).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(control)
+		ui.Row().Style(s.Wrap(true), s.Gap(px(t, sp2)), s.Align(s.Center), s.Shrink(1), s.MinWidth(0)).Children(control)
 	})
 }
 
 // fieldInfo is a labelled control with a ⓘ beside its label.
-func fieldInfo(c *ui.Context, label, info string, control func()) {
-	t := c.Theme()
-	ui.Column(c).Gap(px(t, 6)).Children(func() {
-		ui.Row(c).Gap(px(t, 6)).AlignItems(ui.Start).Children(func() {
-			labelTip(c, ui.Text(c, label).MinWidth(0), label, t.FontSize, 400, info)
+func fieldInfo(label, info string, control func()) {
+	c := ui.Current()
+	t := curTheme(c)
+	ui.Column().Style(s.Gap(px(t, 6))).Children(func() {
+		ui.Row().Style(s.Gap(px(t, 6)), s.Align(s.Start)).Children(func() {
+			labelTip(ui.Text(label).Style(s.MinWidth(0)), label, t.FontSize, 400, info)
 		})
 		control()
 	})
@@ -175,20 +202,21 @@ func fieldInfo(c *ui.Context, label, info string, control func()) {
 
 // searchField is a text input with a magnifier before its text. It is
 // as wide as its row allows, up to maxW (0: no limit); the input is
-// returned for Changed, Label…
-func searchField(c *ui.Context, key string, value *string, placeholder string, maxW float32) ui.Element {
-	t := c.Theme()
+// returned for OnChange, Label…
+func searchField(key string, value *ui.Signal[string], placeholder string, maxW float32) *ui.TextInputElement {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	var in ui.Element
-	box := ui.Row(c.Key(key + "-box")).Grow(1).Shrink(1).Basis(0).MinWidth(px(t, 120)).AlignItems(ui.Stretch)
+	var in *ui.TextInputElement
+	box := ui.Row().Key(key+"-box").Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.MinWidth(px(t, 120)), s.Align(s.Stretch))
 	if maxW > 0 {
-		box.MaxWidth(maxW)
+		box.Style(s.MaxWidth(maxW))
 	}
 	box.Children(func() {
-		in = ui.TextInput(c.Key(key), value).Placeholder(placeholder).Label(placeholder).Grow(1).MinWidth(0).
-			Padding(t.Space(1.5), t.Space(2.5), t.Space(1.5), px(t, 30))
-		ui.Column(c).Absolute().Left(0).Top(0).Bottom(0).Width(px(t, 30)).Center().PassThrough().Children(func() {
-			ui.Icon(c, icons.Magnifer.Linear).Size(px(t, 14), px(t, 14)).TextColor(k.Text3)
+		in = ui.TextInput(value).Placeholder(placeholder)
+		in.Key(key).Label(placeholder).Style(s.Grow(1), s.MinWidth(0), s.Padding(t.Space(1.5), t.Space(2.5), t.Space(1.5), px(t, 30)))
+		ui.Column().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Bottom(0), s.Width(px(t, 30)), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+			ui.Icon(icons.Magnifer.Linear).Style(s.Width(px(t, 14)), s.Height(px(t, 14)), s.TextColor(k.Text3))
 		})
 	})
 	return in
@@ -196,17 +224,18 @@ func searchField(c *ui.Context, key string, value *string, placeholder string, m
 
 // emptyState is a page's or a list's empty state: a large icon, a title,
 // a line of text and actions (one primary at most).
-func emptyState(c *ui.Context, ic icons.Icon, title, body string, actions func()) ui.Element {
-	t := c.Theme()
+func emptyState(ic icons.Icon, title, body string, actions func()) ui.Element {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
-	return ui.Column(c).Grow(1).Center().Gap(px(t, sp2)).Padding(px(t, sp6)).Children(func() {
-		ui.Icon(c, ic.Linear).Size(px(t, 36), px(t, 36)).TextColor(k.Text3)
-		ui.Text(c, title).FontSize(px(t, fsSection)).FontWeight(600).TextAlign(ui.Center)
+	return ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(px(t, sp2)), s.Padding(px(t, sp6))).Children(func() {
+		ui.Icon(ic.Linear).Style(s.Width(px(t, 36)), s.Height(px(t, 36)), s.TextColor(k.Text3))
+		ui.Text(title).Style(s.FontSize(px(t, fsSection)), s.FontWeight(600), s.TextAlign(s.Center))
 		if body != "" {
-			ui.Text(c, body).TextColor(k.Text2).TextAlign(ui.Center).MaxWidth(px(t, 420))
+			ui.Text(body).Style(s.TextColor(k.Text2), s.TextAlign(s.Center), s.MaxWidth(px(t, 420)))
 		}
 		if actions != nil {
-			ui.Row(c).Gap(px(t, sp2)).Wrap().Justify(ui.Center).Margin(px(t, sp2), 0, 0).Children(actions)
+			ui.Row().Style(s.Gap(px(t, sp2)), s.Wrap(true), s.Justify(s.Center), s.Margin(px(t, sp2), 0, 0)).Children(actions)
 		}
 	})
 }

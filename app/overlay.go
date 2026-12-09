@@ -63,8 +63,10 @@ func (m overlayMode) String() string {
 // overlayState is the overlay's window and what it shows.
 type overlayState struct {
 	ov struct {
-		win   *mygo.Window
-		shown bool // it shows (or should: the tests have no window)
+		win        *mygo.Window
+		tickCancel func()        // cancels the next periodic overlay tick
+		frameLoop  *ui.FrameLoop // drives overlay motion frames in 1.0
+		shown      bool          // it shows (or should: the tests have no window)
 		// visible: the window is on screen; it stays while it fades out.
 		visible bool
 		mode    overlayMode
@@ -124,7 +126,7 @@ type overlayState struct {
 		// The answer card's (overlay_card.go): how far its text scrolls,
 		// and whose text that is; the bubble whose Copy shows its mark,
 		// bubbleSeq numbering the copies for their timers.
-		cardScroll    ui.ScrollState
+		cardScroll    *ui.ScrollState
 		cardScrollKey string
 		bubbleCopied  string
 		bubbleSeq     int
@@ -234,6 +236,7 @@ func (a *app) overlaySync() {
 	defer a.syncLangMenu() // overlay_lang.go: the language menu follows the card
 	if !a.overlayNative() {
 		a.ov.passThrough = pass
+		a.bumpOverlay()
 		return // tests: the state is enough
 	}
 	if a.ov.win == nil {
@@ -260,7 +263,7 @@ func (a *app) overlaySync() {
 		a.ov.win.SetContentBounds(frame)
 	}
 	a.syncOverlayMaterial()
-	a.ov.win.Invalidate()
+	a.bumpOverlay()
 	if !was {
 		showFloating(a.ov.win, frame.X, frame.Y)
 	}
@@ -342,17 +345,23 @@ func (a *app) overlayRestyle() {
 	a.ov.w, a.ov.h, a.ov.frame = w, h, frame
 	a.syncLangMenu()
 	if a.ov.win == nil {
+		a.bumpOverlay()
 		return
 	}
 	if moved {
 		a.ov.win.SetContentBounds(frame)
 	}
 	a.syncOverlayMaterial()
-	a.ov.win.Invalidate()
+	a.bumpOverlay()
 }
 
 // closeOverlay destroys the window (quit).
 func (a *app) closeOverlay() {
+	if a.ov.tickCancel != nil {
+		a.ov.tickCancel()
+		a.ov.tickCancel = nil
+	}
+	a.ov.frameLoop = nil
 	a.closeLangWindow()
 	if a.ov.win != nil {
 		a.ov.win.Destroy()

@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
@@ -127,9 +128,9 @@ func (a *app) usedByLines(keys string) []string {
 }
 
 // usedByView is the recorder's warning: the lines of usedByLines.
-func (a *app) usedByView(c *ui.Context, keys string) {
+func (a *app) usedByView(keys string) {
 	for _, s := range a.usedByLines(keys) {
-		warnLine(c, s)
+		warnLine(s)
 	}
 }
 
@@ -215,7 +216,8 @@ func (a *app) conflictKeys(c shortcuts.Conflict) string {
 // shortcutPromptDialog is the prompt: the keys, the other app and its
 // function; Change shortcut (the feature's page), Open <app> settings
 // (its manifest's link, when it has one), Ignore.
-func (a *app) shortcutPromptDialog(c *ui.Context) {
+func (a *app) shortcutPromptDialog() {
+	c := ui.Current()
 	if a.scPrompt == nil || a.ob.open {
 		return
 	}
@@ -223,35 +225,40 @@ func (a *app) shortcutPromptDialog(c *ui.Context) {
 	cf := *a.scPrompt
 	other := familyAppName(cf.Other)
 	link := cf.Other.Links[registry.LinkShortcuts]
-	open := true
-	modal(c.Key("sc-prompt"), &open, func() {
-		ui.Text(c, i18n.T("Shortcut used by another app")).Bold()
-		ui.Text(c, i18n.T("%s is also the %s shortcut in %s. Pressing it will trigger both apps.",
-			a.conflictKeys(cf), familyFunction(cf.Theirs), other)).Width(px(t, 380))
-		ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-			if ghostButton(c.Key("sc-prompt-ignore"), i18n.T("Ignore")).Clicked() {
+	openSig := ui.NewSignal(true)
+	ui.Effect(func() {
+		if !openSig.Get() && a.scPrompt != nil { // Escape: as Ignore
+			a.answerPrompt()
+		}
+	})
+	modal(openSig, func() {
+		ui.Text(i18n.T("Shortcut used by another app")).Style(style.FontWeight(style.Bold))
+		ui.Text(i18n.T("%s is also the %s shortcut in %s. Pressing it will trigger both apps.",
+			a.conflictKeys(cf), familyFunction(cf.Theirs), other)).Style(style.Width(px(t, 380)))
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
+			ghostButton(i18n.T("Ignore")).Key("sc-prompt-ignore").OnClick(func() {
 				a.answerPrompt()
+			})
+			if link != "" {
+				ui.Button(i18n.T("Open %s settings", other)).Key("sc-prompt-other").OnClick(func() {
+					a.answerPrompt()
+					a.openLink(link)
+				})
 			}
-			if link != "" && ui.Button(c.Key("sc-prompt-other"), i18n.T("Open %s settings", other)).Clicked() {
-				a.answerPrompt()
-				a.openLink(c, link)
-			}
-			if primaryButton(c.Key("sc-prompt-change"), i18n.T("Change shortcut")).AutoFocus().Clicked() {
+			primaryButton(i18n.T("Change shortcut")).Key("sc-prompt-change").AutoFocus().OnClick(func() {
 				feature, _ := shortcutOf(cf.Mine.ID)
 				a.answerPrompt()
 				a.navigate(featurePath(feature))
-			}
+			})
 		})
 	})
-	if !open && a.scPrompt != nil { // Escape: as Ignore
-		a.answerPrompt()
-	}
 }
 
 // openLink opens a URL with the system (another app's deep link).
-func (a *app) openLink(c *ui.Context, u string) {
+func (a *app) openLink(u string) {
+	c := ui.Current()
 	if a.win == nil {
-		c.Services().OpenURL(u)
+		c.OpenURL(u)
 		return
 	}
 	go mygo.Shell.OpenExternal(u)

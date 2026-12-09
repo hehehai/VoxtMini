@@ -272,7 +272,8 @@ var fbFailures = []fbFailure{
 		f.a.modelStatus[models.LLMFast] = models.Status{Total: 1, Err: errors.New("connection reset")}
 		f.a.navigate(modelsPath)
 		f.a.mdTab = 1
-		f.tt.SetSize(1100, 4000)
+		f.a.bump()
+		f.tt.Resize(1100, 4000)
 	}},
 	{"crash", codeCrash, kindCrash, "Crash card", func(t *testing.T, f *fbTest) {
 		path := filepath.Join(t.TempDir(), crashlog.CrashFile)
@@ -284,6 +285,7 @@ var fbFailures = []fbFailure{
 		f.a.navigate("/history")
 		f.frames()
 		f.a.hist.err = "database is locked"
+		f.a.bump()
 	}},
 }
 

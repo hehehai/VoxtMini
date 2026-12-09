@@ -21,14 +21,14 @@ import (
 // or service of key, named name.
 func (a *app) hideMenu(m *ui.Menu, key, name string) {
 	if a.prefs.Models.IsHidden(key) {
-		if m.Item(i18n.T("Show")).Chosen() {
+		m.Item(i18n.T("Show")).OnClick(func() {
 			a.setHidden(key, name, false)
-		}
+		})
 		return
 	}
-	if m.Item(i18n.T("Hide")).Chosen() {
+	m.Item(i18n.T("Hide")).OnClick(func() {
 		a.setHidden(key, name, true)
-	}
+	})
 }
 
 // setHidden hides or shows the model or service of key; hiding says

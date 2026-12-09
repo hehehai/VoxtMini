@@ -49,7 +49,7 @@ func entryIDs(t *testing.T, a *app) []string {
 // openHistSettings shows History and opens the dialog with its button.
 func openHistSettings(t *testing.T, a *app, tt *ui.Tester) {
 	t.Helper()
-	tt.SetSize(windowWidth, 1000)
+	tt.Resize(windowWidth, 1000)
 	a.navigate("/history")
 	click(t, tt, "History settings")
 	if !a.histSet.open || !hasExact(tt, "Storage location") {
@@ -143,7 +143,7 @@ func TestHistoryCleanupAsks(t *testing.T) {
 	if !has(tt, "Delete 1 entry now?") {
 		t.Fatalf("on again: %q", firstTexts(tt))
 	}
-	tt.KeyDown(ui.KeyEscape)
+	tt.Key(0, ui.KeyEscape)
 	frames(tt)
 	if a.histSet.pruneAsk || !a.settings.Get().History.CleanupOff || a.histSet.cleanOn {
 		t.Errorf("escape: ask %v, %+v, switch %v", a.histSet.pruneAsk, a.settings.Get().History, a.histSet.cleanOn)
@@ -230,7 +230,7 @@ func TestHistoryRecordingsFolder(t *testing.T) {
 	a.lib.close()
 	os.Rename(ext, ext+"-away")
 	b, _, tt := newTestAppIn(t, dir)
-	tt.SetSize(windowWidth, 1000)
+	tt.Resize(windowWidth, 1000)
 	if b.lib.store.History().AudioDir() != def || b.histSet.audioMissing != ext {
 		t.Fatalf("missing: in use %s, missing %q", b.lib.store.History().AudioDir(), b.histSet.audioMissing)
 	}
@@ -274,6 +274,7 @@ func TestHistoryExportAndDelete(t *testing.T) {
 	}
 	// The Translate tab's: none.
 	a.hist.tab = 1
+	a.bump()
 	frames(tt)
 	click(t, tt, "All recordings")
 	click(t, tt, "Translate only")

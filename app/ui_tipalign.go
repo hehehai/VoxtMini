@@ -18,6 +18,7 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,16 +81,15 @@ func glyphMiddle(t *ui.Theme, label string, size float32, weight int) float32 {
 	return b - share*size
 }
 
-// firstBaseline shapes a sample of k's script followed by an empty inline
-// object, which stands on the baseline: its top is the baseline (0: none).
+// firstBaseline shapes a sample of k's script and returns its first line's baseline.
 func firstBaseline(k baselineKey) float32 {
 	sample := "H"
 	if k.cjk {
 		sample = "中"
 	}
-	l := ui.ShapeRichText([]ui.Span{{Text: sample}, {Text: "￼", ObjectWidth: 1}}, ui.Font{Family: k.family, Size: k.size, Weight: k.weight}, 0)
-	if o := l.Objects(); len(o) == 1 {
-		return o[0].Rect.Y
+	l := ui.ShapeText(sample, style.Of(style.Font(k.family), style.FontSize(k.size), style.FontWeight(style.Weight(k.weight))), 0)
+	if len(l.Lines) > 0 {
+		return l.Lines[0].Baseline
 	}
 	return 0
 }
@@ -100,8 +100,7 @@ func lineHeight(k baselineKey) float32 {
 	if k.cjk {
 		sample = "中"
 	}
-	_, h := ui.ShapeText(sample, ui.Font{Family: k.family, Size: k.size, Weight: k.weight}, 0).Size()
-	return h
+	return ui.ShapeText(sample, style.Of(style.Font(k.family), style.FontSize(k.size), style.FontWeight(style.Weight(k.weight))), 0).Height
 }
 
 // hasCJK reports whether s holds Chinese, Japanese or Korean letters,
@@ -126,11 +125,12 @@ func tipMargins(t *ui.Theme, label string, size float32, weight int) (text, tip 
 // labelTip gives text, a label's text just built in a row aligned at the
 // start, and the ⓘ it builds after it (none for an empty tip) their top
 // margins (tipMargins). size and weight are text's font's.
-func labelTip(c *ui.Context, text ui.Element, label string, size float32, weight int, tip string) ui.Element {
+func labelTip(text ui.Element, label string, size float32, weight int, tip string) ui.Element {
+	c := ui.Current()
 	if tip == "" {
 		return ui.Element{}
 	}
-	tm, im := tipMargins(c.Theme(), label, size, weight)
-	text.Margin(tm, 0, 0, 0)
-	return infoTip(c, tip).Margin(im, 0, 0, 0)
+	tm, im := tipMargins(curTheme(c), label, size, weight)
+	text.Style(style.Margin(tm, 0, 0, 0))
+	return infoTip(tip).Style(style.Margin(im, 0, 0, 0))
 }

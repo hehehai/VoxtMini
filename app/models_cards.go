@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/actnow"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -25,8 +26,9 @@ import (
 // its series and size. The one button is what its state needs
 // (Download, Cancel, Use it); the rest is in ⋯ and the context menu.
 // Dimmed while hidden.
-func (a *app) modelCard(c *ui.Context, m models.Model) {
-	t := c.Theme()
+func (a *app) modelCard(m models.Model) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	st := a.modelStatus[m.ID]
 	hidden := a.prefs.Models.IsHidden(m.ID)
@@ -35,40 +37,40 @@ func (a *app) modelCard(c *ui.Context, m models.Model) {
 	if m.Kind == models.LLM {
 		ic = icons.ChatRoundLine
 	}
-	el := card(c.Key("model-" + m.ID))
+	el := card().Key("model-card-" + m.ID)
 	if hidden {
-		el.Opacity(0.6)
+		el.Style(s.Opacity(0.6))
 	}
 	el.ContextMenu(func(mn *ui.Menu) { a.modelMenu(mn, m, st) })
 	el.Children(func() {
-		ui.Row(c).Gap(px(t, sp3)).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, ic.Linear).Size(px(t, 20), px(t, 20)).TextColor(k.Text2).Shrink(0).Margin(px(t, 1), 0, 0, 0)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 2)).Children(func() {
+		ui.Row().Style(s.Gap(px(t, sp3)), s.Align(s.Start)).Children(func() {
+			ui.Icon(ic.Linear).Style(s.Width(px(t, 20)), s.Height(px(t, 20)), s.TextColor(k.Text2), s.NoShrink(true), s.Margin(px(t, 1), 0, 0, 0))
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(px(t, 2))).Children(func() {
 				// The name, its marks, then its chips (they wrap under it in a
 				// narrow window rather than cut the name).
-				ui.Row(c).Gap(px(t, sp2)).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Text(c, name).FontWeight(600)
+				ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					ui.Text(name).Style(s.FontWeight(600))
 					if fam := modelFamilyText(m, st); fam != "" && !modelFamilyBusy(st) {
 						mark := icons.UsersGroupRounded
 						if !st.Downloading && !st.OnDisk && st.DeletedBy != "" {
 							mark = icons.TrashBinMinimalistic
 						}
-						iconMark(c.Key("family"), mark, k.Text2, fam)
+						iconMark(mark, k.Text2, fam)
 					}
 					if mem, ok := a.modelMem[m.ID]; ok && st.Installed { // models_memory.go
 						text := modelMemText(mem)
-						ui.Box(c.Key("loaded")).Size(px(t, 16), px(t, 16)).Center().Label(text).Tooltip(text).Shrink(0).Children(func() {
-							statusDot(c, k.Accent)
+						ui.Box().Key("loaded").Style(s.Width(px(t, 16)), s.Height(px(t, 16)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Label(text).Tooltip(text).Children(func() {
+							statusDot(k.Accent)
 						})
 					}
-					modelChips(c, m, st, hidden)
+					modelChips(m, st, hidden)
 				})
-				truncText(c, uitext.ModelAbout(m.ID))
-				truncText(c.Key("series"), modelSeriesText(m, st)).FontSize(px(t, fsCaption)).TextColor(k.Text2)
+				truncText(uitext.ModelAbout(m.ID))
+				truncText(modelSeriesText(m, st)).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2))
 			})
-			ui.Row(c.Key("actions")).Gap(px(t, sp2)).Shrink(0).AlignItems(ui.Center).Children(func() {
-				a.modelActions(c, m, st)
-				moreMenu(c.Key("more"), i18n.T("More actions for %s", name), func(mn *ui.Menu) { a.modelMenu(mn, m, st) })
+			ui.Row().Key("actions").Style(s.Gap(px(t, sp2)), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				a.modelActions(m, st)
+				moreMenu(i18n.T("More actions for %s", name), func(mn *ui.Menu) { a.modelMenu(mn, m, st) }).Key("more")
 			})
 		})
 		if st.Downloading {
@@ -76,16 +78,16 @@ func (a *app) modelCard(c *ui.Context, m models.Model) {
 			if st.Total > 0 {
 				frac = float64(st.Done) / float64(st.Total)
 			}
-			ui.Progress(c, frac).Label(i18n.T("Downloading %s", name))
+			ui.ProgressBar(frac).Label(i18n.T("Downloading %s", name))
 		}
 		if st.Err != nil && !st.Downloading {
 			msg, more := uitext.DownloadErrorText(st.Err)
-			notice(c, "model-err", noticeError, msg, more, func() {
-				a.reportLink(c, failure{key: m.ID, title: i18n.T("The download failed"), code: codeModel, kind: kindModelDownload,
+			notice("model-err", noticeError, msg, more, func() {
+				a.reportLink(failure{key: m.ID, title: i18n.T("The download failed"), code: codeModel, kind: kindModelDownload,
 					where: "Models › Model card", message: st.Err.Error()})
-				if ui.Button(c.Key("retry"), i18n.T("Try again")).Clicked() {
+				ui.Button(i18n.T("Try again")).Key("retry").OnClick(func() {
 					a.downloadModel(m.ID)
-				}
+				})
 			}, nil)
 		}
 	})
@@ -115,9 +117,9 @@ func modelFamilyBusy(st models.Status) bool {
 // what it downloaded or the model, hiding it.
 func (a *app) modelMenu(mn *ui.Menu, m models.Model, st models.Status) {
 	if st.Installed && modelKnobs(m.ID) != nil {
-		if mn.Item(i18n.T("Settings")).Chosen() {
+		mn.Item(i18n.T("Settings")).OnClick(func() {
 			a.openModelSettings(m.ID) // models_settings_view.go
-		}
+		})
 	}
 	switch {
 	case st.Installed:
@@ -125,32 +127,33 @@ func (a *app) modelMenu(mn *ui.Menu, m models.Model, st models.Status) {
 		if m.Borrowed { // the files are the other app's: VoxtMini lets go of it
 			label = i18n.T("Remove")
 		}
-		if mn.Item(label).Disabled(a.modelDeciding == m.ID).Chosen() {
+		mn.Item(label).Disabled(a.modelDeciding == m.ID).OnClick(func() {
 			a.askDeleteModel(m.ID) // models_delete.go
-		}
+		})
 	case !st.Downloading && !m.Borrowed && !st.OnDisk && st.Done > 0 && st.Elsewhere == "":
-		if mn.Item(i18n.T("Delete the partial download")).Chosen() {
+		mn.Item(i18n.T("Delete the partial download")).OnClick(func() {
 			a.deleteModel(m.ID, fammodels.ThisApp)
-		}
+		})
 	}
 	a.hideMenu(mn, m.ID, uitext.ModelName(m.ID)) // models_hide.go
 }
 
 // modelChips are the chips after a model's name: Recommended,
 // Experimental, Hidden, and Installed.
-func modelChips(c *ui.Context, m models.Model, st models.Status, hidden bool) {
-	k := tok(c.Theme())
+func modelChips(m models.Model, st models.Status, hidden bool) {
+	c := ui.Current()
+	k := tok(curTheme(c))
 	if m.Recommended {
-		tagChip(c, i18n.T("Recommended"))
+		tagChip(i18n.T("Recommended"))
 	}
 	if m.Experimental {
-		tagChip(c, i18n.T("Experimental")).Tooltip(i18n.T("VoxtMini should run it, but it was not yet checked on a Mac. Tell us how it works."))
+		tagChip(i18n.T("Experimental")).Tooltip(i18n.T("VoxtMini should run it, but it was not yet checked on a Mac. Tell us how it works."))
 	}
 	if hidden {
-		tagChip(c, i18n.T("Hidden"))
+		tagChip(i18n.T("Hidden"))
 	}
 	if st.Installed {
-		statusMark(c, icons.CheckCircle, k.Success, i18n.T("Installed")).Shrink(0)
+		statusMark(icons.CheckCircle, k.Success, i18n.T("Installed")).Style(s.NoShrink(true))
 	}
 }
 
@@ -220,17 +223,19 @@ func modelMemText(b int64) string {
 // modelActions is a card's button for the model's state: Cancel while
 // it downloads, Use it for another app's model on this Mac, Download (or
 // Resume, Download again) before it is installed; none once installed.
-func (a *app) modelActions(c *ui.Context, m models.Model, st models.Status) {
+func (a *app) modelActions(m models.Model, st models.Status) {
 	name := uitext.ModelName(m.ID)
 	switch {
 	case st.Downloading:
-		if ui.Button(c.Key("cancel"), i18n.T("Cancel")).Label(i18n.T("Cancel downloading %s", name)).Clicked() {
+		ui.Button(i18n.T("Cancel")).Key("cancel").Label(i18n.T("Cancel downloading %s", name)).OnClick(func() {
 			a.cancelModel(m.ID)
-		}
+		})
 	case st.Installed:
 	case m.Borrowed || st.OnDisk: // another app's on this Mac: VoxtMini's once used
-		if st.OnDisk && ui.Button(c.Key("use"), i18n.T("Use it")).Label(i18n.T("Use %s", name)).Clicked() {
-			a.useModel(m.ID)
+		if st.OnDisk {
+			ui.Button(i18n.T("Use it")).Key("use").Label(i18n.T("Use %s", name)).OnClick(func() {
+				a.useModel(m.ID)
+			})
 		}
 	default:
 		elsewhere := st.Elsewhere != ""
@@ -241,8 +246,10 @@ func (a *app) modelActions(c *ui.Context, m models.Model, st models.Status) {
 		case st.Done > 0 && !elsewhere:
 			label = i18n.T("Resume")
 		}
-		if st.Err == nil && secondaryIconButton(c.Key("download"), icons.DownloadMinimalistic, label).Label(i18n.T("Download %s", name)).Disabled(elsewhere).Clicked() { // a failure: the notice's Try again
-			a.downloadModel(m.ID)
+		if st.Err == nil { // a failure: the notice's Try again
+			secondaryIconButton(icons.DownloadMinimalistic, label).Key("download").Label(i18n.T("Download %s", name)).Disabled(elsewhere).OnClick(func() {
+				a.downloadModel(m.ID)
+			})
 		}
 	}
 }

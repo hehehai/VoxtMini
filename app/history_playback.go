@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/audio"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/store"
@@ -77,6 +78,7 @@ func (a *app) toggleRecording(e store.Entry) {
 			r.p.Play()
 			a.tickRecording()
 		}
+		a.bump()
 		return
 	}
 	a.stopRecording()
@@ -137,8 +139,9 @@ func (a *app) tickRecording() {
 
 // recordingRow is the play button, the progress and the times of e's
 // recording (an entry with one).
-func (a *app) recordingRow(c *ui.Context, e store.Entry) {
-	t := c.Theme()
+func (a *app) recordingRow(e store.Entry) {
+	c := ui.Current()
+	t := curTheme(c)
 	k := tok(t)
 	r := &a.hist.play
 	var pos, dur time.Duration
@@ -152,12 +155,14 @@ func (a *app) recordingRow(c *ui.Context, e store.Entry) {
 	if dur > 0 {
 		frac = min(1, float64(pos)/float64(dur))
 	}
-	ui.Row(c.Key("hist-play")).Gap(px(t, sp3)).AlignItems(ui.Center).Children(func() {
-		if playButton(c.Key("hist-play-btn"), r.playing(e.ID), false, 28).Clicked() && !r.opening {
-			a.toggleRecording(e)
-		}
-		ui.Progress(c, frac).Label(i18n.T("Recording")).Grow(1).MinWidth(0)
-		ui.Text(c, clockTime(pos)+" / "+clockTime(dur)).FontSize(px(t, fsCaption)).TextColor(k.Text2).Shrink(0)
+	ui.Row().Key("hist-play").Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {
+		playButton(r.playing(e.ID), false, 28).Key("hist-play-btn").OnClick(func() {
+			if !r.opening {
+				a.toggleRecording(e)
+			}
+		})
+		ui.ProgressBar(frac).Label(i18n.T("Recording")).Style(style.Grow(1), style.MinWidth(0))
+		ui.Text(clockTime(pos)+" / "+clockTime(dur)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.NoShrink(true))
 	})
 }
 

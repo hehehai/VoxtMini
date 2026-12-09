@@ -18,7 +18,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 
 	// MyGo's own strings (a text field's menu, a dialog's buttons) in
 	// Chinese, when the app shows it (showLanguage).
@@ -112,7 +111,7 @@ func main() {
 	// daily check finds shows as a card at the foot of the sidebar
 	// (updateFound), and installs only when the user says so, unless they
 	// turn on Settings → About → Install updates automatically.
-	mygo.Use(native.New(updater.Options{Found: a.updateFound}))
+	mygo.Use(updater.New(updater.Options{Found: a.updateFound}))
 	a.upd, a.bundleStale = pluginUpdates{}, h.stale
 	a.connectUpdates() // updates.go
 	a.startFamily()    // family.go: the manifest, the other ActNow apps, the first start's migration

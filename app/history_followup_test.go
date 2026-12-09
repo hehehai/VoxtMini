@@ -24,7 +24,7 @@ func TestHistoryFollowUp(t *testing.T) {
 	chat := &fakeChat{}
 	chat.set("Thursday afternoon.", 0)
 	a.local = withChat(readyLocal(), chat)
-	tt.SetSize(1200, 1600) // the whole details panel in view
+	tt.Resize(1200, 1600) // the whole details panel in view
 	a.navigate("/history")
 	click(t, tt, "Let's move the design review to Thursday afternoon.")
 	if !has(tt, "Follow-up questions") || !a.hist.ask.loaded {
@@ -87,7 +87,7 @@ func TestHistoryFollowUpFails(t *testing.T) {
 	chat := &fakeChat{}
 	chat.set("", 400)
 	a.local = withChat(readyLocal(), chat)
-	tt.SetSize(1200, 1600) // the whole details panel in view
+	tt.Resize(1200, 1600) // the whole details panel in view
 	a.navigate("/history")
 	click(t, tt, "Let's move the design review to Thursday afternoon.")
 	askIn(t, a, tt, "When?")
@@ -105,7 +105,7 @@ func TestHistoryFollowUpNoModel(t *testing.T) {
 	a, _, tt := newTestApp(t)
 	seedHistory(t, a)
 	a.local = &fakeLocal{ASRP: &fakeTranscriptions{}}
-	tt.SetSize(1200, 1600) // the whole details panel in view
+	tt.Resize(1200, 1600) // the whole details panel in view
 	a.navigate("/history")
 	click(t, tt, "Let's move the design review to Thursday afternoon.")
 	if !has(tt, "Rewrite has no language model to answer with.") || tt.HasText("Ask") {
@@ -139,7 +139,7 @@ func snapshotFollowUps(a *app, tt *ui.Tester, save func(string)) {
 	}
 	save("history-detail-play")
 	frames(tt)
-	tt.Scroll(700, 300, 0, 370) // the details panel, to its end
+	tt.Scroll(ui.Point{X: 700, Y: 300}, 0, 370) // the details panel, to its end
 	save("history-detail-followup")
 	a.closeEntry()
 	a.hist.play.open = nil

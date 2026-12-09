@@ -13,6 +13,7 @@ import (
 	"context"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/models"
@@ -118,86 +119,104 @@ func (a *app) useModel(id string) {
 }
 
 // modelDeleteDialogs are the confirmations of a deletion.
-func (a *app) modelDeleteDialogs(c *ui.Context) {
-	a.modelDeleteDialog(c)
-	a.modelSharedDialog(c)
+func (a *app) modelDeleteDialogs() {
+	a.modelDeleteDialog()
+	a.modelSharedDialog()
 }
 
 // modelDeleteDialog confirms deleting a model no other app uses.
-func (a *app) modelDeleteDialog(c *ui.Context) {
-	t := c.Theme()
-	open := a.modelAsk != ""
+func (a *app) modelDeleteDialog() {
+	c := ui.Current()
+	t := curTheme(c)
+	if a.modelAsk == "" {
+		return
+	}
 	id := a.modelAsk
-	modal(c.Key("model-ask-delete"), &open, func() {
+	openSig := ui.NewSignal(true)
+	ui.Watch(openSig.Get, func(v, _ bool) {
+		if !v && a.modelAsk != "" {
+			a.modelAsk = ""
+			a.bump()
+		}
+	})
+	modal(openSig, func() {
 		m, _ := models.Lookup(id)
 		free := a.modelAskFree
 		if free <= 0 {
 			free = m.Size()
 		}
-		ui.Text(c, i18n.T("Delete %s?", uitext.ModelName(id))).Bold()
-		ui.Text(c, i18n.T("This frees %s. You can download it again later.", uitext.HumanBytes(free))).Width(px(t, 380))
-		ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-			if ui.Button(c.Key("model-ask-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+		ui.Text(i18n.T("Delete %s?", uitext.ModelName(id))).Style(s.FontWeight(s.Bold))
+		ui.Text(i18n.T("This frees %s. You can download it again later.", uitext.HumanBytes(free))).Style(s.Width(px(t, 380)))
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Justify(s.End)).Children(func() {
+			ui.Button(i18n.T("Cancel")).Key("model-ask-cancel").AutoFocus().OnClick(func() {
 				a.modelAsk = ""
-			}
-			if recordButton(c.Key("model-ask-ok"), i18n.T("Delete")).Label(i18n.T("Delete %s", uitext.ModelName(id))).Clicked() {
+				a.bump()
+			})
+			recordButton(i18n.T("Delete")).Key("model-ask-del").Label(i18n.T("Delete %s", uitext.ModelName(id))).OnClick(func() {
 				a.modelAsk = ""
 				a.deleteModel(id, fammodels.ThisApp)
-			}
+				a.bump()
+			})
 		})
 	})
-	if !open && a.modelAsk != "" {
-		a.modelAsk = ""
-	}
 }
 
 // modelSharedDialog confirms deleting a model other apps use too (spec
 // §7.10.3): Remove from VoxtMini (the default) keeps its files; Delete for
 // all apps… asks again, then deletes them.
-func (a *app) modelSharedDialog(c *ui.Context) {
-	t := c.Theme()
+func (a *app) modelSharedDialog() {
+	c := ui.Current()
+	t := curTheme(c)
 	sd := a.modelShared
-	open := sd != nil
-	modal(c.Key("model-ask-shared"), &open, func() {
-		if sd == nil {
-			return
+	if sd == nil {
+		return
+	}
+	openSig := ui.NewSignal(true)
+	ui.Watch(openSig.Get, func(v, _ bool) {
+		if !v && a.modelShared != nil {
+			a.modelShared = nil
+			a.bump()
 		}
+	})
+	modal(openSig, func() {
 		name, apps, size := uitext.ModelName(sd.id), uitext.Names(sd.apps), uitext.HumanBytes(sd.bytes)
 		if sd.forAll {
-			ui.Text(c, i18n.T("Delete \"%s\" for all apps?", name)).Bold()
-			ui.Text(c, i18n.T("%s will need to download it again (%s).", apps, size)).Width(px(t, 400))
-			ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-				if ui.Button(c.Key("model-all-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+			ui.Text(i18n.T("Delete \"%s\" for all apps?", name)).Style(s.FontWeight(s.Bold))
+			ui.Text(i18n.T("%s will need to download it again (%s).", apps, size)).Style(s.Width(px(t, 400)))
+			ui.Row().Style(s.Gap(px(t, sp2)), s.Justify(s.End)).Children(func() {
+				ui.Button(i18n.T("Cancel")).Key("model-all-cancel").AutoFocus().OnClick(func() {
 					a.modelShared = nil
-				}
-				if recordButton(c.Key("model-all-ok"), i18n.T("Delete")).Label(i18n.T("Delete %s for all apps", name)).Clicked() {
+					a.bump()
+				})
+				recordButton(i18n.T("Delete")).Key("model-all-del").Label(i18n.T("Delete %s for all apps", name)).OnClick(func() {
 					a.modelShared = nil
 					a.deleteModel(sd.id, fammodels.AllApps)
-				}
+					a.bump()
+				})
 			})
 			return
 		}
-		ui.Text(c, i18n.T("Remove \"%s\" from VoxtMini?", name)).Bold()
-		ui.Text(c, i18n.N(len(sd.apps), "%s also uses this model, so its files (%s) stay on this Mac.",
-			"%s also use this model, so its files (%s) stay on this Mac.", apps, size)).Width(px(t, 400))
-		ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Wrap().Children(func() {
-			if ui.Button(c.Key("model-shared-cancel"), i18n.T("Cancel")).Clicked() {
+		ui.Text(i18n.T("Remove \"%s\" from VoxtMini?", name)).Style(s.FontWeight(s.Bold))
+		ui.Text(i18n.N(len(sd.apps), "%s also uses this model, so its files (%s) stay on this Mac.",
+			"%s also use this model, so its files (%s) stay on this Mac.", apps, size)).Style(s.Width(px(t, 400)))
+		ui.Row().Style(s.Gap(px(t, sp2)), s.Justify(s.End), s.Wrap(true)).Children(func() {
+			ui.Button(i18n.T("Cancel")).Key("model-shared-cancel").OnClick(func() {
 				a.modelShared = nil
-			}
-			if ui.Button(c.Key("model-shared-all"), i18n.T("Delete for all apps")).Clicked() {
+				a.bump()
+			})
+			ui.Button(i18n.T("Delete for all apps")).Key("model-shared-all").OnClick(func() {
 				next := *sd
 				next.forAll = true
 				a.modelShared = &next
-			}
-			if primaryButton(c.Key("model-shared-remove"), i18n.T("Remove from VoxtMini")).AutoFocus().Clicked() {
+				a.bump()
+			})
+			primaryButton(i18n.T("Remove from VoxtMini")).Key("model-shared-rm").AutoFocus().OnClick(func() {
 				a.modelShared = nil
 				a.deleteModel(sd.id, fammodels.ThisApp)
-			}
+				a.bump()
+			})
 		})
 	})
-	if !open && a.modelShared != nil {
-		a.modelShared = nil
-	}
 }
 
 // keptModelsText is the erase confirmation's line on the models other

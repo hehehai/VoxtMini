@@ -7,13 +7,13 @@ tool github.com/egoist/mygo/cmd/mygo
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v1.0.0-beta.9
 	github.com/google/jsonschema-go v0.4.3
-	github.com/hehehai/actnowkit v0.22.2
-	github.com/hehehai/actnowkit/feedbackui v0.22.1
+	github.com/hehehai/actnowkit v0.23.5
+	github.com/hehehai/actnowkit/feedbackui v0.23.5
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	golang.org/x/image v0.46.0
-	golang.org/x/sys v0.48.0
+	golang.org/x/sys v0.49.0
 	golang.org/x/time v0.15.0
 )
 
@@ -34,4 +34,8 @@ require (
 	golang.org/x/text v0.43.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/hehehai/mygo v0.10.0-actnow.4
+replace (
+	github.com/egoist/mygo => /home/guanwei/helper/.pi-worktrees/mygo/v1-port
+	github.com/hehehai/actnowkit => /home/guanwei/helper/.pi-worktrees/actnowkit/mygo-v1
+	github.com/hehehai/actnowkit/feedbackui => /home/guanwei/helper/.pi-worktrees/actnowkit/mygo-v1/feedbackui
+)

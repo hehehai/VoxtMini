@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
@@ -74,10 +75,10 @@ func (a *app) histSearch() string { return strings.TrimSpace(a.hist.query) }
 
 // historySettingsButton is the History page's button that opens the
 // dialog, right of its search field.
-func (a *app) historySettingsButton(c *ui.Context) {
-	if iconButton(c.Key("hist-settings"), icons.Tuning2, i18n.T("History settings")).Shrink(0).Clicked() {
+func (a *app) historySettingsButton() {
+	iconButton(icons.Tuning2, i18n.T("History settings")).Style(style.NoShrink(true)).OnClick(func() {
 		a.openHistorySettingsDialog()
-	}
+	})
 }
 
 // openHistorySettingsDialog opens the dialog, measuring the recordings
@@ -102,10 +103,11 @@ func (a *app) syncHistForm() {
 	hs.formFor, hs.cleanOn = key, !h.CleanupOff
 	hs.daysSel = keepDaysLabels()[max(slices.Index(settings.KeepDaysChoices, h.Days()), 0)]
 	hs.countSel = keepCountLabels()[max(slices.Index(settings.KeepCountChoices, h.Count()), 0)]
+	a.syncSignals()
 }
 
 // historySettingsDialog is the dialog, and its questions over it.
-func (a *app) historySettingsDialog(c *ui.Context) {
+func (a *app) historySettingsDialog() {
 	hs := &a.histSet
 	if !hs.open {
 		return
@@ -114,30 +116,36 @@ func (a *app) historySettingsDialog(c *ui.Context) {
 		a.loadRecordingUsage()
 	}
 	a.syncHistForm()
-	dialogFrame(c, "hist-set", &hs.open, i18n.T("History settings"), "", 560, func() {
-		a.histRecordingsSection(c)
-		a.histCleanupSection(c)
+	openSig := bindSig(a, &hs.open)
+	dialogFrame("hist-set", openSig, i18n.T("History settings"), "", 560, func() {
+		a.histRecordingsSection()
+		a.histCleanupSection()
 	}, func() {
-		ui.Spacer(c)
-		if primaryButton(c.Key("hist-set-done"), i18n.T("Done")).Clicked() {
+		ui.Spacer()
+		primaryButton(i18n.T("Done")).Key("hist-set-done").OnClick(func() {
 			hs.open = false
-		}
+			openSig.Set(false)
+			a.bump()
+		})
 	})
-	a.histSetQuestions(c)
+	a.histSetQuestions()
 }
 
 // histRecordingsSection is the dialog's Recordings section.
-func (a *app) histRecordingsSection(c *ui.Context) {
-	t := c.Theme()
+func (a *app) histRecordingsSection() {
+	c := ui.Current()
+	t := curTheme(c)
 	hs := &a.histSet
 	h := a.lib.store.History()
 	busy := hs.busy != ""
-	sectionTitleText(c, i18n.T("Recordings"))
-	settingRow(c, "hist-set-audio", i18n.T("Keep the recordings"), i18n.T("Off: only failed recordings are kept, for 7 days, to retry."), func() {
-		if ui.Switch(c.Key("hist-set-audio"), &a.settingsForm.keepAudio).Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory).Changed() {
-			on := a.settingsForm.keepAudio
+	sectionTitleText(i18n.T("Recordings"))
+	settingRow("hist-set-audio", i18n.T("Keep the recordings"), i18n.T("Off: only failed recordings are kept, for 7 days, to retry."), func() {
+		sig := bindSig(a, &a.settingsForm.keepAudio)
+		ui.Switch(sig, "").Key("hist-set-audio").Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory).OnChange(func() {
+			on := sig.Peek()
+			a.settingsForm.keepAudio = on
 			a.updateSettings(func(s *settings.Settings) { s.Privacy.KeepAudio = on })
-		}
+		})
 	})
 	chosen := a.prefs.History.AudioDir
 	shown := chosen
@@ -145,19 +153,21 @@ func (a *app) histRecordingsSection(c *ui.Context) {
 		shown = h.DefaultAudioDir()
 	}
 	move := i18n.T("Choosing another folder moves the recordings there.")
-	settingRowNoteTip(c, "hist-set-dir", i18n.T("Storage location"), move, uitext.ShortPath(shown), func() {
-		if ui.Button(c.Key("hist-set-choose"), i18n.T("Choose")).Disabled(busy).Clicked() {
+	settingRowNoteTip("hist-set-dir", i18n.T("Storage location"), move, uitext.ShortPath(shown), func() {
+		ui.Button(i18n.T("Choose")).Key("hist-set-choose").Disabled(busy).OnClick(func() {
 			chooseFolder(a, i18n.T("Move the recordings"), i18n.T("Move here"), a.moveRecordings)
-		}
-		if iconButton(c.Key("hist-set-reveal"), icons.FolderOpen, i18n.T("Show in Finder")).Clicked() {
+		})
+		iconButton(icons.FolderOpen, i18n.T("Show in Finder")).Key("hist-set-finder").OnClick(func() {
 			revealInFinder(h.AudioDir())
-		}
-		if chosen != "" && ui.Button(c.Key("hist-set-default"), i18n.T("Use the default")).Disabled(busy).Clicked() {
-			a.moveRecordings("")
+		})
+		if chosen != "" {
+			ui.Button(i18n.T("Use the default")).Key("hist-set-default").Disabled(busy).OnClick(func() {
+				a.moveRecordings("")
+			})
 		}
 	})
 	if m := hs.audioMissing; m != "" {
-		notice(c, "hist-set-missing", noticeWarn, i18n.T("%s is not available: new recordings go to %s until it is back.", uitext.ShortPath(m), uitext.ShortPath(h.DefaultAudioDir())), "", nil, nil)
+		notice("hist-set-missing", noticeWarn, i18n.T("%s is not available: new recordings go to %s until it is back.", uitext.ShortPath(m), uitext.ShortPath(h.DefaultAudioDir())), "", nil, nil)
 	}
 	usage := i18n.T("Measuring…")
 	switch {
@@ -167,24 +177,28 @@ func (a *app) histRecordingsSection(c *ui.Context) {
 	default:
 		usage = i18n.N(hs.usageN, "%d recording · %s", "%d recordings · %s", hs.usageN, uitext.HumanBytes(hs.usageBytes))
 	}
-	settingRowNote(c, "hist-set-usage", i18n.T("Saved recordings"), usage, func() {
-		if ui.Button(c.Key("hist-set-delete"), i18n.T("Delete all")).Disabled(busy || hs.usageN <= 0).Clicked() {
+	settingRowNote("hist-set-usage", i18n.T("Saved recordings"), usage, func() {
+		ui.Button(i18n.T("Delete all")).Key("hist-set-delete").Disabled(busy || hs.usageN <= 0).OnClick(func() {
 			hs.delAudioAsk = true
-		}
+			a.bump()
+		})
 	})
-	settingRow(c, "hist-set-export", i18n.T("Export recordings"), "", func() {
+	settingRow("hist-set-export", i18n.T("Export recordings"), "", func() {
 		opts := []string{i18n.T("All recordings"), a.shownLabel()}
 		if !slices.Contains(opts, hs.exportSel) {
 			hs.exportSel = opts[0]
 		}
-		ui.Select(c.Key("hist-set-scope"), &hs.exportSel, opts).Label(i18n.T("Which recordings")).Width(px(t, 200)).Shrink(1).MinWidth(px(t, 120))
-		if ui.Button(c.Key("hist-set-export"), i18n.T("Export")).Disabled(busy || hs.usageN == 0).Clicked() {
+		expSig := bindSig(a, &hs.exportSel)
+		ui.Select(expSig, opts).Key("hist-set-scope").Label(i18n.T("Which recordings")).Style(style.Width(px(t, 200)), style.Shrink(1), style.MinWidth(px(t, 120))).OnChange(func() {
+			hs.exportSel = expSig.Peek()
+		})
+		ui.Button(i18n.T("Export")).Key("hist-set-export").Disabled(busy || hs.usageN == 0).OnClick(func() {
 			only := hs.exportSel == opts[1]
 			chooseFolder(a, i18n.T("Export the recordings"), i18n.T("Export here"), func(dir string) { a.exportRecordings(dir, only) })
-		}
+		})
 	})
 	if busy {
-		a.histWorkRow(c)
+		a.histWorkRow()
 	}
 }
 
@@ -203,39 +217,45 @@ func (a *app) shownLabel() string {
 }
 
 // histWorkRow is the job's progress and its Cancel.
-func (a *app) histWorkRow(c *ui.Context) {
-	t := c.Theme()
+func (a *app) histWorkRow() {
+	c := ui.Current()
+	t := curTheme(c)
 	hs := &a.histSet
-	ui.Row(c.Key("hist-set-busy")).Gap(px(t, sp3)).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(px(t, 6)).Children(func() {
+	ui.Row().Key("hist-set-busy").Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 6))).Children(func() {
 			label := i18n.T("Exporting the recordings… %d of %d", hs.done, hs.total)
 			if hs.busy == "move" {
 				label = i18n.T("Moving the recordings… %d of %d", hs.done, hs.total)
 			}
-			caption(c, label)
+			caption(label)
 			frac := 0.0
 			if hs.total > 0 {
 				frac = float64(hs.done) / float64(hs.total)
 			}
-			ui.Progress(c, frac)
+			ui.ProgressBar(frac)
 		})
-		if ui.Button(c.Key("hist-set-cancel"), i18n.T("Cancel")).Disabled(hs.cancel == nil).Clicked() && hs.cancel != nil {
-			hs.cancel()
-		}
+		ui.Button(i18n.T("Cancel")).Key("hist-set-cancel").Disabled(hs.cancel == nil).OnClick(func() {
+			if hs.cancel != nil {
+				hs.cancel()
+			}
+		})
 	})
 }
 
 // histCleanupSection is the dialog's Auto-cleanup section.
-func (a *app) histCleanupSection(c *ui.Context) {
-	t := c.Theme()
+func (a *app) histCleanupSection() {
+	c := ui.Current()
+	t := curTheme(c)
 	hs := &a.histSet
-	sectionTitleText(c, i18n.T("Auto-cleanup")).Margin(px(t, sp4), 0, 0, 0)
+	sectionTitleText(i18n.T("Auto-cleanup")).Style(style.Margin(px(t, sp4), 0, 0, 0))
 	ask := func(next settings.History) {
 		hs.formFor = "asking"
 		a.askCleanup(next)
 	}
-	settingRow(c, "hist-set-clean", i18n.T("Clean up automatically"), i18n.T("Deletes old entries and their recordings."), func() {
-		if ui.Switch(c.Key("hist-set-clean"), &hs.cleanOn).Label(i18n.T("Clean up the history")).Changed() {
+	settingRow("hist-set-clean", i18n.T("Clean up automatically"), i18n.T("Deletes old entries and their recordings."), func() {
+		sig := bindSig(a, &hs.cleanOn)
+		ui.Switch(sig, "").Key("hist-set-clean").Label(i18n.T("Clean up the history")).OnChange(func() {
+			hs.cleanOn = sig.Peek()
 			next := a.prefs.History
 			next.CleanupOff = !hs.cleanOn
 			if hs.cleanOn {
@@ -243,67 +263,84 @@ func (a *app) histCleanupSection(c *ui.Context) {
 			} else {
 				a.saveCleanup(next)
 			}
-		}
+		})
 	})
 	if !hs.cleanOn {
-		caption(c, i18n.T("Entries stay until you delete them."))
+		caption(i18n.T("Entries stay until you delete them."))
 		return
 	}
-	settingRow(c, "hist-set-days", i18n.T("Keep entries for"), "", func() {
+	settingRow("hist-set-days", i18n.T("Keep entries for"), "", func() {
 		opts := keepDaysLabels()
-		if ui.Select(c.Key("hist-set-days"), &hs.daysSel, opts).Label(i18n.T("Keep entries for")).Width(px(t, 160)).Changed() {
+		sig := bindSig(a, &hs.daysSel)
+		ui.Select(sig, opts).Key("hist-set-days").Label(i18n.T("Keep entries for")).Style(style.Width(px(t, 160))).OnChange(func() {
+			hs.daysSel = sig.Peek()
 			next := a.prefs.History
 			next.KeepDays = settings.KeepDaysChoices[max(slices.Index(opts, hs.daysSel), 0)]
 			ask(next)
-		}
+		})
 	})
-	settingRow(c, "hist-set-count", i18n.T("Keep at most"), i18n.T("For each feature."), func() {
+	settingRow("hist-set-count", i18n.T("Keep at most"), i18n.T("For each feature."), func() {
 		opts := keepCountLabels()
-		if ui.Select(c.Key("hist-set-count"), &hs.countSel, opts).Label(i18n.T("Keep at most")).Width(px(t, 160)).Changed() {
+		sig := bindSig(a, &hs.countSel)
+		ui.Select(sig, opts).Key("hist-set-count").Label(i18n.T("Keep at most")).Style(style.Width(px(t, 160))).OnChange(func() {
+			hs.countSel = sig.Peek()
 			next := a.prefs.History
 			next.KeepCount = settings.KeepCountChoices[max(slices.Index(opts, hs.countSel), 0)]
 			ask(next)
-		}
+		})
 	})
 }
 
 // histSetQuestions are the dialog's confirmations: a clean-up that
 // deletes entries now, deleting every recording.
-func (a *app) histSetQuestions(c *ui.Context) {
-	t := c.Theme()
+func (a *app) histSetQuestions() {
+	c := ui.Current()
+	t := curTheme(c)
 	hs := &a.histSet
-	if was := hs.pruneAsk; was {
+	if hs.pruneAsk {
 		n := hs.pruneN
-		modal(c.Key("hist-prune-ask"), &hs.pruneAsk, func() {
-			ui.Text(c, i18n.N(n, "Delete %d entry now?", "Delete %d entries now?", n)).Bold()
-			ui.Text(c, i18n.N(n, "This will delete %d entry and its recording now, and others as they pass the limit. This cannot be undone.",
-				"This will delete %d entries and their recordings now, and others as they pass the limit. This cannot be undone.", n)).Width(px(t, 380))
-			ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-				if ui.Button(c.Key("hist-prune-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+		pruneSig := bindSig(a, &hs.pruneAsk)
+		ui.Effect(func() {
+			if !pruneSig.Get() && hs.formFor == "asking" {
+				hs.formFor = "" // not saved: the controls show the setting again
+				a.bump()
+			}
+		})
+		modal(pruneSig, func() {
+			ui.Text(i18n.N(n, "Delete %d entry now?", "Delete %d entries now?", n)).Style(style.FontWeight(style.Bold))
+			ui.Text(i18n.N(n, "This will delete %d entry and its recording now, and others as they pass the limit. This cannot be undone.",
+				"This will delete %d entries and their recordings now, and others as they pass the limit. This cannot be undone.", n)).Style(style.Width(px(t, 380)))
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
+				ui.Button(i18n.T("Cancel")).Key("hist-prune-cancel").AutoFocus().OnClick(func() {
 					hs.pruneAsk = false
-				}
-				if recordButton(c.Key("hist-prune-ok"), i18n.T("Delete")).Clicked() {
+					hs.formFor = ""
+					pruneSig.Set(false)
+					a.bump()
+				})
+				recordButton(i18n.T("Delete")).Key("hist-prune-ok").OnClick(func() {
 					hs.pruneAsk = false
+					pruneSig.Set(false)
 					a.saveCleanup(hs.pruneTo)
-				}
+				})
 			})
 		})
-		if !hs.pruneAsk && hs.formFor == "asking" {
-			hs.formFor = "" // not saved: the controls show the setting again
-		}
 	}
 	if hs.delAudioAsk {
-		modal(c.Key("hist-delaudio-ask"), &hs.delAudioAsk, func() {
-			ui.Text(c, i18n.T("Delete every recording?")).Bold()
-			ui.Text(c, i18n.T("The recordings of every entry are deleted; the entries and their texts stay. This cannot be undone.")).Width(px(t, 380))
-			ui.Row(c).Gap(px(t, sp2)).Justify(ui.End).Children(func() {
-				if ui.Button(c.Key("hist-delaudio-cancel"), i18n.T("Cancel")).AutoFocus().Clicked() {
+		delSig := bindSig(a, &hs.delAudioAsk)
+		modal(delSig, func() {
+			ui.Text(i18n.T("Delete every recording?")).Style(style.FontWeight(style.Bold))
+			ui.Text(i18n.T("The recordings of every entry are deleted; the entries and their texts stay. This cannot be undone.")).Style(style.Width(px(t, 380)))
+			ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
+				ui.Button(i18n.T("Cancel")).Key("hist-delaudio-cancel").AutoFocus().OnClick(func() {
 					hs.delAudioAsk = false
-				}
-				if recordButton(c.Key("hist-delaudio-ok"), i18n.T("Delete the recordings")).Clicked() {
+					delSig.Set(false)
+					a.bump()
+				})
+				recordButton(i18n.T("Delete the recordings")).Key("hist-delaudio-ok").OnClick(func() {
 					hs.delAudioAsk = false
+					delSig.Set(false)
 					a.deleteRecordings()
-				}
+				})
 			})
 		})
 	}
@@ -311,17 +348,18 @@ func (a *app) histSetQuestions(c *ui.Context) {
 
 // historyFolderNotice is the History page's notice of a recordings
 // folder that is missing.
-func (a *app) historyFolderNotice(c *ui.Context) {
+func (a *app) historyFolderNotice() {
+	c := ui.Current()
 	m := a.histSet.audioMissing
 	if m == "" {
 		return
 	}
-	t := c.Theme()
-	ui.Column(c).Padding(0, px(t, sp6), px(t, sp3)).Shrink(0).Children(func() {
-		notice(c, "hist-missing", noticeWarn, i18n.T("%s is not available: new recordings go to %s until it is back.", uitext.ShortPath(m), uitext.ShortPath(a.lib.store.History().DefaultAudioDir())), "", func() {
-			if ghostButton(c.Key("hist-missing-open"), i18n.T("History settings")).Clicked() {
+	t := curTheme(c)
+	ui.Column().Style(style.Padding(0, px(t, sp6), px(t, sp3)), style.NoShrink(true)).Children(func() {
+		notice("hist-missing", noticeWarn, i18n.T("%s is not available: new recordings go to %s until it is back.", uitext.ShortPath(m), uitext.ShortPath(a.lib.store.History().DefaultAudioDir())), "", func() {
+			ghostButton(i18n.T("History settings")).Key("hist-missing-set").OnClick(func() {
 				a.openHistorySettingsDialog()
-			}
+			})
 		}, nil)
 	})
 }

@@ -33,6 +33,7 @@ func seedModels(t *testing.T, a *app, ids ...string) {
 		t.Fatal(err)
 	}
 	reopenModels(a)
+	a.bump()
 }
 
 // reopenModels reads the models on disk again, with the environment's
@@ -45,7 +46,7 @@ func reopenModels(a *app) {
 
 func TestModelsPage(t *testing.T) {
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600) // every card on screen
+	tt.Resize(windowWidth, 1600) // every card on screen
 	a.navigate(modelsPath)
 	for _, s := range []string{"Speech models", "Accurate speech recognition", "Fast speech recognition", "Recommended",
 		"Qwen3-ASR 1.7B · 8-bit", "2.5 GB download", "More models", "Qwen3-ASR 1.7B · 6-bit", "Experimental",
@@ -58,6 +59,7 @@ func TestModelsPage(t *testing.T) {
 		t.Error("the VAD or a language model is listed, a model is installed, or a dropped one is listed")
 	}
 	a.mdTab = 1
+	a.bump()
 	frames(tt)
 	for _, s := range []string{"Balanced language model", "Fast language model", "Translation model", "3.3 GB download",
 		"Gemma 4 E4B · 4-bit", "Qwen3.6 27B · 4-bit", "DeepSeek"} {
@@ -69,6 +71,7 @@ func TestModelsPage(t *testing.T) {
 		t.Error("GLM-4 (no Japanese) is listed")
 	}
 	a.mdTab = 0
+	a.bump()
 
 	// Installed models: the page, the features' choices.
 	seedModels(t, a, models.ASRFast, models.VADSilero, models.LLMTranslate)
@@ -159,7 +162,7 @@ func TestModelDownloadStates(t *testing.T) {
 	modelsReserve = -1 // no free-space check
 	defer func() { modelsReserve = reserve }()
 	a, _, tt := newTestApp(t)
-	tt.SetSize(windowWidth, 1600)
+	tt.Resize(windowWidth, 1600)
 	drain := queuePosts(a)
 	reopenModels(a)
 	a.navigate(modelsPath + "/language")
