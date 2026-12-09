@@ -97,6 +97,9 @@ func CallControl(o ControlOptions, req ControlRequest) (ControlResponse, error) 
 		if !ReadState(o.Home).Trigger {
 			return ControlResponse{}, ErrTriggerOff
 		}
+		if err := checkDataFolder(o.Home); err != nil {
+			return ControlResponse{}, err
+		}
 		if conn, err = startAndDial(o.Launch, o.Wait, path); err != nil {
 			return ControlResponse{}, err
 		}

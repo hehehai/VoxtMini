@@ -121,6 +121,7 @@ omni knobs
 llmrt knobs
 apple knobs
 trigger ctlbridge
+mcp ctlbridge
 trigger helper/proto
 trigger session
 trigger settings

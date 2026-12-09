@@ -15,6 +15,7 @@ import (
 	"github.com/hehehai/VoxtMini/internal/ctlbridge"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/i18n"
+	"github.com/hehehai/VoxtMini/internal/mcp"
 	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/trigger"
 )
@@ -123,14 +124,19 @@ func (a *app) triggerFocus(ctx context.Context) (proto.FocusResult, error) {
 // according to the current MCP and Trigger settings.
 func (a *app) syncIntegrations() {
 	home, cache := a.dataHome, a.cacheDir
-	mcpOn := a.prefs.MCP.Enabled
+	mcpPrefs := a.prefs.MCP
 	trigOn := a.prefs.Trigger.Enabled
 	if home != "" {
-		a.async(func() {
-			if err := ctlbridge.WriteState(home, ctlbridge.State{MCP: mcpOn, Trigger: trigOn}); err != nil {
-				a.logTrigger("warning", "writing run/mcp.json: "+err.Error())
-			}
-		})
+		st := mcp.BridgeState(a.version, mcp.Policy{
+			Enabled:           mcpPrefs.Enabled,
+			AllowManage:       mcpPrefs.AllowManage,
+			AllowLocalModels:  mcpPrefs.AllowLocalModels,
+			AllowRemoteModels: mcpPrefs.AllowLocalModels && mcpPrefs.AllowRemoteModels,
+			AllowTrigger:      mcpPrefs.AllowTrigger,
+		}, trigOn)
+		if err := ctlbridge.WriteState(home, st); err != nil {
+			a.logTrigger("warning", "writing run/mcp.json: "+err.Error())
+		}
 	}
 	if trigOn && home != "" && a.triggerSvc != nil {
 		if a.ctrlSrv == nil {

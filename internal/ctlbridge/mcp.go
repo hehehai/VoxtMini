@@ -42,34 +42,45 @@ func RunMCPBridge(o BridgeOptions) int {
 	path := MCPSocketPath(o.Home, o.Cache)
 	conn, err := net.Dial("unix", path)
 	if err != nil {
-		if !ReadState(o.Home).MCP {
-			answerAll(o.In, o.Out, ErrMCPOff)
-			return 3
-		}
-		if conn, err = startAndDial(o.Launch, o.Wait, path); err != nil {
-			answerAll(o.In, o.Out, err)
-			return 4
-		}
+		return runOffline(o, path)
 	}
 	defer conn.Close()
 	if _, err := conn.Write([]byte(Hello + "\n")); err != nil {
 		answerAll(o.In, o.Out, err)
 		return 4
 	}
-	done := make(chan struct{}, 2)
+	proxy(conn, conn, o.In, o.Out)
+	return 0
+}
+
+// proxy copies bytes bidirectionally between the MCP client (inReader/out)
+// and VoxtMini's Unix socket (conn/connReader). Using separate io.Readers
+// lets an offline standby loop hand off already-buffered bufio.Readers
+// without losing a single byte.
+func proxy(conn net.Conn, connReader io.Reader, inReader io.Reader, out io.Writer) {
+	outDone := make(chan struct{}, 1)
+	inDone := make(chan struct{}, 1)
 	go func() {
-		_, _ = io.Copy(o.Out, conn)
-		done <- struct{}{}
+		_, _ = io.Copy(out, connReader)
+		outDone <- struct{}{}
 	}()
 	go func() {
-		_, _ = io.Copy(conn, o.In)
+		_, _ = io.Copy(conn, inReader)
 		if uc, ok := conn.(*net.UnixConn); ok {
 			_ = uc.CloseWrite()
 		}
-		done <- struct{}{}
+		inDone <- struct{}{}
 	}()
-	<-done
-	return 0
+	select {
+	case <-outDone:
+	case <-inDone:
+		// Wait briefly for VoxtMini to flush responses to already-sent requests
+		// and close its end after seeing CloseWrite.
+		select {
+		case <-outDone:
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 // SelfTest connects to mcp.sock, performs an MCP initialize + tools/list
@@ -87,6 +98,9 @@ func SelfTest(o BridgeOptions) (string, error) {
 	if err != nil {
 		if !ReadState(o.Home).MCP {
 			return "", ErrMCPOff
+		}
+		if err := checkDataFolder(o.Home); err != nil {
+			return "", err
 		}
 		if conn, err = startAndDial(o.Launch, o.Wait, path); err != nil {
 			return "", err
@@ -164,22 +178,20 @@ func startAndDial(launch func() error, wait time.Duration, path string) (net.Con
 // answerAll answers the client's first JSON-RPC request with err so the
 // client displays a clear reason.
 func answerAll(in io.Reader, out io.Writer, err error) {
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 64<<10), maxLine)
-	for sc.Scan() {
-		var req struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
+	br := newLineReader(in)
+	for {
+		line, rerr := readLine(br, maxLine)
+		if len(line) > 0 {
+			var req struct {
+				ID json.RawMessage `json:"id"`
+			}
+			if json.Unmarshal(line, &req) == nil && hasRequestID(req.ID) {
+				writeRPCError(out, req.ID, err.Error())
+				return
+			}
 		}
-		if json.Unmarshal(sc.Bytes(), &req) != nil || len(req.ID) == 0 {
-			continue // notification
+		if rerr != nil {
+			return
 		}
-		b, _ := json.Marshal(map[string]any{
-			"jsonrpc": "2.0",
-			"id":      req.ID,
-			"error":   map[string]any{"code": -32603, "message": err.Error()},
-		})
-		_, _ = out.Write(append(b, '\n'))
-		return
 	}
 }

@@ -22,10 +22,14 @@ const (
 
 // State is written by the app to run/mcp.json (0600 in 0700 run/ dir)
 // whenever MCP or Trigger settings change, so voxtmini-ctl can check
-// enabled state without opening SQLite.
+// enabled state and answer passive MCP probes offline without opening
+// SQLite or launching VoxtMini.
 type State struct {
-	MCP     bool `json:"mcp"`
-	Trigger bool `json:"trigger"`
+	MCP          bool            `json:"mcp"`
+	Trigger      bool            `json:"trigger"`
+	Version      string          `json:"version,omitempty"`
+	Instructions string          `json:"instructions,omitempty"`
+	Tools        json.RawMessage `json:"tools,omitempty"` // JSON array of MCP Tool objects
 }
 
 // DefaultDirs returns VoxtMini's default data directory and cache directory

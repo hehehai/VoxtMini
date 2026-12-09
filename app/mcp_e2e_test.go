@@ -274,6 +274,66 @@ func TestMCPAskDialogConnectAndManage(t *testing.T) {
 	}
 }
 
+// Toggling MCP permission switches updates run/mcp.json's offline tools list
+// immediately via settingsChanged -> syncIntegrations.
+func TestMCPSwitchesUpdateBridgeStateFile(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	a.dataHome = t.TempDir()
+	a.version = "0.1.0-test"
+	a.openIntegrations()
+	t.Cleanup(a.closeIntegrations)
+
+	readState := func() ctlbridge.State {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(a.dataHome, "run", "mcp.json"))
+		if err != nil {
+			t.Fatalf("read mcp.json: %v", err)
+		}
+		var st ctlbridge.State
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatalf("unmarshal mcp.json: %v", err)
+		}
+		return st
+	}
+
+	a.updateSettings(func(s *settings.Settings) {
+		s.MCP.Enabled = true
+		s.MCP.Acknowledged = true
+	})
+	st := readState()
+	if !st.MCP || st.Version != "0.1.0-test" || !strings.Contains(string(st.Tools), `"voxtmini_overview"`) ||
+		strings.Contains(string(st.Tools), `"upsert_terms"`) || strings.Contains(string(st.Tools), `"transcribe_audio"`) ||
+		strings.Contains(string(st.Tools), `"trigger_session"`) {
+		t.Fatalf("read-only state: %+v tools=%s", st, st.Tools)
+	}
+
+	a.updateSettings(func(s *settings.Settings) { s.MCP.AllowManage = true })
+	if st := readState(); !strings.Contains(string(st.Tools), `"upsert_terms"`) {
+		t.Fatalf("missing manage tool after enabling AllowManage: %s", st.Tools)
+	}
+
+	a.updateSettings(func(s *settings.Settings) { s.MCP.AllowLocalModels = true })
+	if st := readState(); !strings.Contains(string(st.Tools), `"transcribe_audio"`) {
+		t.Fatalf("missing model tool after enabling AllowLocalModels: %s", st.Tools)
+	}
+
+	a.updateSettings(func(s *settings.Settings) { s.MCP.AllowTrigger = true })
+	if st := readState(); !strings.Contains(string(st.Tools), `"trigger_session"`) {
+		t.Fatalf("missing trigger tool after enabling AllowTrigger: %s", st.Tools)
+	}
+
+	a.updateSettings(func(s *settings.Settings) {
+		s.MCP.AllowManage = false
+		s.MCP.AllowLocalModels = false
+		s.MCP.AllowTrigger = false
+	})
+	if st := readState(); strings.Contains(string(st.Tools), `"upsert_terms"`) ||
+		strings.Contains(string(st.Tools), `"transcribe_audio"`) ||
+		strings.Contains(string(st.Tools), `"trigger_session"`) {
+		t.Fatalf("extra tools still present after disabling: %s", st.Tools)
+	}
+}
+
 type fakeChatFunc func(ctx context.Context, req llm.Request) (llm.Response, error)
 
 func (f fakeChatFunc) Chat(ctx context.Context, req llm.Request) (llm.Response, error) {

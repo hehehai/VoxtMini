@@ -5,13 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hehehai/VoxtMini/internal/ctlbridge"
 )
 
 // TestBothProtocols verifies both 2026-07-28 (SDK client) and 2025-11-25
@@ -394,5 +400,172 @@ func TestServerLifecycleAndForget(t *testing.T) {
 	}
 	if r.srv.Serving() {
 		t.Fatal("expected Serving() == false after Close")
+	}
+}
+
+// End-to-end offline standby + lazy launch with a real go-sdk MCP client
+// across both 2025-11-25 (initialize) and 2026-07-28 (server/discover).
+func TestBridgeOfflineStandbyAndUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		protocol   string
+		clientName string
+	}{
+		{"init-2025-11-25", "2025-11-25", "codex-mcp-client"},
+		{"discover-2026-07-28", "2026-07-28", "claude-code-mcp"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, err := os.MkdirTemp("", "vmb")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(home)
+
+			policy := Policy{Enabled: true}
+			if err := ctlbridge.WriteState(home, BridgeState("0.1.0-test", policy, false)); err != nil {
+				t.Fatal(err)
+			}
+
+			r := newRig(t, policy, true)
+			_ = r.srv.Close()
+			audit := OpenDocAudit(nil, nil)
+			srv := New(Options{
+				Host:      r.host,
+				Prompter:  r.prompter,
+				Inspector: chatGPTInspector(),
+				Audit:     audit,
+				Version:   "0.1.0-test",
+				Bridges:   []string{"/Applications/VoxtMini.app/Contents/Helpers/voxtmini-ctl"},
+			})
+			defer srv.Close()
+
+			var launched atomic.Int32
+			launch := func() error {
+				launched.Add(1)
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					_ = srv.Listen(ctlbridge.MCPSocketPath(home, ""))
+				}()
+				return nil
+			}
+			inR, inW := io.Pipe()
+			outR, outW := io.Pipe()
+			done := make(chan int, 1)
+			go func() {
+				done <- ctlbridge.RunMCPBridge(ctlbridge.BridgeOptions{
+					Home: home, Launch: launch, Wait: 5 * time.Second, In: inR, Out: outW,
+				})
+				_ = outW.Close()
+			}()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			client := sdk.NewClient(&sdk.Implementation{Name: tc.clientName, Version: "1.0"}, nil)
+			cs, err := client.Connect(ctx, &sdk.IOTransport{Reader: outR, Writer: inW}, &sdk.ClientSessionOptions{
+				ProtocolVersion: tc.protocol,
+			})
+			if err != nil {
+				t.Fatalf("offline connect: %v", err)
+			}
+			defer func() {
+				_ = cs.Close()
+				_ = inW.Close()
+				<-done
+			}()
+
+			ir := cs.InitializeResult()
+			if ir.ProtocolVersion != tc.protocol {
+				t.Fatalf("protocol=%q want %q", ir.ProtocolVersion, tc.protocol)
+			}
+			if ir.ServerInfo == nil || ir.ServerInfo.Name != "voxtmini" || ir.ServerInfo.Version != "0.1.0-test" {
+				t.Fatalf("serverInfo=%+v", ir.ServerInfo)
+			}
+			if ir.Instructions != instructions {
+				t.Fatalf("instructions mismatch")
+			}
+			tools, err := cs.ListTools(ctx, nil)
+			if err != nil {
+				t.Fatalf("offline ListTools: %v", err)
+			}
+			if len(tools.Tools) != len(readTools()) {
+				t.Fatalf("offline tools=%d want %d", len(tools.Tools), len(readTools()))
+			}
+			if err := cs.Ping(ctx, nil); err != nil {
+				t.Fatalf("offline Ping: %v", err)
+			}
+			if n := launched.Load(); n != 0 {
+				t.Fatalf("launched %d times during offline probes, want 0", n)
+			}
+
+			// First tool call launches VoxtMini, replays handshake, and succeeds.
+			out, isErr := callTool(t, cs, "voxtmini_overview", nil)
+			if isErr || out["permissions"] == nil {
+				t.Fatalf("live voxtmini_overview: isErr=%v out=%v", isErr, out)
+			}
+			if n := launched.Load(); n != 1 {
+				t.Fatalf("launched %d times after CallTool, want 1", n)
+			}
+			wantAudit := "ChatGPT (" + tc.clientName + ")"
+			entries := audit.Entries()
+			if len(entries) == 0 || entries[0].ClientName != wantAudit {
+				t.Fatalf("audit=%+v want client name %q", entries, wantAudit)
+			}
+		})
+	}
+}
+
+// BridgeState produces the exact same tool definitions and ordering that
+// the live server's tools/list returns across every policy combination.
+func TestBridgeStateMatchesListTools(t *testing.T) {
+	r := newRig(t, Policy{Enabled: true}, true)
+	cs := r.connect("bridge-state-check")
+
+	cases := []struct {
+		name string
+		p    Policy
+	}{
+		{"read", Policy{Enabled: true}},
+		{"read+manage", Policy{Enabled: true, AllowManage: true}},
+		{"read+models", Policy{Enabled: true, AllowLocalModels: true}},
+		{"read+trigger", Policy{Enabled: true, AllowTrigger: true}},
+		{"all", Policy{Enabled: true, AllowManage: true, AllowLocalModels: true, AllowTrigger: true}},
+		{"off", Policy{Enabled: false}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r.host.mu.Lock()
+			r.host.policy.Enabled = tc.p.Enabled
+			r.host.policy.AllowManage = tc.p.AllowManage
+			r.host.policy.AllowLocalModels = tc.p.AllowLocalModels
+			r.host.policy.AllowTrigger = tc.p.AllowTrigger
+			r.host.mu.Unlock()
+			r.srv.Rescope()
+
+			st := BridgeState("0.1.0-test", tc.p, false)
+			if st.MCP != tc.p.Enabled || st.Version != "0.1.0-test" || st.Instructions != instructions {
+				t.Fatalf("state metadata: %+v", st)
+			}
+			var wantTools []*sdk.Tool
+			if err := json.Unmarshal(st.Tools, &wantTools); err != nil {
+				t.Fatalf("unmarshal st.Tools: %v", err)
+			}
+			wantNorm, _ := json.Marshal(wantTools)
+
+			deadline := time.Now().Add(3 * time.Second)
+			var liveNorm []byte
+			for time.Now().Before(deadline) {
+				res, err := cs.ListTools(context.Background(), nil)
+				if err == nil {
+					liveNorm, _ = json.Marshal(res.Tools)
+					if len(res.Tools) == len(wantTools) {
+						break
+					}
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			if string(liveNorm) != string(wantNorm) {
+				t.Fatalf("mismatch:\nbridge=%s\nlive  =%s", wantNorm, liveNorm)
+			}
+		})
 	}
 }

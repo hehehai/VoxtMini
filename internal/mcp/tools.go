@@ -3,6 +3,7 @@ package mcp
 // Tool registry, dynamic rescope, common middleware, and server instructions.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hehehai/VoxtMini/internal/ctlbridge"
 )
 
 // Scope gates a group of MCP tools behind Policy flags.
@@ -195,6 +198,27 @@ func sdkTool(t tool) *sdk.Tool {
 			DestructiveHint: &destructive,
 			OpenWorldHint:   &open,
 		},
+	}
+}
+
+// BridgeState builds the run/mcp.json snapshot that `voxtmini-ctl mcp` reads
+// while VoxtMini is closed so passive probes (initialize, server/discover,
+// tools/list) match the live server without launching VoxtMini.
+func BridgeState(version string, p Policy, trigger bool) ctlbridge.State {
+	tools := make([]*sdk.Tool, 0, len(toolset()))
+	for _, t := range toolset() {
+		if t.scope.allowed(p) {
+			tools = append(tools, sdkTool(t))
+		}
+	}
+	slices.SortFunc(tools, func(x, y *sdk.Tool) int { return cmp.Compare(x.Name, y.Name) })
+	raw, _ := json.Marshal(tools)
+	return ctlbridge.State{
+		MCP:          p.Enabled,
+		Trigger:      trigger,
+		Version:      version,
+		Instructions: instructions,
+		Tools:        raw,
 	}
 }
 
