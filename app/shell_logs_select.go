@@ -119,8 +119,10 @@ func (a *app) logsPointer(c *ui.Context, list ui.Element, o *logListView, lines 
 			if !s.m.Pressed() {
 				return
 			}
-			seq, ok := s.hit(origin.Y, ev.Y, true)
-			s.m.Move(ev.X, ev.Y, seq, ok, order)
+			if !s.m.Dragging() || ev.X != s.drag.x || ev.Y != s.drag.y {
+				seq, ok := s.hit(origin.Y, ev.Y, true)
+				s.m.Move(ev.X, ev.Y, seq, ok, order)
+			}
 			in, k := s.m.Release(order)
 			if in == listsel.CopyRow {
 				for _, e := range lines {

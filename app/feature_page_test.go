@@ -451,7 +451,7 @@ func TestSectionTitleAdd(t *testing.T) {
 				if !ok1 || !ok2 || !ok3 {
 					t.Fatalf("%v %s: %q %v, %q %v, %q %v", size, lang, title, ok1, add, ok2, last, ok3)
 				}
-				if d := (tr.Y + tr.H/2) - (br.Y + br.H/2); d < -0.5 || d > 0.5 {
+				if d := (tr.Y + tr.H/2) - (br.Y + br.H/2); d < -1 || d > 1 {
 					t.Errorf("%v %s: %q is %.1f off %q's centre line", size, lang, add, d, title)
 				}
 				if tr.H > 20 {

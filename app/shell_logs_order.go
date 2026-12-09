@@ -64,10 +64,18 @@ func (a *app) logsFollow(o *logListView, lines []core.LogEntry) {
 	if len(lines) == 0 {
 		return
 	}
-	if len(a.logSel.rows) > 0 {
-		if h := a.logSel.rows[0].el.Bounds().H; h > 0 {
-			o.rowH = h
+	for i := range a.logSel.rows {
+		b := a.logSel.rows[i].el.Bounds()
+		if b.H <= 0 {
+			continue
 		}
+		o.rowH = b.H
+		if i+1 < len(a.logSel.rows) {
+			if next := a.logSel.rows[i+1].el.Bounds(); next.H > 0 && next.Y > b.Y {
+				o.rowH = next.Y - b.Y
+			}
+		}
+		break
 	}
 	rowH := o.rowH
 	if rowH <= 0 {

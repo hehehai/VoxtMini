@@ -183,6 +183,24 @@ func (a *app) logRows(lines []core.LogEntry, v logView) {
 
 		el := list.TrackScroll(st).Style(style.Grow(1), style.MinHeight(0), style.Padding(px(t, 5), px(t, sp3-4), px(t, 5), px(t, sp6-4))).Focusable().Label(i18n.T("Log lines"))
 		el.OnPointer(a.logsPointer(c, el, o, lines))
+		ui.OnFrame(func(ui.Frame) bool {
+			if !s.m.Dragging() {
+				return true
+			}
+			origin := el.Bounds()
+			if origin.H <= 0 {
+				return true
+			}
+			s.origin = origin
+			seq, ok := s.hit(origin.Y, s.drag.y, true)
+			changed := s.m.Move(s.drag.x, s.drag.y, seq, ok, logSeqs(lines))
+			before := st.Y()
+			scrolled := logsAutoScroll(curTheme(c), s.drag.y, origin.H, st) && st.Y() != before
+			if changed || scrolled {
+				s.bumpSel()
+			}
+			return true
+		})
 		a.logsKeys(c, el, lines)
 		a.newLinesPill(o, lines) // over the list's top
 	})

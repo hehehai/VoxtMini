@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"bytes"
 	"errors"
 	"image/png"
@@ -10,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/hehehai/VoxtMini/internal/compose"
 	"github.com/hehehai/VoxtMini/internal/deliver"
@@ -390,10 +392,13 @@ func TestCardHeaderFits(t *testing.T) {
 					prev = r.X + r.W
 				}
 				first, _ := tt.Find(i18n.T(c.actions[0]))
-				// The name at its widest (112) and the capsule's padding and
-				// chevron; Chinese names are short.
-				if want := map[string]float32{"en": 140, "zh-Hans": 70}[lang]; c.name == "translate" && first.W < want {
-					t.Errorf("the capsule is %v wide: the language's name is cut", first.W)
+				// The language name (up to CardLangMaxW) plus the capsule's
+				// horizontal padding (18), border (2), gap (6) and chevron (10).
+				if c.name == "translate" {
+					labelW := ui.ShapeText(uitext.TargetLanguageLabel("zh-Hans"), style.Of(style.FontSize(11), style.FontWeight(600)), 0).Width
+					if want := min(labelW, layout.CardLangMaxW) + 34; first.W < want {
+						t.Errorf("the capsule is %v wide (want >= %v): the language's name is cut", first.W, want)
+					}
 				}
 				if c.name == "translate" {
 					title, ok := tt.Find(i18n.T("Translation"))
