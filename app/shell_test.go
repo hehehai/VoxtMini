@@ -98,17 +98,19 @@ func TestPaletteAndDeepLinks(t *testing.T) {
 	}
 	a.updateSettings(func(s *settings.Settings) { s.General.Language = "en" })
 
-	for link, want := range map[string]string{
-		"voxtmini://history":          "/history",
-		"voxtmini:///translate":       "/translate",
-		"voxtmini://settings/audio":   "/settings/audio",
-		"/settings/privacy":           "/settings/privacy",
-		"VOXTNEW://app-enhancement/x": "/app-enhancement", // the old scheme, in saved links
+	for _, tc := range []struct {
+		link, want string
+	}{
+		{"voxtmini://history", "/history"},
+		{"voxtmini:///translate", "/translate"},
+		{"voxtmini://settings/audio", "/settings/audio"},
+		{"/settings/privacy", "/settings/privacy"},
+		{"VOXTNEW://app-enhancement/x", "/app-enhancement"}, // the old scheme, in saved links
 	} {
 		a.settingsOpen = false
-		a.openURL(link)
-		if got := a.shownPath(); got != want {
-			t.Errorf("%s → %s, want %s", link, got, want)
+		a.openURL(tc.link)
+		if got := a.shownPath(); got != tc.want {
+			t.Errorf("%s → %s, want %s", tc.link, got, tc.want)
 		}
 	}
 	a.toasts = nil
@@ -118,7 +120,9 @@ func TestPaletteAndDeepLinks(t *testing.T) {
 		t.Errorf("unknown links: %q", a.toasts)
 	}
 	// The shortcut sheet lists the global shortcuts from the settings.
+	frames(tt)
 	tt.Key(ui.Shift, ui.KeySlash)
+	frames(tt)
 	if !has(tt, "Right ⌥ ⇧") || !has(tt, "⌃⌥V") || !has(tt, "Paste the last result") {
 		t.Errorf("sheet: %q", firstTexts(tt))
 	}
