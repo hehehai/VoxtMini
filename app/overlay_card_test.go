@@ -369,7 +369,7 @@ func TestCardHeaderFits(t *testing.T) {
 			snap(a, session.Snapshot{ID: "h4", Kind: store.KindRewrite, State: session.Recording, StartedAt: time.Now(), HeardAt: time.Now(), Levels: wave()})
 		}, []string{"Done", "Insert", "Copy", "Close"}},
 	} {
-		for _, lang := range []string{"en", "zh-Hans"} {
+		for _, lang := range []string{"en", "zh-Hans", "es"} {
 			t.Run(c.name+"/"+lang, func(t *testing.T) {
 				a, _, _ := newTestApp(t)
 				if lang != "en" {

@@ -161,7 +161,7 @@ func (a *app) presetRow(key string) {
 	help := i18n.T("Replaces the three features' shortcuts. Mouse middle: click to transcribe, double-click to rewrite.")
 	settingRow(key, i18n.T("Preset"), help, func() {
 		sig := bindSig(a, &a.presetSel)
-		ui.Select(sig, opts).Key(key + "-sel").Label(i18n.T("Shortcut preset")).Style(style.Width(px(t, 180))).OnChange(func() {
+		ui.Select(sig, opts).Key(key + "-sel").Label(i18n.T("Shortcut preset")).Style(style.Width(px(t, 200))).OnChange(func() {
 			a.presetSel = sig.Peek()
 			if i := slices.Index(opts, a.presetSel); i >= 0 {
 				a.choosePreset(ids[i])

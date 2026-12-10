@@ -20,7 +20,8 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 
 	// MyGo's own strings (a text field's menu, a dialog's buttons) in
-	// Chinese, when the app shows it (showLanguage).
+	// the languages the app shows (showLanguage).
+	_ "github.com/egoist/mygo/locales/es"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/hehehai/VoxtMini/internal/datadir"
 	"github.com/hehehai/VoxtMini/internal/i18n"
