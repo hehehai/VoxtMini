@@ -4,6 +4,36 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.0-beta.14] - 2026-12-10
+
+### Added
+
+- **Full Spanish (`Español`) interface**: VoxtMini now speaks Spanish alongside English, Simplified Chinese, and Japanese. It follows macOS's language or can be selected in **Settings → General**, covering navigation, shortcut presets, model cards, dialogs, and system prompts.
+
+### Changed
+
+- Upgraded the UI rendering architecture for smoother scrolling, crisper text layout, and faster responsiveness across views.
+- Adopted a more compact in-app **Send Feedback** dialog.
+
+### Fixed
+
+- Fixed an issue where passive offline MCP probes from AI assistants could inadvertently wake or relaunch VoxtMini, and guarded against unmounted data folders.
+
+### 中文
+
+#### 新增
+
+- **完整西班牙语（Español）界面**：除 English、简体中文和日本語外，现已新增完整西班牙语界面，支持跟随系统语言或在 **设置 → 通用** 中切换，覆盖全部页面、快捷键预设、模型卡片与提示文案。
+
+#### 变更
+
+- 升级界面渲染架构与响应流畅度，优化列表滚动定位与文本排版表现。
+- 采用更紧凑的新版应用内反馈弹窗。
+
+#### 修复
+
+- 修复 AI 助手离线探针误唤醒应用的问题，并加强未挂载数据目录的防护处理。
+
 ## [0.1.0-beta.13] - 2026-12-08
 
 ### Added
