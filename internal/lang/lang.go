@@ -30,21 +30,26 @@ type Language struct {
 	Script string // ISO 15924 code of its script: "Latn", "Hans", "Jpan"
 
 	zh string // the Simplified Chinese name
+	es string // the Spanish name
 }
 
 // NameIn is the language's name for a UI in locale: the Simplified
-// Chinese name for "zh…" locales, else the English name.
+// Chinese name for "zh…" locales, Spanish for "es…", else English.
 func (l Language) NameIn(locale string) string {
-	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+	loc := strings.ToLower(locale)
+	switch {
+	case strings.HasPrefix(loc, "zh"):
 		return l.zh
+	case strings.HasPrefix(loc, "es"):
+		return l.es
 	}
 	return l.Name
 }
 
 var all = []Language{
-	{Code: English, Name: "English", Native: "English", Script: "Latn", zh: "英语"},
-	{Code: Chinese, Name: "Chinese", Native: "中文", Script: "Hans", zh: "中文"},
-	{Code: Japanese, Name: "Japanese", Native: "日本語", Script: "Jpan", zh: "日语"},
+	{Code: English, Name: "English", Native: "English", Script: "Latn", zh: "英语", es: "Inglés"},
+	{Code: Chinese, Name: "Chinese", Native: "中文", Script: "Hans", zh: "中文", es: "Chino"},
+	{Code: Japanese, Name: "Japanese", Native: "日本語", Script: "Jpan", zh: "日语", es: "Japonés"},
 }
 
 // Codes are the three languages' codes, in the settings' order.

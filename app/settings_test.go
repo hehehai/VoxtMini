@@ -192,7 +192,7 @@ func TestSettingsDialogSize(t *testing.T) {
 func TestSettingsColumnFits(t *testing.T) {
 	// The column's padding, the button's, the icon and the gap after it.
 	const chrome = 2*sp2 + 2*sp2 + 16 + sp2
-	for _, lang := range []string{"en", "zh-Hans"} {
+	for _, lang := range []string{"en", "zh-Hans", "es"} {
 		t.Run(lang, func(t *testing.T) {
 			i18n.SetLocale(lang)
 			t.Cleanup(func() { i18n.SetLocale("en") })

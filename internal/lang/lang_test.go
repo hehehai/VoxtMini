@@ -20,14 +20,14 @@ func TestCanonical(t *testing.T) {
 }
 
 func TestLookup(t *testing.T) {
-	cases := []struct{ tag, code, name, native, zh, script string }{
-		{"en-US", "en", "English", "English", "英语", "Latn"},
-		{"zh-Hans", "zh", "Chinese", "中文", "中文", "Hans"},
-		{"ja", "ja", "Japanese", "日本語", "日语", "Jpan"},
+	cases := []struct{ tag, code, name, native, zh, es, script string }{
+		{"en-US", "en", "English", "English", "英语", "Inglés", "Latn"},
+		{"zh-Hans", "zh", "Chinese", "中文", "中文", "Chino", "Hans"},
+		{"ja", "ja", "Japanese", "日本語", "日语", "Japonés", "Jpan"},
 	}
 	for _, c := range cases {
 		l, ok := Lookup(c.tag)
-		if !ok || l.Code != c.code || l.Name != c.name || l.Native != c.native || l.NameIn("zh-Hans") != c.zh || l.NameIn("en") != c.name || l.Script != c.script {
+		if !ok || l.Code != c.code || l.Name != c.name || l.Native != c.native || l.NameIn("zh-Hans") != c.zh || l.NameIn("es") != c.es || l.NameIn("en") != c.name || l.Script != c.script {
 			t.Errorf("Lookup(%q) = %+v %v", c.tag, l, ok)
 		}
 	}

@@ -109,7 +109,7 @@ func TestSpeechRowWhenAFeaturePicksApple(t *testing.T) {
 // where theirs do, at their height, in the default and the smallest
 // window, in English and Chinese.
 func TestSpeechRowLikeTheOthers(t *testing.T) {
-	for _, lang := range []string{"en", "zh-Hans"} {
+	for _, lang := range []string{"en", "zh-Hans", "es"} {
 		for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}, {1400, 900}} {
 			a, _, tt := permsWithApple(t, proto.PermNotDetermined)
 			tt.Resize(float32(size[0]), float32(size[1]))

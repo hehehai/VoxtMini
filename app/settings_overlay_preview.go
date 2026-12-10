@@ -70,9 +70,13 @@ func previewSession() session.Snapshot {
 // what is said, as it is recognised; the cleaned-up text being written;
 // a Rewrite answer.
 func ovPreviewTexts() (said, draft, answer string) {
-	if i18n.Locale() == "zh-Hans" {
+	switch i18n.Locale() {
+	case "zh-Hans":
 		return "明天下午三点开会，讨论一下发布计划", "明天下午 3 点开会，讨论发布计划。",
 			"大家好，发布改到周四，引导页和历史页先完成。谢谢大家！"
+	case "es":
+		return "Nos vemos mañana a las tres", "Nos vemos mañana a las 15:00.",
+			"Hola equipo, el lanzamiento pasa al jueves: primero terminamos la guía y el historial. ¡Gracias!"
 	}
 	return "Let's meet at three tomorrow", "Let's meet at 3 pm tomorrow.",
 		"Hi team, the release moves to Thursday: the onboarding and the history page come first. Thanks!"

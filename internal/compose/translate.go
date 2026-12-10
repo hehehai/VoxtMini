@@ -23,6 +23,8 @@ func LanguageName(code, set string) string {
 		return l.NameIn(set)
 	case set == Chinese || strings.HasPrefix(strings.ToLower(set), "zh"):
 		return "简体中文"
+	case strings.HasPrefix(strings.ToLower(set), "es"):
+		return "Chino simplificado"
 	}
 	return "Simplified Chinese"
 }

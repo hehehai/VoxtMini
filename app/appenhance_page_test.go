@@ -367,7 +367,7 @@ func appEnhanceShots(a *app, fs *fakeSupervisor, tt *ui.Tester, save func(string
 // at the default and the smallest size; the scene prompt's help is a ⓘ.
 func TestAppEnhancementHeader(t *testing.T) {
 	for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}} {
-		for _, lang := range []string{"en", "zh-Hans"} {
+		for _, lang := range []string{"en", "zh-Hans", "es"} {
 			a, _, tt := newTestApp(t)
 			tt.Resize(float32(size[0]), float32(size[1]))
 			if lang != "en" {

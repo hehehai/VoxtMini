@@ -34,23 +34,29 @@ var statusEllipses = map[string]bool{
 	"Writing…":                   true,
 }
 
-// TestNoTrailingEllipsis: no message ends in "…" or "..." in either
-// language unless it is a status text.
+// TestNoTrailingEllipsis: no message ends in "…" or "..." in any
+// supported language unless it is a status text.
 func TestNoTrailingEllipsis(t *testing.T) {
 	keys, _ := sourceKeys(t)
-	zh := readLocale(t, "zh-Hans")
 	for k := range keys {
-		if _, ok := zh[k]; !ok {
-			zh[k] = "" // the source's keys too, should the catalog lag
-		}
-	}
-	for k, v := range zh {
 		if statusEllipses[k] {
 			continue
 		}
-		for _, s := range []string{k, v} {
-			if strings.HasSuffix(s, "…") || strings.HasSuffix(s, "...") {
-				t.Errorf("%q ends in an ellipsis: a label has none (a status text goes in statusEllipses)", s)
+		if strings.HasSuffix(k, "…") || strings.HasSuffix(k, "...") {
+			t.Errorf("%q ends in an ellipsis: a label has none (a status text goes in statusEllipses)", k)
+		}
+	}
+	for _, tag := range Supported() {
+		if tag == "en" {
+			continue
+		}
+		m := readLocale(t, tag)
+		for k, v := range m {
+			if statusEllipses[k] {
+				continue
+			}
+			if strings.HasSuffix(v, "…") || strings.HasSuffix(v, "...") {
+				t.Errorf("%s: %q → %q ends in an ellipsis: a label has none (a status text goes in statusEllipses)", tag, k, v)
 			}
 		}
 	}

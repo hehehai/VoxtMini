@@ -436,7 +436,7 @@ func TestTranscribeFullPage(t *testing.T) {
 // and Chinese.
 func TestSectionTitleAdd(t *testing.T) {
 	for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}} {
-		for _, lang := range []string{"en", "zh-Hans"} {
+		for _, lang := range []string{"en", "zh-Hans", "es"} {
 			a, _, tt := newTestApp(t)
 			tt.Resize(float32(size[0]), float32(size[1]))
 			if lang != "en" {
@@ -480,7 +480,7 @@ func TestSectionTitleAdd(t *testing.T) {
 // shortcut there.
 func TestFeatureHeaderAdd(t *testing.T) {
 	for _, size := range [][2]int{{windowWidth, windowHeight}, {windowMinWidth, windowMinHeight}} {
-		for _, lang := range []string{"en", "zh-Hans"} {
+		for _, lang := range []string{"en", "zh-Hans", "es"} {
 			a, _, tt := newTestApp(t)
 			tt.Resize(float32(size[0]), float32(size[1]))
 			if lang != "en" {

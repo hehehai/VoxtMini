@@ -13,10 +13,10 @@
 //
 // TestKeyParity (parity_test.go) scans every non-test .go file for T/N/X
 // calls with literal messages, and fails
-// when zh-Hans lacks one, keeps one nothing uses, or changes its format
-// verbs (a translation may reorder them with %[2]s). Every function is
-// safe from any goroutine; switching the locale takes effect at the next
-// build pass (the shell rebuilds the native menu itself).
+// when a supported locale lacks one, keeps one nothing uses, or changes
+// its format verbs (a translation may reorder them with %[2]s). Every
+// function is safe from any goroutine; switching the locale takes effect
+// at the next build pass (the shell rebuilds the native menu itself).
 //
 // Imports: nothing internal.
 package i18n
@@ -43,17 +43,19 @@ var current atomic.Pointer[catalog]
 func init() { SetLocale("en") }
 
 // Supported lists the UI languages, as BCP-47 tags, English first.
-func Supported() []string { return []string{"en", "zh-Hans"} }
+func Supported() []string { return []string{"en", "zh-Hans", "es"} }
 
 // Name is the name of a supported language in that language, as a
-// language picker shows it ("English", "简体中文"); the tag itself for
-// others.
+// language picker shows it ("English", "简体中文", "Español"); the tag
+// itself for others.
 func Name(tag string) string {
 	switch tag {
 	case "en":
 		return "English"
 	case "zh-Hans":
 		return "简体中文"
+	case "es":
+		return "Español"
 	}
 	return tag
 }
@@ -75,15 +77,17 @@ func SetLocale(tag string) string {
 	return tag
 }
 
-// Match maps a system or user locale ("zh-CN", "zh_Hans_CN", "en-GB") to
-// the closest supported tag, English when none is close.
+// Match maps a system or user locale ("zh-CN", "zh_Hans_CN", "es-MX",
+// "en-GB") to the closest supported tag, English when none is close.
 func Match(tag string) string {
 	t := strings.ToLower(strings.ReplaceAll(tag, "_", "-"))
 	switch {
 	case t == "zh" || strings.HasPrefix(t, "zh-hans") || t == "zh-cn" || t == "zh-sg" || strings.HasPrefix(t, "zh-cn-"):
 		return "zh-Hans"
+	case t == "es" || strings.HasPrefix(t, "es-"):
+		return "es"
 	}
-	// Exact matches of other supported tags (none yet besides en).
+	// Exact matches of other supported tags.
 	for _, s := range Supported() {
 		if strings.EqualFold(s, tag) {
 			return s
@@ -111,7 +115,7 @@ func X(context, msg string, args ...any) string {
 // Locales without a singular (zh-Hans) always use other.
 func N(n int, one, other string, args ...any) string {
 	msg := other
-	if n == 1 && Locale() == "en" {
+	if n == 1 && Locale() != "zh-Hans" {
 		msg = one
 	}
 	return format(lookup(msg), args)
