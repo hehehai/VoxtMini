@@ -59,8 +59,8 @@ type historyView struct {
 	seq     int
 	loading bool
 	stale   bool   // an entry changed while the page was not shown
-	err    string // the last read's error
-	sel    string // the entry in the details panel
+	err     string // the last read's error
+	sel     string // the entry in the details panel
 	// The Delete dialog: open, and the entry it deletes.
 	delAsk bool
 	delID  string
@@ -204,7 +204,7 @@ func (a *app) historyPage() {
 	}
 	list, sel := h.list, h.selected()
 	w := px(t, historyPanelW)
-	inline := a.pageWidth()-w >= px(t, historyListMinW)
+	inline := a.pageFits(w + px(t, historyListMinW))
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			switch {
@@ -216,7 +216,7 @@ func (a *app) historyPage() {
 				c.After(time.Minute, a.bump) // the times are relative
 				ui.List(list, func(e store.Entry) string { return e.ID }, func(e store.Entry, _ ui.ListRow) {
 					a.historyRow(e)
-				}).Key("hist-list").Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
+				}).Key("hist-list").TrackScroll(a.scrollOf("page/hist-list")).Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
 			}
 		})
 		cur := ""
@@ -232,7 +232,7 @@ func (a *app) historyPage() {
 					h.sel = ""
 				}
 			}
-			sidePanel("hist-detail", w, inline, i18n.T("Entry details"), closePanel, func() {
+			sidePanel("hist-detail", w, inline, i18n.T("Entry details"), a.scrollOf("page/hist-detail/"+sel.ID), closePanel, func() {
 				a.historyDetail(*sel)
 			})
 		}
@@ -305,6 +305,10 @@ func (a *app) historyRow(e store.Entry) {
 		row.Style(s.Background(k.Pressed))
 	}
 	row.OnClick(func() {
+		// A click on a row gives it the keyboard (⌘C, ⌫: history_menu.go),
+		// as a click in a list does on the Mac: MyGo gives none to a
+		// button clicked without Full Keyboard Access.
+		row.Focus()
 		if h.sel == e.ID {
 			h.sel = ""
 		} else {

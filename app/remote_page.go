@@ -125,33 +125,37 @@ func (a *app) hasKey(account string) bool { return a.rkeys != nil && a.rkeys.Has
 // providerCards lists kind's services: those set up (mine) first, then
 // the rest, in a grid of cards.
 func (a *app) providerCards(kind providers.Kind, mine, rest []providers.Preset) {
-	c := ui.Current()
-	t := curTheme(c)
-	room := min(a.pageWidth(), px(t, 880)) - px(t, 2*sp6) - 1 // the column's padding
-	// Cards at least 260 wide: two columns in the default window (800
-	// wide) and the smallest.
-	cols := max(1, int((room+px(t, sp3))/(px(t, 260)+px(t, sp3))))
-	cardW := (room - px(t, sp3)*float32(cols-1)) / float32(cols)
-	grid := func(key string, list []providers.Preset) {
-		ui.Row().Key(key).Style(style.Wrap(true), style.Gap(px(t, sp3)), style.Align(style.Start)).Children(func() {
-			for _, pr := range list {
-				a.providerCard(kind, pr, cardW)
-			}
-		})
-	}
-	tip := i18n.T("A service gets your recordings or text only when a feature uses it.")
-	if len(mine) > 0 {
-		sectionTitleTip(i18n.T("Remote services you set up"), tip)
-		grid("rm-mine-"+string(kind), mine)
-	}
-	if len(rest) > 0 {
-		title := i18n.T("More remote services")
-		if len(mine) == 0 {
-			title = i18n.T("Remote services")
+	// The cards fill the page's width: they follow the window's size
+	// here, in a Dynamic of their own (not the whole window).
+	ui.Dynamic(func() {
+		c := ui.Current()
+		t := curTheme(c)
+		room := min(a.pageWidth(), px(t, 880)) - px(t, 2*sp6) - 1 // the column's padding
+		// Cards at least 260 wide: two columns in the default window (800
+		// wide) and the smallest.
+		cols := max(1, int((room+px(t, sp3))/(px(t, 260)+px(t, sp3))))
+		cardW := (room - px(t, sp3)*float32(cols-1)) / float32(cols)
+		grid := func(key string, list []providers.Preset) {
+			ui.Row().Key(key).Style(style.Wrap(true), style.Gap(px(t, sp3)), style.Align(style.Start)).Children(func() {
+				for _, pr := range list {
+					a.providerCard(kind, pr, cardW)
+				}
+			})
 		}
-		sectionTitleTip(title, tip)
-		grid("rm-rest-"+string(kind), rest)
-	}
+		tip := i18n.T("A service gets your recordings or text only when a feature uses it.")
+		if len(mine) > 0 {
+			sectionTitleTip(i18n.T("Remote services you set up"), tip)
+			grid("rm-mine-"+string(kind), mine)
+		}
+		if len(rest) > 0 {
+			title := i18n.T("More remote services")
+			if len(mine) == 0 {
+				title = i18n.T("Remote services")
+			}
+			sectionTitleTip(title, tip)
+			grid("rm-rest-"+string(kind), rest)
+		}
+	})
 }
 
 // providerState is a card's state line: its dot's colour and text.
@@ -205,7 +209,7 @@ func (a *app) providerCard(kind providers.Kind, pr providers.Preset, w float32) 
 	if hidden {
 		attrs = append(attrs, style.Opacity(0.6))
 	}
-	b := ui.ButtonBase().Key("rm-card-"+acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).
+	b := ui.ButtonBase().Key("rm-card-" + acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).
 		ContextMenu(func(m *ui.Menu) { a.providerMenu(m, kind, pr.ID, p, configured, missing, hideKey, name) })
 	b.Children(func() {
 		ui.Column().Style(style.Gap(px(t, 6)), style.Grow(1), style.MinWidth(0)).Children(func() {

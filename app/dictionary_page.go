@@ -46,8 +46,8 @@ type dictView struct {
 	read    bool
 	seq     int
 	loading bool
-	err   string
-	total int // terms in the dictionary (the last read without a search)
+	err     string
+	total   int // terms in the dictionary (the last read without a search)
 	// byUse sorts each category's terms by use (the sort menu's "Most
 	// used"); collapsed are the categories closed (by id, "" the
 	// default one). Both for this run only.
@@ -201,7 +201,7 @@ func (a *app) dictionaryPage() {
 				} else {
 					a.catHeader(it)
 				}
-			}).Key("dict-list").Style(style.Grow(1), style.MinHeight(0), style.Gap(px(t, 2)), style.Padding(0, 0, px(t, sp4)))
+			}).Key("dict-list").TrackScroll(a.scrollOf("page/dict-list")).Style(style.Grow(1), style.MinHeight(0), style.Gap(px(t, 2)), style.Padding(0, 0, px(t, sp4)))
 		}
 	})
 	a.termDialog()

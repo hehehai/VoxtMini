@@ -17,6 +17,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -71,6 +72,10 @@ type shellState struct {
 	settingsOpen   bool
 	setRouter      *ui.Router
 	settingsScroll map[string]*ui.ScrollState
+	// widthCuts are the page widths the shell's body asked of pageFits.
+	widthCuts []float32
+	// scrolls keep where the pages' scroll containers are (scrollOf).
+	scrolls map[string]*ui.ScrollState
 
 	bus      *core.Bus
 	settings settings.Service
@@ -270,11 +275,15 @@ func (a *app) view() {
 		}
 		a.toasts = nil
 	})
+	// What of the window's size and title bar changes the layout: the
+	// window is made anew as that changes, not at every step of a resize
+	// (each made it anew: the pages' scroll, hover and focus went), and
+	// not before the title bar is known (MyGo 1.0 reads 0 then).
+	layout := ui.NewMemo(func() shellLayout { return a.shellLayout(c) })
 	ui.Dynamic(func() {
 		_ = a.rev.Get()
 		t := c.Theme()
-		_ = c.Size().Get()
-		_ = c.TitleBar().Get()
+		_ = layout.Get()
 		_ = a.router.Path()
 		_ = a.setRouter.Path()
 		a.inView = true
@@ -293,8 +302,10 @@ func (a *app) view() {
 				if a.logsPanel && section(ui.Untrack(a.router.Path)) != "/logs" {
 					// At most half the window: the page keeps its header and
 					// its first controls (at 680×440 too).
-					wh := c.Size().Peek().Height
-					ph := min(px(t, a.logsHeight), max(px(t, 120), wh/2-px(t, sp6)))
+					ph := func() float32 {
+						wh := c.Size().Get().Height
+						return min(px(t, a.logsHeight), max(px(t, 120), wh/2-px(t, sp6)))
+					}
 					ui.Divider()
 					ui.Column().Key("logs-panel").Style(s.Height(ph), s.NoShrink(true)).Children(func() {
 						a.logsView(true)
@@ -411,4 +422,69 @@ func showFatal(err error) {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// scrollOf is the scroll state called key, for TrackScroll: the window is
+// made anew in a Dynamic over a.rev (MyGo 1.0), and a scroll container
+// made anew starts at the top unless it tracks a state kept outside it
+// (MyGo 0.10 kept a container's scroll as long as its key showed). Keys
+// under "page/" are forgotten as the router goes to another page, so a
+// page shown again starts at its top, as it did.
+func (a *app) scrollOf(key string) *ui.ScrollState {
+	if st, ok := a.scrolls[key]; ok {
+		return st
+	}
+	if a.scrolls == nil {
+		a.scrolls = map[string]*ui.ScrollState{}
+	}
+	st := ui.NewScrollState()
+	a.scrolls[key] = st
+	return st
+}
+
+// forgetScrolls drops the scroll states whose keys start with prefix.
+func (a *app) forgetScrolls(prefix string) {
+	for k := range a.scrolls {
+		if strings.HasPrefix(k, prefix) {
+			delete(a.scrolls, k)
+		}
+	}
+}
+
+// shellLayout is what of the window's size and title bar the shell's
+// layout depends on (view): whether the window is narrow enough for the
+// rail, where the title bar's controls end, and which of the page widths
+// asked of pageFits the page reaches.
+type shellLayout struct {
+	narrow    bool
+	titleLeft float32
+	fits      string // a '1' or '0' per a.widthCuts
+}
+
+func (a *app) shellLayout(c *ui.Context) shellLayout {
+	t := c.Theme()
+	w := c.Size().Get().Width
+	l := shellLayout{narrow: w < px(t, autoRailWidth), titleLeft: c.TitleBar().Get().Left}
+	page := a.pageWidthAt(t, w)
+	fits := make([]byte, len(a.widthCuts))
+	for i, cut := range a.widthCuts {
+		fits[i] = '0'
+		if page >= cut {
+			fits[i] = '1'
+		}
+	}
+	l.fits = string(fits)
+	return l
+}
+
+// pageFits says whether the page beside the sidebar is at least need wide,
+// as the shell's body asks (a side panel inline or as a drawer): the
+// window is made anew as the answer changes (shellLayout), not at every
+// step of a resize.
+func (a *app) pageFits(need float32) bool {
+	c := ui.Current()
+	if !slices.Contains(a.widthCuts, need) {
+		a.widthCuts = append(a.widthCuts, need)
+	}
+	return a.pageWidthAt(c.Theme(), c.Size().Peek().Width) >= need
 }

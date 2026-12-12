@@ -125,7 +125,7 @@ func (a *app) modelsPage() {
 		})
 	})
 	_, pkind := a.modelsKinds()
-	ui.ScrollView().Key("models-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Key("models-scroll").TrackScroll(a.scrollOf("page/models")).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp6)), s.Gap(px(t, sp3)), s.MaxWidth(px(t, 880))).Children(func() {
 			l := a.listModels()
 			a.modelsToolbar(l)

@@ -32,6 +32,7 @@ func (a *app) pages() {
 // pageShown runs when the router goes to path: pages that read something
 // when they show start it here.
 func (a *app) pageShown(path string) {
+	a.forgetScrolls("page/") // a page shown anew starts at its top
 	if path != "/app-enhancement" {
 		a.dropIcons() // appicons.go: no list shows them now
 	}

@@ -21,10 +21,10 @@ const railWidth = 52
 
 // navState is the sidebar's view state.
 type navState struct {
-	navOpen     map[string]*ui.Signal[bool] // sections: open or closed
-	sideW       float32                     // the sidebar's width, DIPs at the theme's scale
-	sideWScale  float32                     // the px factor sideW was computed at
-	sideWSave   func()                      // cancels a pending sidebar width save
+	navOpen    map[string]*ui.Signal[bool] // sections: open or closed
+	sideW      float32                     // the sidebar's width, DIPs at the theme's scale
+	sideWScale float32                     // the px factor sideW was computed at
+	sideWSave  func()                      // cancels a pending sidebar width save
 	// narrowWindow: the window was narrower than autoRailWidth at the
 	// last build (railMode).
 	narrowWindow bool
@@ -164,7 +164,7 @@ func (a *app) navRail() {
 		a.railButton("rail-search", icons.Magnifer, i18n.T("Command palette"), i18n.T("Command palette")+" (⌘K)", false, "", a.openPalette)
 	})
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.ScrollView().Key("rail-scroll").TrackScroll(a.scrollOf("rail")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			ui.Column().Style(style.Align(style.Center), style.Padding(px(t, 2), 0)).Children(func() {
 				for gi, g := range navGroups {
 					if gi > 0 {
@@ -276,7 +276,10 @@ func (a *app) sidebar() {
 						if sel {
 							th = &chosen
 						}
-						ui.Themed(th).Children(func() {
+						// ThemeScope: the item's own theme (its icon's
+						// colours) without Themed's box, which paints the
+						// page's Background around each item.
+						ui.ThemeScope(th, func() {
 							item := ui.SidebarItem(p.path, p.icon.Get(sel), pageTitle(p.path)).Style(style.Padding(px(t, 4), px(t, sp2)))
 							if sel {
 								item.Style(style.Background(k.Pressed), style.FontWeight(600))
@@ -294,7 +297,9 @@ func (a *app) sidebar() {
 					continue
 				}
 				secOpen := a.sectionOpen(g.id)
-				ui.SidebarSection(groupTitle(g.id), secOpen, items).Key("nav-" + g.id).Style(style.Margin(px(t, 2), 0, 0, 0)).OnChange(func() {
+				// Padding(0): MyGo 1.0 puts 12 over a section after the first
+				// (0.10 put none; the sections kept their 2 apart).
+				ui.SidebarSection(groupTitle(g.id), secOpen, items).Key("nav-"+g.id).Style(style.Padding(0), style.Margin(px(t, 2), 0, 0, 0)).OnChange(func() {
 					a.saveClosedSections()
 				})
 			}

@@ -336,7 +336,7 @@ func (a *app) shortcutSheet() {
 			}},
 		}
 		// The list scrolls in a short window (680×440): Close stays in it.
-		ui.ScrollView().Key("sheet-scroll").Style(style.MaxHeight(func() float32 { return max(px(t, 160), size.Get().Height-px(t, 180)) })).Children(func() {
+		ui.ScrollView().Key("sheet-scroll").TrackScroll(a.scrollOf("sheet")).Style(style.MaxHeight(func() float32 { return max(px(t, 160), size.Get().Height-px(t, 180)) })).Children(func() {
 			ui.Column().Style(style.Gap(px(t, sp3)), style.Width(px(t, 440)), style.MaxWidth(px(t, 440))).Children(func() {
 				for _, g := range groups {
 					sectionTitle(g.title)
