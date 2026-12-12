@@ -316,7 +316,6 @@ func (a *app) noticePopover(anchor ui.Element) {
 		// MyGo's popover look, its cards sp2 in: rounded so that their
 		// corners are concentric with its own (ui_tokens.go).
 		panel.Key("notices-popover").Style(
-			s.Margin(px(t, sp1), 0, 0, 0),
 			s.Padding(px(t, noticeInset)),
 			s.Radius(px(t, noticeRadius+noticeInset)),
 			s.Background(k.Bg),
@@ -325,7 +324,7 @@ func (a *app) noticePopover(anchor ui.Element) {
 			s.Shadow(s.BoxShadow{X: 0, Y: 6, Blur: 20, Color: s.RGBA(0, 0, 0, 0.18)}),
 		)
 		a.noticeList()
-	})
+	}, ui.Placement{Offset: px(t, sp1)}) // sp1 apart from the anchor on either side, as 0.10's top margin was (1.0's margin moves it down)
 }
 
 // noticeRadius rounds the notification cards, in the sidebar and in the
