@@ -27,6 +27,8 @@ Run from `VoxtMini/`; Go 1.27.4 (`GOTOOLCHAIN=auto` fetches it).
 ```sh
 CGO_ENABLED=0 go test ./...                                  # all tests (Linux and Mac)
 scripts/test-main.sh [-n 8] [-run RE] [-v]                   # the app package's (app/) tests in N processes (~10 s instead of ~70 s); then go test -p 8 ./internal/... for the rest
+scripts/test-changed.sh [--list|--direct]                    # the packages a change touches and their importers, -p 2 (the Mac mini: one heavy job at a time)
+scripts/test-shards.sh app [models settings session overlay pages shell rest]  # the app package by area (scripts/test-shards.conf)
 go tool mygo vet .                                           # vet + MyGo's UI checks
 scripts/lint.sh                                              # dead code: staticcheck U1000 + deadcode -test print nothing (CI)
 CGO_ENABLED=1 go test -race ./...                            # needs cgo
