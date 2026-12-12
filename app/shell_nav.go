@@ -282,7 +282,13 @@ func (a *app) sidebar() {
 						ui.ThemeScope(th, func() {
 							item := ui.SidebarItem(p.path, p.icon.Get(sel), pageTitle(p.path)).Style(style.Padding(px(t, 4), px(t, sp2)))
 							if sel {
-								item.Style(style.Background(k.Pressed), style.FontWeight(600))
+								// The pressed grey under the pointer and pressed too:
+								// MyGo 1.0 paints a chosen item in Accent while the
+								// sidebar has the focus (hovered too), and chosen's
+								// Accent is the text's colour, for its icon: a pill of
+								// the text's colour, the text in it (threads/205).
+								item.Style(style.Background(k.Pressed), style.FontWeight(600), style.TextColor(k.Text),
+									style.Hover(style.Background(k.Pressed)), style.Pressed(style.Background(k.Pressed)))
 							} else {
 								item.Style(style.TextColor(k.G[8]))
 							}
