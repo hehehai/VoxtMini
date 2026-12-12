@@ -142,20 +142,34 @@ func (a *app) overlayPreview() {
 func (a *app) overlayStage() {
 	f := &a.settingsForm.ovStyle
 	o := a.prefs.Overlay
-	s := float32(0.8)
-	if f.previewW > 0 {
-		s = min(max(f.previewW/ovStageW, ovStageMinScale), 1)
+	box := ui.Box().Key("ov-preview").Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Radius(radiusCard), style.Overflow(style.Clip), style.Background(style.RGB(40, 90, 170))).Role(ui.RoleGroup).Label(i18n.T("Preview of the overlay"))
+	// The scale follows the box's width as laid out (MyGo 1.0: Bounds in
+	// the view's body is the new element's, 0); previewW keeps the last
+	// width for a box made anew, until it is laid out.
+	size := box.Size()
+	width := func() float32 {
+		if w := size.Get().Width; w > 0 {
+			f.previewW = w
+		}
+		return f.previewW
 	}
-	box := ui.Box().Key("ov-preview").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(float32(math.Round(float64(ovStageH*s)))), style.NoShrink(true), style.Radius(radiusCard), style.Overflow(style.Clip), style.Background(style.RGB(40, 90, 170))).Role(ui.RoleGroup).Label(i18n.T("Preview of the overlay"))
-	f.previewW = box.Bounds().W
+	scale := func() float32 {
+		if w := width(); w > 0 {
+			return min(max(w/ovStageW, ovStageMinScale), 1)
+		}
+		return 0.8
+	}
+	box.Style(style.Height(func() float32 { return float32(math.Round(float64(ovStageH * scale()))) }))
 	box.Children(func() {
 		if bg := ovPreviewBackground(); bg != nil {
 			ui.Image(bg).Fit(ui.Cover).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
 		}
-		stageW := max(f.previewW/s, ovStageW)
-		stage := ui.Box().Key("ov-preview-stage").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(stageW), style.Height(ovStageH), style.Origin(0, 0), style.Scale(s))
+		stageW := func() float32 { return max(width()/scale(), ovStageW) }
+		stage := ui.Box().Key("ov-preview-stage").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(stageW), style.Height(ovStageH), style.Origin(0, 0), style.Scale(scale))
 		stage.Children(func() {
-			ui.Themed(overlayTheme()).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			// The overlay's theme without its Background: Themed paints
+			// it (the dark theme's) over the desktop picture.
+			ui.Themed(overlayTheme()).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Transparent)).Children(func() {
 				a.previewFace(o, f.preview)
 			})
 		})

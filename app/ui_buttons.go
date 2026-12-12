@@ -25,8 +25,11 @@ func labelIcon(t *ui.Theme) float32 { return t.FontSize * 1.15 }
 func primaryButton(label string) ui.Element {
 	c := ui.Current()
 	t := curTheme(c)
+	// ThemeScope, not Themed: Themed is a box painted with the theme's
+	// Background around the button (a square of the page's colour on a
+	// card), and the caller's Style would go to the button inside it.
 	var b ui.Element
-	ui.Themed(inkTheme(t)).Children(func() {
+	ui.ThemeScope(inkTheme(t), func() {
 		b = ui.PrimaryButton(label).Style(s.BorderWidth(1), s.BorderColor(s.Transparent)) // as tall as ui.Button, which has a hairline
 	})
 	return b
@@ -37,7 +40,7 @@ func primaryIconButton(ic icons.Icon, label string) ui.Element {
 	c := ui.Current()
 	t := c.Theme()
 	var b ui.Element
-	ui.Themed(inkTheme(t)).Children(func() {
+	ui.ThemeScope(inkTheme(t), func() {
 		b = ui.PrimaryButton("").Style(s.BorderWidth(1), s.BorderColor(s.Transparent)) // as tall as ui.Button
 		b.Children(func() {
 			ui.Icon(ic.Linear).Style(s.Width(labelIcon(t)), s.Height(labelIcon(t)))
@@ -57,7 +60,7 @@ func recordButton(label string) ui.Element {
 	rec.Accent, rec.AccentText = k.Record, s.Hex("#ffffff")
 	rec.AccentHover, rec.AccentPressed = k.Record.Mix(s.Hex("#000000"), 0.1), k.Record.Mix(s.Hex("#000000"), 0.2)
 	var b ui.Element
-	ui.Themed(&rec).Children(func() {
+	ui.ThemeScope(&rec, func() {
 		b = ui.PrimaryButton(label).Style(s.BorderWidth(1), s.BorderColor(s.Transparent)) // as tall as ui.Button
 	})
 	return b
