@@ -213,7 +213,6 @@ func (a *app) historyPage() {
 			case len(list) == 0:
 				a.historyEmpty()
 			default:
-				c.After(time.Minute, a.bump) // the times are relative
 				ui.List(list, func(e store.Entry) string { return e.ID }, func(e store.Entry, _ ui.ListRow) {
 					a.historyRow(e)
 				}).Key("hist-list").TrackScroll(a.scrollOf("page/hist-list")).Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
@@ -326,7 +325,8 @@ func (a *app) historyRow(e store.Entry) {
 				}
 				a.entryStatus(e) // history_retry.go
 			})
-			ui.Text(uitext.EntryMeta(e)).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			// The times are relative: minuteRev (live.go).
+			ui.Text(func() string { _ = a.minuteRev.Get(); return uitext.EntryMeta(e) }).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		})
 	})
 }

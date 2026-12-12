@@ -256,7 +256,15 @@ func (a *app) sessionChanged(s session.Snapshot) {
 	for _, fn := range a.afterSession { // events.go: the menu bar, the overlay
 		fn(was, s)
 	}
+	if liveOnly(was, s) {
+		// Its levels, live text or draft: only the Try area's live parts
+		// follow (live.go), not the whole window (an open menu, a word
+		// being composed in a field, the scroll stay).
+		a.bumpLive()
+		return
+	}
 	a.bump()
+	a.bumpLive()
 }
 
 // sessionEnded opens the answer card or shows a notice, and refreshes the

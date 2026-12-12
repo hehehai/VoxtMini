@@ -4,13 +4,10 @@ package main
 // the title and the footer with Back and Continue.
 
 import (
-	"time"
-
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
-	"github.com/hehehai/VoxtMini/internal/session"
 )
 
 // ---- The view ----
@@ -26,9 +23,6 @@ func (a *app) onboarding() {
 	t := c.Theme()
 	k := tok(t)
 	size := c.Size()
-	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250*time.Millisecond, a.bump) // the try's clock
-	}
 	openSig := ui.NewSignal(true)
 	ui.Effect(func() {
 		if !openSig.Get() && a.ob.open { // Escape or a click beside it

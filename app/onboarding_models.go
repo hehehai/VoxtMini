@@ -260,11 +260,7 @@ func (a *app) obModelRow(kind local.Kind, id, name string, ready, underCard bool
 			a.obAlternativeLine(id, alt)
 		}
 		if st.Downloading {
-			frac := 0.0
-			if st.Total > 0 {
-				frac = float64(st.Done) / float64(st.Total)
-			}
-			ui.ProgressBar(frac).Label(i18n.T("Downloading %s", name))
+			ui.ProgressBar(a.downloadFraction(id, st)).Label(i18n.T("Downloading %s", name))
 		}
 		if st.Err != nil && !st.Downloading {
 			msg, more := uitext.DownloadErrorText(st.Err)

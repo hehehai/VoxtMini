@@ -132,6 +132,13 @@ func (a *app) readModelStatus() (installed []string) {
 // progress, its end, a deletion).
 func (a *app) modelsChanged() {
 	before := a.modelStatus
+	if progressOnly(before, a.peekModelStatus()) {
+		// Only downloads' bytes moved: what shows them follows liveRev
+		// (live.go), the window is not made anew (several times a second).
+		a.readModelStatus()
+		a.liveOnlyPost = true // post bumps liveRev, not the window (live.go)
+		return
+	}
 	for _, id := range a.readModelStatus() {
 		if m, _ := models.Lookup(id); m.Kind != models.VAD {
 			a.toast(i18n.T("%s is installed.", uitext.ModelName(id)))

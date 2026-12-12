@@ -16,13 +16,10 @@ package main
 // elsewhere; each feature has its own (featureUI).
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
-	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/store"
 	"github.com/hehehai/VoxtMini/internal/uitext"
 )
@@ -118,9 +115,6 @@ func (a *app) featurePage(feature string) {
 	t := curTheme(c)
 	p := uitext.FeaturePrefix(feature)
 	pageHeaderTip(uitext.FeatureTitle(feature), a.featureTip(feature), func() { a.featureAddKey(feature) })
-	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250*time.Millisecond, a.bump) // the Try area's clock
-	}
 	ui.ScrollView().Key(p+"-scroll").TrackScroll(a.scrollOf("page/"+p)).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp6)), s.Gap(px(t, sp3)), s.MaxWidth(px(t, 880))).Children(func() {
 			// No titles over the shortcuts and the feature's own settings,

@@ -95,11 +95,16 @@ func (a *app) tryCard(o tryOpts) {
 					a.cancelSession()
 				})
 			})
-			if d := strings.TrimSpace(s.Draft); d != "" && s.State == session.Composing {
-				fillCard().Style(style.Padding(px(t, sp3))).Children(func() {
-					ui.Text(d).Selectable()
-				})
-			}
+			// The draft streams in: it follows liveRev alone (live.go).
+			ui.Dynamic(func() {
+				_ = a.liveRev.Get()
+				s := a.sess
+				if d := strings.TrimSpace(s.Draft); d != "" && s.State == session.Composing {
+					fillCard().Style(style.Padding(px(t, sp3))).Children(func() {
+						ui.Text(d).Selectable()
+					})
+				}
+			})
 			return
 		}
 		if try && s.State.Ended() {
@@ -152,17 +157,34 @@ func (a *app) tryRecording(p string, s session.Snapshot) {
 	c := ui.Current()
 	t := curTheme(c)
 	k := tok(t)
+	// The levels, the time and the live text follow liveRev alone
+	// (live.go): the window is not made anew for them.
 	ui.Row().Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {
 		ui.Icon(kindIcon(s.Kind).Bold).Style(style.Width(px(t, 18)), style.Height(px(t, 18)), style.TextColor(k.Record), style.NoShrink(true))
-		levelBars(s.Levels, !s.HeardAt.IsZero())
-		ui.Text(clock(s.Elapsed(time.Now()))).Style(style.FontSize(px(t, fsCaption)), style.Font("monospace"), style.TextColor(k.Text2), style.NoShrink(true))
+		ui.Dynamic(func() {
+			_ = a.liveRev.Get()
+			s := a.sess
+			levelBars(s.Levels, !s.HeardAt.IsZero())
+		})
+		ui.Text(func() string {
+			_ = a.liveRev.Get()
+			return clock(a.sess.Elapsed(time.Now()))
+		}).Style(style.FontSize(px(t, fsCaption)), style.Font("monospace"), style.TextColor(k.Text2), style.NoShrink(true))
+		// The time moves on by itself, four times a second.
+		ui.Dynamic(func() {
+			_ = a.liveRev.Get()
+			a.tickWhile(250*time.Millisecond, a.sess.State == session.Recording)
+		})
 	})
-	live := strings.TrimSpace(s.Partial)
-	if live == "" {
-		caption(i18n.T("Listening…"))
-	} else {
-		ui.Text(live).Style(style.MaxLines(4), style.Ellipsis("…"))
-	}
+	ui.Dynamic(func() {
+		_ = a.liveRev.Get()
+		live := strings.TrimSpace(a.sess.Partial)
+		if live == "" {
+			caption(i18n.T("Listening…"))
+		} else {
+			ui.Text(live).Style(style.MaxLines(4), style.Ellipsis("…"))
+		}
+	})
 	ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
 		recordButton(i18n.T("Stop")).Label(i18n.T("Stop recording")).OnClick(func() {
 			a.stopSession()

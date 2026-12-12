@@ -25,7 +25,6 @@ import (
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
-	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 	"github.com/hehehai/VoxtMini/internal/uitext"
@@ -143,9 +142,6 @@ func (a *app) homePage() {
 	}
 	if !a.perms.checked {
 		a.recheckPermissions()
-	}
-	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250*time.Millisecond, a.bump) // the Try area's clock
 	}
 	pageHeader(i18n.T("Home"), func() {
 		ghostIconButton(icons.Compass, i18n.T("Setup guide")).Key("home-onboarding").Label(i18n.T("Open the setup guide")).OnClick(func() {
@@ -301,7 +297,6 @@ func (a *app) homeRecentList() {
 		}
 		return
 	}
-	c.After(time.Minute, a.bump) // the times are relative
 	card().Key("home-recent").Style(style.Padding(px(t, sp1)), style.Gap(0)).Children(func() {
 		for _, e := range hm.recent {
 			e := e
@@ -317,7 +312,8 @@ func (a *app) homeRecentList() {
 				ui.Icon(kindIcon(e.Kind).Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Text2), style.NoShrink(true)).Label(uitext.KindTitle(e.Kind))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
 					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-					ui.Text(uitext.EntryMeta(e)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					// The times are relative: minuteRev (live.go).
+					ui.Text(func() string { _ = a.minuteRev.Get(); return uitext.EntryMeta(e) }).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				})
 				iconButton(icons.Copy, i18n.T("Copy")).Key("copy-" + e.ID).Label(i18n.T("Copy: %s", title)).OnClick(func() {
 					c.WriteClipboard(deliver.Sanitize(e.Result))

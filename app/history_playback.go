@@ -128,6 +128,7 @@ func (a *app) tickRecording() {
 				if !still {
 					r.ticking = false
 				}
+				a.liveOnlyPost = still // the progress only (live.go)
 				done <- still
 			})
 			if !<-done {
@@ -144,16 +145,24 @@ func (a *app) recordingRow(e store.Entry) {
 	t := curTheme(c)
 	k := tok(t)
 	r := &a.hist.play
-	var pos, dur time.Duration
-	if r.id == e.ID && r.p != nil {
-		pos, dur = r.p.Position(), r.p.Duration()
+	// The progress and the time follow liveRev (live.go): the playback's
+	// ticks do not make the window anew.
+	times := func() (pos, dur time.Duration) {
+		_ = a.liveRev.Get()
+		if r.id == e.ID && r.p != nil {
+			pos, dur = r.p.Position(), r.p.Duration()
+		}
+		if dur <= 0 {
+			dur = time.Duration(e.AudioMS) * time.Millisecond
+		}
+		return pos, dur
 	}
-	if dur <= 0 {
-		dur = time.Duration(e.AudioMS) * time.Millisecond
-	}
-	frac := 0.0
-	if dur > 0 {
-		frac = min(1, float64(pos)/float64(dur))
+	frac := func() float64 {
+		pos, dur := times()
+		if dur <= 0 {
+			return 0
+		}
+		return min(1, float64(pos)/float64(dur))
 	}
 	ui.Row().Key("hist-play").Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {
 		playButton(r.playing(e.ID), false, 28).Key("hist-play-btn").OnClick(func() {
@@ -162,7 +171,7 @@ func (a *app) recordingRow(e store.Entry) {
 			}
 		})
 		ui.ProgressBar(frac).Label(i18n.T("Recording")).Style(style.Grow(1), style.MinWidth(0))
-		ui.Text(clockTime(pos)+" / "+clockTime(dur)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.NoShrink(true))
+		ui.Text(func() string { pos, dur := times(); return clockTime(pos) + " / " + clockTime(dur) }).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.NoShrink(true))
 	})
 }
 
