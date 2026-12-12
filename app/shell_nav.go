@@ -94,7 +94,7 @@ func (a *app) sidebarFrame(page func()) {
 		// page titles move over to keep clear of them.
 		headerInset = max(0, c.TitleBar().Peek().Left-px(t, railWidth)-px(t, sp6)+px(t, sp3))
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Style(style.Width(px(t, railWidth)), style.NoShrink(true), style.Background(k.Sidebar)).Children(func() { a.navRail() })
+			ui.Column().Style(style.Width(px(t, railWidth)), style.NoShrink(true), style.Background(k.Sidebar)).Children(func() { a.onRev(a.navRail) })
 			ui.Box().Style(style.Width(1), style.Background(k.Line))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Background(k.Bg)).Children(page)
 		})
@@ -115,7 +115,7 @@ func (a *app) sidebarFrame(page func()) {
 	}
 	sideWSig := bindSig(a, &a.sideW)
 	ui.Split(sideWSig, func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() { a.sidebar() })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() { a.onRev(a.sidebar) })
 	}, func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Background(k.Bg)).Children(page)
 	}).Limits(ui.SplitLimits{FirstMin: lo, FirstMax: hi}).Key("sidebar-split").
