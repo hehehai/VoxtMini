@@ -25,7 +25,7 @@ func snapshotsHome(t *testing.T, out string) {
 		for _, run := range []struct {
 			lang string
 			dark bool
-		}{{"zh-Hans", true}, {"en", false}} {
+		}{{"zh-Hans", true}, {"en", false}, {"es", false}, {"es", true}} {
 			for _, state := range []string{"first-missing", "first-ready", "returning"} {
 				a, _, tt := newTestApp(t)
 				tt.Resize(float32(size[0]), float32(size[1]))

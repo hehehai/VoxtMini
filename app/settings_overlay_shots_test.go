@@ -35,6 +35,7 @@ func TestOverlayStyleShots(t *testing.T) {
 				}
 				save := func(name string) {
 					t.Helper()
+					a.bump() // MyGo 1.0: a setup's fields show once the shell is told
 					frames(tt)
 					f, err := os.Create(filepath.Join(out, name+"-"+suffix+".png"))
 					if err != nil {

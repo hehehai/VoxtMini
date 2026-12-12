@@ -26,11 +26,11 @@ func modelsPageShots(a *app, tt *ui.Tester, save func(string)) {
 	a.navigate(modelsPath + "/speech")
 	a.mdFilter = filterAll
 	save("models-speech")
-	scrollToText(tt, i18n.T("More models"))
+	scrollToText(a, tt, i18n.T("More models"))
 	save("models-speech-more")
 	a.navigate("/home")
 	a.navigate(modelsPath + "/local")
-	scrollToText(tt, "Whisper large-v3-turbo")
+	scrollToText(a, tt, "Whisper large-v3-turbo")
 	save("models-speech-local")
 	a.navigate("/home")
 	a.navigate(modelsPath + "/remote")
@@ -39,7 +39,7 @@ func modelsPageShots(a *app, tt *ui.Tester, save func(string)) {
 	a.navigate(modelsPath + "/language")
 	a.mdFilter = filterAll
 	save("models-language")
-	scrollToText(tt, i18n.T("More models"))
+	scrollToText(a, tt, i18n.T("More models"))
 	save("models-language-more")
 	// Hidden: a recommended model, two others and a remote service.
 	a.updateSettings(func(s *settings.Settings) {
@@ -52,7 +52,7 @@ func modelsPageShots(a *app, tt *ui.Tester, save func(string)) {
 	save("models-show-hidden")
 	a.navigate("/home")
 	a.navigate(modelsPath)
-	scrollToText(tt, "Qwen3.6 27B · 4-bit")
+	scrollToText(a, tt, "Qwen3.6 27B · 4-bit")
 	save("models-show-hidden-more")
 	a.mdShowHidden, a.mdTab = false, 0
 	a.updateSettings(func(s *settings.Settings) {

@@ -38,7 +38,7 @@ func TestSnapshotsAppleCards(t *testing.T) {
 				a.navigate("/home")
 				a.navigate(path)
 				frames(tt)
-				scrollToText(tt, i18n.T("Built into macOS"))
+				scrollToText(a, tt, i18n.T("Built into macOS"))
 				a.toasts = nil
 				frames(tt)
 				name := []string{"models-apple-speech", "models-apple-intelligence"}[i]

@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"fmt"
+	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -46,6 +46,7 @@ func snapshotsAppEnhance(t *testing.T, out string) {
 			save := func(name string) {
 				t.Helper()
 				a.toasts = nil
+				a.bump() // MyGo 1.0: a setup's fields show once the shell is told
 				frames(tt)
 				frames(tt)
 				f, err := os.Create(filepath.Join(out, name+"-"+suffix+".png"))
@@ -60,7 +61,7 @@ func snapshotsAppEnhance(t *testing.T, out string) {
 			scrollTo := func(label string) {
 				frames(tt)
 				if r, ok := tt.Find(i18n.T(label)); ok {
-					tt.Scroll(ui.Point{X: float32(size[0])*0.6, Y: float32(size[1])*0.5}, 0, r.Y-float32(size[1])*0.25)
+					tt.Scroll(ui.Point{X: float32(size[0]) * 0.6, Y: float32(size[1]) * 0.5}, 0, r.Y-float32(size[1])*0.25)
 				}
 			}
 			browserURLs(fs, map[string]string{chromeApp.BundleID: "https://github.com/hehehai/VoxtMini/pulls"})

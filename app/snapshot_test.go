@@ -34,7 +34,7 @@ func snapshotsMain(t *testing.T, out string) {
 	for _, run := range []struct {
 		lang string
 		dark bool
-	}{{"en", false}, {"en", true}, {"zh-Hans", false}, {"zh-Hans", true}} {
+	}{{"en", false}, {"en", true}, {"zh-Hans", false}, {"zh-Hans", true}, {"es", false}, {"es", true}} {
 		a, fs, tt := newTestApp(t)
 		tt.Resize(float32(w), float32(h))
 		if run.lang != "en" {
@@ -59,6 +59,9 @@ func snapshotsMain(t *testing.T, out string) {
 		save := func(name string) {
 			t.Helper()
 			a.toasts = nil
+			// MyGo 1.0 shows what a setup changed once the shell is
+			// told: a bump before each picture (as Dicta's syncAll).
+			a.bump()
 			frames(tt)
 			f, err := os.Create(filepath.Join(out, name+"-"+suffix+".png"))
 			if err != nil {
@@ -116,16 +119,16 @@ func snapshotsMain(t *testing.T, out string) {
 			}
 			save("settings-" + s.id)
 			if s.id == "feedback" { // the history, under the fold
-				scrollToText(tt, i18n.T("Your feedback"))
+				scrollToText(a, tt, i18n.T("Your feedback"))
 				save("settings-feedback-history")
 			}
 			if s.id == "about" { // Updates, under the fold (updates.go)
-				scrollToText(tt, i18n.T("Updates"))
+				scrollToText(a, tt, i18n.T("Updates"))
 				save("settings-about-updates")
 				// Beta updates, on by default in a beta.
 				ver := a.version
 				a.version = "0.1.0-beta.1"
-				scrollToText(tt, i18n.T("Beta updates"))
+				scrollToText(a, tt, i18n.T("Beta updates"))
 				save("settings-about-beta")
 				off := false // turned off in a beta: no going back
 				a.prefs.Updates.Beta = &off
@@ -140,7 +143,7 @@ func snapshotsMain(t *testing.T, out string) {
 				llmLocate = func() string { return "VoxtMini.app/Contents/Resources/llm/voxtmini-llm" }
 				a.runSelfCheck()
 				omniLocate, llmLocate = oldOmni, oldLLM
-				scrollToText(tt, i18n.T("Self-check"))
+				scrollToText(a, tt, i18n.T("Self-check"))
 				save("settings-about-check")
 				a.checks = nil
 			}
@@ -152,9 +155,9 @@ func snapshotsMain(t *testing.T, out string) {
 				frames(tt)
 			}
 			if s.id == "audio" { // the sounds and, opened, the Advanced fold
-				scrollToText(tt, i18n.T("Advanced"))
+				scrollToText(a, tt, i18n.T("Advanced"))
 				tt.Click(i18n.T("Advanced"))
-				scrollToText(tt, i18n.T("Mute system audio while recording"))
+				scrollToText(a, tt, i18n.T("Mute system audio while recording"))
 				save("settings-audio-sounds")
 				tt.Click(i18n.T("Start sound")) // the sound picker's panel (settings_soundpicker.go)
 				frames(tt)
@@ -164,7 +167,7 @@ func snapshotsMain(t *testing.T, out string) {
 			}
 			if s.id == "overlay" { // its preview, under the controls
 				w, h := snapshotSize()
-				tt.Scroll(ui.Point{X: float32(w)*0.7, Y: float32(h)*0.6}, 0, 600)
+				tt.Scroll(ui.Point{X: float32(w) * 0.7, Y: float32(h) * 0.6}, 0, 600)
 				save("settings-overlay-preview")
 			}
 		}
@@ -213,7 +216,7 @@ func snapshotsMain(t *testing.T, out string) {
 		fs.set(helper.Status{State: helper.Failed, Reason: helper.FailUpdated, Err: "VoxtMini was updated"})
 		save("sidebar-notices-update")
 		a.navigate("/settings/about")
-		scrollToText(tt, i18n.T("Updates"))
+		scrollToText(a, tt, i18n.T("Updates"))
 		save("settings-about-updated")
 		a.settingsOpen = false
 		a.bundleUpdated = false
@@ -233,11 +236,14 @@ func snapshotsMain(t *testing.T, out string) {
 }
 
 // scrollToText scrolls the page or the settings until s is near the top.
-func scrollToText(tt *ui.Tester, s string) {
+func scrollToText(a *app, tt *ui.Tester, s string) {
+	// MyGo 1.0: what the setup changed (a section opened) shows once the
+	// shell is told, before it is measured.
+	a.bump()
 	frames(tt)
 	if r, ok := tt.Find(s); ok {
 		w, h := snapshotSize()
-		tt.Scroll(ui.Point{X: float32(w)*0.6, Y: float32(h)*0.5}, 0, r.Y-float32(h)*0.2)
+		tt.Scroll(ui.Point{X: float32(w) * 0.6, Y: float32(h) * 0.5}, 0, r.Y-float32(h)*0.2)
 	}
 }
 

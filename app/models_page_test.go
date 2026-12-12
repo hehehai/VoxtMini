@@ -305,7 +305,7 @@ func modelShots(t *testing.T, a *app, tt *ui.Tester, save func(string)) {
 	save("models-family")
 	a.navigate(modelsPath + "/language")
 	frames(tt)
-	scrollToText(tt, i18n.T("Fast language model"))
+	scrollToText(a, tt, i18n.T("Fast language model"))
 	save("models-family-language") // deleted elsewhere, another app's model to use
 	a.mdTab = 0
 	a.askDeleteModel(models.ASRAccurate)
@@ -337,10 +337,10 @@ func modelShots(t *testing.T, a *app, tt *ui.Tester, save func(string)) {
 	// The Advanced section under the cards, folded and open
 	// (models_keep.go).
 	a.navigate(modelsPath + "/local")
-	scrollToText(tt, i18n.T("Advanced"))
+	scrollToText(a, tt, i18n.T("Advanced"))
 	save("models-advanced")
 	a.modelAdvanced = true
-	scrollToText(tt, i18n.T("Advanced"))
+	scrollToText(a, tt, i18n.T("Advanced"))
 	save("models-advanced-open")
 	a.modelAdvanced = false
 	// Models' Settings dialogs, one per family (models_settings_view.go).
@@ -364,5 +364,5 @@ func modelShots(t *testing.T, a *app, tt *ui.Tester, save func(string)) {
 	a.navigate(modelsPath + "/language")
 	a.mdFilter = filterAll
 	frames(tt)
-	scrollToText(tt, i18n.T("Fast language model"))
+	scrollToText(a, tt, i18n.T("Fast language model"))
 }

@@ -64,7 +64,7 @@ func TestIntegrationsSettingsAndStateFile(t *testing.T) {
 	clickSwitchBeside(t, tt, "Allow URL triggers", func() bool { return !a.settings.Get().Trigger.AllowURLOn() })
 
 	// Scroll down to verify quick reference and microphone list (loaded from helper).
-	tt.Scroll(ui.Point{X: windowWidth/2, Y: windowHeight/2}, 0, 300)
+	tt.Scroll(ui.Point{X: windowWidth / 2, Y: windowHeight / 2}, 0, 300)
 	frames(tt)
 	if !has(tt, "BuiltInMicrophoneDevice") || !has(tt, "AirPodsPro:input") {
 		t.Fatalf("microphone list missing devices: %q", tt.Texts())
@@ -75,7 +75,7 @@ func TestIntegrationsSettingsAndStateFile(t *testing.T) {
 	}
 
 	// Scroll back up and disable Trigger -> socket server stops cleanly.
-	tt.Scroll(ui.Point{X: windowWidth/2, Y: windowHeight/2}, 0, -300)
+	tt.Scroll(ui.Point{X: windowWidth / 2, Y: windowHeight / 2}, 0, -300)
 	frames(tt)
 	clickSwitchBeside(t, tt, "Allow external apps to trigger", func() bool { return !a.settings.Get().Trigger.Enabled })
 	if a.ctrlSrv != nil {
@@ -96,7 +96,7 @@ func clickSwitchBeside(t *testing.T, tt *ui.Tester, title string, done func() bo
 	dw, _ := settingsDialogSize(ui.LightTheme(), windowWidth, windowHeight)
 	right := (windowWidth + dw) / 2
 	for x := right - 16; x > right-120; x -= 4 {
-		tt.ClickAt(ui.Point{X: x, Y: r.Y+r.H/2})
+		tt.ClickAt(ui.Point{X: x, Y: r.Y + r.H/2})
 		frames(tt)
 		if done() {
 			return
@@ -183,6 +183,7 @@ func TestIntegrationsSnapshots(t *testing.T) {
 		}
 		save := func(name string) {
 			t.Helper()
+			a.bump() // MyGo 1.0: a setup's fields show once the shell is told
 			frames(tt)
 			f, err := os.Create(filepath.Join(out, name+".png"))
 			if err != nil {
@@ -195,9 +196,9 @@ func TestIntegrationsSnapshots(t *testing.T) {
 		}
 		a.integTab = 0
 		save("integrations-mcp-top-" + lang)
-		tt.Scroll(ui.Point{X: windowWidth/2, Y: windowHeight/2}, 0, 500)
+		tt.Scroll(ui.Point{X: windowWidth / 2, Y: windowHeight / 2}, 0, 500)
 		save("integrations-mcp-bottom-" + lang)
-		tt.Scroll(ui.Point{X: windowWidth/2, Y: windowHeight/2}, 0, -500)
+		tt.Scroll(ui.Point{X: windowWidth / 2, Y: windowHeight / 2}, 0, -500)
 		a.integTab = 1
 		save("integrations-trigger-" + lang)
 	}
