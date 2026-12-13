@@ -86,6 +86,7 @@ type modelsState struct {
 // openModels reads the models on disk and sets up the local models,
 // then the sidebar's card.
 func (a *app) openModels() {
+	a.pressureKeep(a.prefs.Models)
 	if a.models == nil {
 		a.models = models.Open(a.managerOptions(func() { a.post(a.modelsChanged) }))
 	}
