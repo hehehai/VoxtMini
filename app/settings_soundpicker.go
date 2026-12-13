@@ -169,6 +169,15 @@ func soundPanel(sp soundPickerSpec, st *soundPickerState) {
 	ui.ScrollView().Key("list").Style(style.MaxHeight(px(t, 300))).Children(func() {
 		ui.Dynamic(func() {
 			_ = st.rev.Get()
+			// One expiry for the list, retired when it rebuilds or closes.
+			var playing string
+			if sp.Playing != nil {
+				var left time.Duration
+				playing, left = sp.Playing()
+				if playing != "" {
+					ui.OnCleanup(c.After(left, st.bump))
+				}
+			}
 			view := st.view.Get()
 			if cat == nil && view != pickSystem {
 				view = pickSystem
@@ -178,7 +187,7 @@ func soundPanel(sp soundPickerSpec, st *soundPickerState) {
 				rows := 0
 				row := func(choice, name, kind string) {
 					rows++
-					soundRow(sp, st, choice, name, kind)
+					soundRow(sp, st, choice, name, kind, playing != "" && playing == choice)
 				}
 				switch {
 				case view == pickSystem:
@@ -305,18 +314,11 @@ func soundVolumeMenu(sp soundPickerSpec) {
 // soundRow is one choice on one line: ▶ plays it (stops it while it
 // plays); its name chooses and plays it; its type follows in a lighter
 // tone; ✓ marks the chosen one.
-func soundRow(sp soundPickerSpec, st *soundPickerState, choice, name, kind string) {
+func soundRow(sp soundPickerSpec, st *soundPickerState, choice, name, kind string, playing bool) {
 	c := ui.Current()
 	t := curTheme(c)
 	k := tok(t)
 	chosen := choice == sp.Choice
-	playing := false
-	if sp.Playing != nil {
-		if ch, left := sp.Playing(); ch != "" {
-			playing = ch == choice
-			c.After(left, st.bump) // redraw when it ends
-		}
-	}
 	ui.Row().Key("row-"+choice).Style(style.Gap(px(t, 2)), style.Align(style.Center)).Children(func() {
 		if choice != sounds.None {
 			tip := i18n.T("Play %s", name)
