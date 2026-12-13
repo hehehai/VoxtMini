@@ -17,6 +17,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -71,6 +72,10 @@ type shellState struct {
 	settingsOpen   bool
 	setRouter      *ui.Router
 	settingsScroll map[string]*ui.ScrollState
+	// widthCuts are the page widths the shell's body asked of pageFits.
+	widthCuts []float32
+	// scrolls keep where the pages' scroll containers are (scrollOf).
+	scrolls map[string]*ui.ScrollState
 
 	bus      *core.Bus
 	settings settings.Service
@@ -251,7 +256,8 @@ func (a *app) view() {
 	c := ui.Current()
 	a.uiCtx = c
 	a.shortcuts()
-	a.toastsView() // registered once on the window; renders above dialogs
+	a.toastsView()  // registered once on the window; renders above dialogs
+	a.minuteTicks() // live.go: the history's relative times
 	ui.Effect(func() {
 		_ = a.rev.Get()
 		a.applyTheme(c)
@@ -263,45 +269,88 @@ func (a *app) view() {
 		}
 		a.toasts = nil
 	})
-	ui.Dynamic(func() {
+	// What of the window's size and title bar changes the layout: the
+	// window is made anew as that changes, not at every step of a resize
+	// (each made it anew: the pages' scroll, hover and focus went), and
+	// not before the title bar is known (MyGo 1.0 reads 0 then).
+	layout := ui.NewMemo(func() shellLayout { return a.shellLayout(c) })
+	// The window in parts, each made anew by what it shows (MyGo 1.0 makes
+	// a Dynamic's elements anew: an open menu closes, a field's word being
+	// composed goes, a scroll container goes back to its top):
+	//   - the frame (the sidebar or the rail beside the page, the split
+	//     between them) only as the layout, the rail or the theme change;
+	//   - the sidebar, the page and each dialog on a.rev, apart;
+	//   - a session's levels and live text, a download's progress, the
+	//     history's relative times on liveRev and minuteRev (live.go).
+	ui.Effect(func() {
 		_ = a.rev.Get()
-		t := c.Theme()
-		_ = c.Size().Get()
-		_ = c.TitleBar().Get()
 		_ = a.router.Path()
-		_ = a.setRouter.Path()
-		a.inView = true
-		defer func() { a.inView = false }()
-		if a.win == nil || a.prefs.Appearance.ReduceMotion {
-			// Tests and snapshots show every change at once, as does the
-			// user's Reduce motion.
-			c.DisableAnimations()
-		}
 		a.syncNav()
-
 		a.logsOnScreen.Store(!a.winAway && (a.logsPanel || section(a.router.Path()) == "/logs"))
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			a.sidebarFrame(func() { // shell_nav.go: the sidebar or the icon rail
-				a.pages()
-				if a.logsPanel && section(ui.Untrack(a.router.Path)) != "/logs" {
-					// At most half the window: the page keeps its header and
-					// its first controls (at 680×440 too).
-					wh := c.Size().Peek().Height
-					ph := min(px(t, a.logsHeight), max(px(t, 120), wh/2-px(t, sp6)))
-					ui.Divider()
-					ui.Column().Key("logs-panel").Style(s.Height(ph), s.NoShrink(true)).Children(func() {
-						a.logsView(true)
+	})
+	type frameKey struct {
+		layout shellLayout
+		rail   bool
+		theme  *ui.Theme
+		locale string
+	}
+	ui.DynamicOn(func() frameKey {
+		_ = a.rev.Get()
+		return frameKey{layout: layout.Get(), rail: a.railMode(), theme: c.Theme(), locale: i18n.Locale()}
+	}, func(frameKey) {
+		a.building(c, func() {
+			t := c.Theme()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+				a.sidebarFrame(func() { // shell_nav.go: the sidebar or the icon rail
+					ui.Dynamic(func() {
+						_ = a.rev.Get()
+						_ = a.router.Path()
+						a.building(c, func() {
+							a.pages()
+							if a.logsPanel && section(ui.Untrack(a.router.Path)) != "/logs" {
+								// At most half the window: the page keeps its header and
+								// its first controls (at 680×440 too).
+								ph := func() float32 {
+									wh := c.Size().Get().Height
+									return min(px(t, a.logsHeight), max(px(t, 120), wh/2-px(t, sp6)))
+								}
+								ui.Divider()
+								ui.Column().Key("logs-panel").Style(s.Height(ph), s.NoShrink(true)).Children(func() {
+									a.logsView(true)
+								})
+							}
+						})
 					})
-				}
+				})
 			})
 		})
-		a.settingsDialog()       // shell_settings.go
-		a.onboarding()           // onboarding_view.go
-		a.shortcutPromptDialog() // settings_shortcuts_family.go
-		a.mcpAskDialog()         // mcp_ask.go
-		a.palette()
-		a.shortcutSheet()
 	})
+	ui.Dynamic(func() {
+		_ = a.rev.Get()
+		_ = c.Theme()
+		_ = a.setRouter.Path()
+		a.building(c, func() {
+			a.settingsDialog()       // shell_settings.go
+			a.onboarding()           // onboarding_view.go
+			a.shortcutPromptDialog() // settings_shortcuts_family.go
+			a.mcpAskDialog()         // mcp_ask.go
+			a.palette()
+			a.shortcutSheet()
+		})
+	})
+}
+
+// building runs fn as a part of the window is made: a bump meanwhile waits
+// (bump), and tests and snapshots, as Reduce motion, show every change at
+// once.
+func (a *app) building(c *ui.Context, fn func()) {
+	was := a.inView
+	a.inView = true
+	defer func() { a.inView = was }()
+	if a.win == nil || a.prefs.Appearance.ReduceMotion {
+		c.DisableAnimations()
+	}
+	fn()
 }
 
 // toastsView gives the toasts their place and look: small ink toasts in
@@ -404,4 +453,81 @@ func showFatal(err error) {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// scrollOf is the scroll state called key, for TrackScroll: the window is
+// made anew in a Dynamic over a.rev (MyGo 1.0), and a scroll container
+// made anew starts at the top unless it tracks a state kept outside it
+// (MyGo 0.10 kept a container's scroll as long as its key showed). Keys
+// under "page/" are forgotten as the router goes to another page, so a
+// page shown again starts at its top, as it did.
+func (a *app) scrollOf(key string) *ui.ScrollState {
+	if st, ok := a.scrolls[key]; ok {
+		return st
+	}
+	if a.scrolls == nil {
+		a.scrolls = map[string]*ui.ScrollState{}
+	}
+	st := ui.NewScrollState()
+	a.scrolls[key] = st
+	return st
+}
+
+// forgetScrolls drops the scroll states whose keys start with prefix.
+func (a *app) forgetScrolls(prefix string) {
+	for k := range a.scrolls {
+		if strings.HasPrefix(k, prefix) {
+			delete(a.scrolls, k)
+		}
+	}
+}
+
+// shellLayout is what of the window's size and title bar the shell's
+// layout depends on (view): whether the window is narrow enough for the
+// rail, where the title bar's controls end, and which of the page widths
+// asked of pageFits the page reaches.
+type shellLayout struct {
+	narrow    bool
+	titleLeft float32
+	fits      string // a '1' or '0' per a.widthCuts
+}
+
+func (a *app) shellLayout(c *ui.Context) shellLayout {
+	t := c.Theme()
+	w := c.Size().Get().Width
+	l := shellLayout{narrow: w < px(t, autoRailWidth), titleLeft: c.TitleBar().Get().Left}
+	page := a.pageWidthAt(t, w)
+	fits := make([]byte, len(a.widthCuts))
+	for i, cut := range a.widthCuts {
+		fits[i] = '0'
+		if page >= cut {
+			fits[i] = '1'
+		}
+	}
+	l.fits = string(fits)
+	return l
+}
+
+// pageFits says whether the page beside the sidebar is at least need wide,
+// as the shell's body asks (a side panel inline or as a drawer): the
+// window is made anew as the answer changes (shellLayout), not at every
+// step of a resize.
+func (a *app) pageFits(need float32) bool {
+	c := ui.Current()
+	if !slices.Contains(a.widthCuts, need) {
+		a.widthCuts = append(a.widthCuts, need)
+	}
+	return a.pageWidthAt(c.Theme(), c.Size().Peek().Width) >= need
+}
+
+// onRev makes fn's elements, and makes them anew on a.rev (a part of the
+// window: the sidebar, the rail).
+func (a *app) onRev(fn func()) {
+	c := ui.Current()
+	ui.Dynamic(func() {
+		_ = a.rev.Get()
+		_ = a.router.Path()
+		a.syncNav()
+		a.building(c, fn)
+	})
 }

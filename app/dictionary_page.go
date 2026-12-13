@@ -197,7 +197,7 @@ func (a *app) dictionaryPage() {
 				} else {
 					a.catHeader(it)
 				}
-			}).Key("dict-list").Style(style.Grow(1), style.MinHeight(0), style.Gap(px(t, 2)), style.Padding(0, 0, px(t, sp4)))
+			}).Key("dict-list").TrackScroll(a.scrollOf("page/dict-list")).Style(style.Grow(1), style.MinHeight(0), style.Gap(px(t, 2)), style.Padding(0, 0, px(t, sp4)))
 		}
 	})
 	a.termDialog()

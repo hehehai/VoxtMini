@@ -46,6 +46,7 @@ func snapshotsAppEnhance(t *testing.T, out string) {
 			save := func(name string) {
 				t.Helper()
 				a.toasts = nil
+				a.bump() // MyGo 1.0: a setup's fields show once the shell is told
 				frames(tt)
 				frames(tt)
 				f, err := os.Create(filepath.Join(out, name+"-"+suffix+".png"))

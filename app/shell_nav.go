@@ -94,7 +94,7 @@ func (a *app) sidebarFrame(page func()) {
 		// page titles move over to keep clear of them.
 		headerInset = max(0, c.TitleBar().Peek().Left-px(t, railWidth)-px(t, sp6)+px(t, sp3))
 		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-			ui.Column().Style(style.Width(px(t, railWidth)), style.NoShrink(true), style.Background(k.Sidebar)).Children(func() { a.navRail() })
+			ui.Column().Style(style.Width(px(t, railWidth)), style.NoShrink(true), style.Background(k.Sidebar)).Children(func() { a.onRev(a.navRail) })
 			ui.Box().Style(style.Width(1), style.Background(k.Line))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Background(k.Bg)).Children(page)
 		})
@@ -115,7 +115,7 @@ func (a *app) sidebarFrame(page func()) {
 	}
 	sideWSig := bindSig(a, &a.sideW)
 	ui.Split(sideWSig, func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() { a.sidebar() })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Sidebar)).Children(func() { a.onRev(a.sidebar) })
 	}, func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Background(k.Bg)).Children(page)
 	}).Limits(ui.SplitLimits{FirstMin: lo, FirstMax: hi}).Key("sidebar-split").
@@ -164,7 +164,7 @@ func (a *app) navRail() {
 		a.railButton("rail-search", icons.Magnifer, i18n.T("Command palette"), i18n.T("Command palette")+" (⌘K)", false, "", a.openPalette)
 	})
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+		ui.ScrollView().Key("rail-scroll").TrackScroll(a.scrollOf("rail")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 			ui.Column().Style(style.Align(style.Center), style.Padding(px(t, 2), 0)).Children(func() {
 				for gi, g := range navGroups {
 					if gi > 0 {
@@ -276,10 +276,19 @@ func (a *app) sidebar() {
 						if sel {
 							th = &chosen
 						}
-						ui.Themed(th).Children(func() {
+						// ThemeScope: the item's own theme (its icon's
+						// colours) without Themed's box, which paints the
+						// page's Background around each item.
+						ui.ThemeScope(th, func() {
 							item := ui.SidebarItem(p.path, p.icon.Get(sel), pageTitle(p.path)).Style(style.Padding(px(t, 4), px(t, sp2)))
 							if sel {
-								item.Style(style.Background(k.Pressed), style.FontWeight(600))
+								// The pressed grey under the pointer and pressed too:
+								// MyGo 1.0 paints a chosen item in Accent while the
+								// sidebar has the focus (hovered too), and chosen's
+								// Accent is the text's colour, for its icon: a pill of
+								// the text's colour, the text in it (threads/205).
+								item.Style(style.Background(k.Pressed), style.FontWeight(600), style.TextColor(k.Text),
+									style.Hover(style.Background(k.Pressed)), style.Pressed(style.Background(k.Pressed)))
 							} else {
 								item.Style(style.TextColor(k.G[8]))
 							}
@@ -294,7 +303,9 @@ func (a *app) sidebar() {
 					continue
 				}
 				secOpen := a.sectionOpen(g.id)
-				ui.SidebarSection(groupTitle(g.id), secOpen, items).Key("nav-" + g.id).Style(style.Margin(px(t, 2), 0, 0, 0)).OnChange(func() {
+				// Padding(0): MyGo 1.0 puts 12 over a section after the first
+				// (0.10 put none; the sections kept their 2 apart).
+				ui.SidebarSection(groupTitle(g.id), secOpen, items).Key("nav-"+g.id).Style(style.Padding(0), style.Margin(px(t, 2), 0, 0, 0)).OnChange(func() {
 					a.saveClosedSections()
 				})
 			}

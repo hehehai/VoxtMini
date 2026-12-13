@@ -1,6 +1,6 @@
 module github.com/hehehai/VoxtMini
 
-go 1.27.4
+go 1.27.5
 
 tool github.com/egoist/mygo/cmd/mygo
 
@@ -34,4 +34,4 @@ require (
 	golang.org/x/text v0.45.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/hehehai/mygo v1.0.0-beta.9-actnow.1
+replace github.com/egoist/mygo => github.com/hehehai/mygo v1.0.0-beta.9-actnow.1-full.1

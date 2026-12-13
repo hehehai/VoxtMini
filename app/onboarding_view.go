@@ -22,7 +22,7 @@ func (a *app) onboarding() {
 	}
 	t := c.Theme()
 	k := tok(t)
-	sz := c.Size().Get()
+	size := c.Size()
 	openSig := ui.NewSignal(true)
 	ui.Effect(func() {
 		if !openSig.Get() && a.ob.open { // Escape or a click beside it
@@ -31,7 +31,9 @@ func (a *app) onboarding() {
 	})
 	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
 		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)))
-		dw, dh := onboardingDialogSize(t, sz.Width, sz.Height)
+		// Its size follows the window's in bindings (shell.go, shellLayout).
+		dw := func() float32 { sz := size.Get(); w, _ := onboardingDialogSize(t, sz.Width, sz.Height); return w }
+		dh := func() float32 { sz := size.Get(); _, h := onboardingDialogSize(t, sz.Width, sz.Height); return h }
 		panel.Key("onboarding").Style(
 			style.Width(dw), style.Height(dh),
 			style.Radius(px(t, radiusCard)),
@@ -41,7 +43,7 @@ func (a *app) onboarding() {
 		).Label(i18n.T("Set up VoxtMini"))
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			a.obHeader()
-			ui.ScrollView().Key("ob-scroll-"+itoa(a.ob.step)).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.ScrollView().Key("ob-scroll-"+itoa(a.ob.step)).TrackScroll(a.scrollOf("ob/"+itoa(a.ob.step))).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Padding(px(t, sp2), px(t, obPadX), px(t, sp5)), style.Gap(px(t, sp3))).Children(func() {
 					a.obTitle()
 					switch a.ob.step {

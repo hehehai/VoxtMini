@@ -39,10 +39,10 @@ func TestHistoryPaging(t *testing.T) {
 	for n := 2 * historyPageSize; n <= historyLimit; n += historyPageSize {
 		tt.Key(0, ui.KeyEnd)
 		frames(tt)
-		if a.hist.scroll.Y() <= y {
+		if a.scrollOf("page/hist-list").Y() <= y {
 			t.Fatalf("scroll did not advance after End at %d rows", n)
 		}
-		y = a.hist.scroll.Y()
+		y = a.scrollOf("page/hist-list").Y()
 		if len(a.hist.list) != n {
 			t.Fatalf("end: got %d want %d", len(a.hist.list), n)
 		}
@@ -80,7 +80,7 @@ func TestHistoryPagingSearch(t *testing.T) {
 	}
 	tt.Scroll(ui.Point{X: r.X + 10, Y: r.Y + 10}, 0, 10000)
 	frames(tt)
-	if len(a.hist.list) != 100 || a.hist.scroll.Y() == 0 {
+	if len(a.hist.list) != 100 || a.scrollOf("page/hist-list").Y() == 0 {
 		t.Fatal("wheel did not extend the list")
 	}
 	// Delay an older page until the user has already started typing.
@@ -99,7 +99,7 @@ func TestHistoryPagingSearch(t *testing.T) {
 	seq := a.hist.seq
 	tt.Advance(historySearchDelay)
 	frames(tt)
-	if a.hist.seq != seq+1 || a.hist.filter.Search != "ENTRY00" || len(a.hist.list) != 50 || a.hist.list[0].ID != "ENTRY0099" || a.hist.scroll.Y() != 0 {
+	if a.hist.seq != seq+1 || a.hist.filter.Search != "ENTRY00" || len(a.hist.list) != 50 || a.hist.list[0].ID != "ENTRY0099" || a.scrollOf("page/hist-list").Y() != 0 {
 		t.Fatalf("wanted one fresh first page, got %q %v", a.hist.query, historyIDs(a))
 	}
 	if err := tt.Focus("Result ENTRY0099"); err != nil {
@@ -112,7 +112,7 @@ func TestHistoryPagingSearch(t *testing.T) {
 	}
 	clickSegment(t, tt, "Feature", 1, 3)
 	clickSegment(t, tt, "Feature", 0, 3)
-	if len(a.hist.list) != 50 || a.hist.scroll.Y() != 0 {
+	if len(a.hist.list) != 50 || a.scrollOf("page/hist-list").Y() != 0 {
 		t.Fatal("tab did not reset the page")
 	}
 }

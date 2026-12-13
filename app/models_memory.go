@@ -88,7 +88,18 @@ func measureModels(ps []loadedProc) map[string]int64 {
 func (a *app) readModelMemory() {
 	a.async(func() {
 		mem := measureModels(a.loadedModels())
-		a.post(func() { a.modelMem = mem })
+		a.post(func() {
+			// The same models loaded: only their sizes moved, which the
+			// cards' marks read in bindings (live.go), every memPoll.
+			same := len(mem) == len(a.modelMem)
+			for id := range mem {
+				if _, ok := a.modelMem[id]; !ok {
+					same = false
+				}
+			}
+			a.modelMem = mem
+			a.liveOnlyPost = same
+		})
 	})
 }
 

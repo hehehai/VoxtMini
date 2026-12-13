@@ -262,10 +262,13 @@ func (a *app) sessionChanged(s session.Snapshot) {
 	for _, fn := range a.afterSession { // events.go: the menu bar, the overlay
 		fn(was, s)
 	}
-	// Only Try shows levels and streaming text in the main window. Other
-	// sessions affect it on transitions or a permission change (micHeard).
-	if s.Try || was.Try || s.ID != was.ID || s.Kind != was.Kind || s.State != was.State || mic != a.perms.mic {
+	// Only Try shows live values in the main window. Keep its input,
+	// menus and scroll intact while a preview changes.
+	if s.ID != was.ID || s.Kind != was.Kind || s.State != was.State || mic != a.perms.mic || ((s.Try || was.Try) && !liveOnly(was, s)) {
 		a.bump()
+	}
+	if s.Try || was.Try {
+		a.bumpLive()
 	}
 }
 

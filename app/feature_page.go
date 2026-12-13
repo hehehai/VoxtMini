@@ -114,7 +114,7 @@ func (a *app) featurePage(feature string) {
 	t := curTheme(c)
 	p := uitext.FeaturePrefix(feature)
 	pageHeaderTip(uitext.FeatureTitle(feature), a.featureTip(feature), func() { a.featureAddKey(feature) })
-	ui.ScrollView().Key(p+"-scroll").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	ui.ScrollView().Key(p+"-scroll").TrackScroll(a.scrollOf("page/"+p)).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp6)), s.Gap(px(t, sp3)), s.MaxWidth(px(t, 880))).Children(func() {
 			// No titles over the shortcuts and the feature's own settings,
 			// which would only repeat the page's (翻译, 转写): they are its

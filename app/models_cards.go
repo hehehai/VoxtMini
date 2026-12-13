@@ -59,8 +59,8 @@ func (a *app) modelCard(id string) {
 						}
 						iconMark(mark, k.Text2, fam)
 					}
-					if mem, ok := a.modelMem[m.ID]; ok && st.Installed { // models_memory.go
-						text := modelMemText(mem)
+					if _, ok := a.modelMem[m.ID]; ok && st.Installed { // models_memory.go
+						text := func() string { _ = a.liveRev.Get(); return modelMemText(a.modelMem[m.ID]) }
 						ui.Box().Key("loaded").Style(s.Width(px(t, 16)), s.Height(px(t, 16)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Label(text).Tooltip(text).Children(func() {
 							statusDot(k.Accent)
 						})
@@ -68,7 +68,8 @@ func (a *app) modelCard(id string) {
 					modelChips(m, st, hidden)
 				})
 				truncText(uitext.ModelAbout(m.ID))
-				truncText(modelSeriesText(m, st, name)).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2))
+				// A download's progress follows liveRev (live.go).
+				truncText(func() string { _ = a.liveRev.Get(); return modelSeriesText(m, a.modelStatusOf(m.ID, st), name) }).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text2))
 			})
 			ui.Row().Key("actions").Style(s.Gap(px(t, sp2)), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				a.modelActions(m, st, name)
@@ -76,11 +77,7 @@ func (a *app) modelCard(id string) {
 			})
 		})
 		if st.Downloading {
-			frac := 0.0
-			if st.Total > 0 {
-				frac = float64(st.Done) / float64(st.Total)
-			}
-			ui.ProgressBar(frac).Label(i18n.T("Downloading %s", name))
+			ui.ProgressBar(a.downloadFraction(m.ID, st)).Label(i18n.T("Downloading %s", name))
 		}
 		if st.Err != nil && !st.Downloading {
 			msg, more := uitext.DownloadErrorText(st.Err)

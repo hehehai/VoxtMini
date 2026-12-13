@@ -18,8 +18,9 @@ func (a *app) settingsDialog() {
 	}
 	t := c.Theme()
 	k := tok(t)
-	sz := c.Size().Get()
-	dw, dh := settingsDialogSize(t, sz.Width, sz.Height)
+	size := c.Size()
+	dw := func() float32 { sz := size.Get(); w, _ := settingsDialogSize(t, sz.Width, sz.Height); return w }
+	dh := func() float32 { sz := size.Get(); _, h := settingsDialogSize(t, sz.Width, sz.Height); return h }
 	openSig := bindSig(a, &a.settingsOpen)
 	ui.Watch(openSig.Get, func(v, _ bool) {
 		if !v && a.settingsOpen {
@@ -42,7 +43,7 @@ func (a *app) settingsDialog() {
 				ui.Row().Style(style.Height(px(t, 52)), style.NoShrink(true), style.Align(style.Center), style.Padding(0, px(t, sp4))).Children(func() {
 					ui.Text(i18n.T("Settings")).Style(style.FontSize(px(t, fsSection)), style.FontWeight(600), style.SingleLine(true))
 				})
-				ui.ScrollView().Style(style.Grow(1)).Children(func() {
+				ui.ScrollView().Key("settings-sections").TrackScroll(a.scrollOf("settings-sections")).Style(style.Grow(1)).Children(func() {
 					ui.Column().Style(style.Padding(0, px(t, sp2), px(t, sp2)), style.Gap(px(t, 2))).Children(func() {
 						cur := strings.TrimPrefix(ui.Untrack(a.setRouter.Path), "/")
 						cur, _, _ = strings.Cut(cur, "/")

@@ -50,9 +50,17 @@ type app struct {
 	rev      *ui.Signal[uint64]
 	ovRev    *ui.Signal[uint64]
 	toastRev *ui.Signal[uint64]
-	inView   bool        // true while a.view()'s Dynamic is building
-	uiCtx    *ui.Context // main window's UI context (for thread-safe Post in tests)
-	ovCtx    *ui.Context // overlay window's UI context (for thread-safe Post in tests)
+	// liveRev bumps as a session's live parts change (its levels, its
+	// live text, its draft, the time it shows), minuteRev every minute
+	// (the times history shows are relative): the window is not made anew
+	// for them, only what shows them (live.go).
+	liveRev   *ui.Signal[uint64]
+	minuteRev *ui.Signal[uint64]
+	// liveOnlyPost: the function post runs changed only live parts.
+	liveOnlyPost bool
+	inView       bool        // true while a.view()'s Dynamic is building
+	uiCtx        *ui.Context // main window's UI context (for thread-safe Post in tests)
+	ovCtx        *ui.Context // overlay window's UI context (for thread-safe Post in tests)
 	// sigs caches persistent signals bound to struct fields by pointer.
 	sigs     map[any]any
 	syncSigs []func()
@@ -104,6 +112,8 @@ func newAppWithLogs(lib *library, h *helperHost, logDir string) *app {
 		lib:        lib,
 		rev:        ui.NewSignal[uint64](0),
 		ovRev:      ui.NewSignal[uint64](0),
+		liveRev:    ui.NewSignal[uint64](0),
+		minuteRev:  ui.NewSignal[uint64](0),
 		toastRev:   ui.NewSignal[uint64](0),
 		sigs:       map[any]any{},
 		shellState: newShellState(),
@@ -193,17 +203,27 @@ func (a *app) dispatch(fn func()) {
 }
 
 // post runs fn on the main thread and redraws; directly in tests.
+// fn may set liveOnlyPost: it changed only live parts, so liveRev
+// redraws them, not the window (live.go).
 func (a *app) post(fn func()) {
+	redraw := func() {
+		if a.liveOnlyPost {
+			a.liveOnlyPost = false
+			a.bumpLive()
+			return
+		}
+		a.bump()
+	}
 	if a.win != nil || a.postQueue != nil {
 		a.dispatch(func() {
 			fn()
-			a.bump()
+			redraw()
 		})
 		return
 	}
 	fn()
 	if a.uiCtx != nil {
-		a.uiCtx.Post(a.bump)
+		a.uiCtx.Post(redraw)
 	}
 	if a.ovCtx != nil {
 		a.ovCtx.Post(a.bumpOverlay)

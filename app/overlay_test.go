@@ -704,7 +704,7 @@ func snapshotsOverlay(t *testing.T, out string) {
 	for _, run := range []struct {
 		lang string
 		dark bool
-	}{{"en", false}, {"zh-Hans", false}, {"zh-Hans", true}} {
+	}{{"en", false}, {"zh-Hans", false}, {"zh-Hans", true}, {"es", false}, {"es", true}} {
 		a, _, _ := newTestApp(t)
 		if run.lang != "en" {
 			a.updateSettings(func(s *settings.Settings) { s.General.Language = run.lang })

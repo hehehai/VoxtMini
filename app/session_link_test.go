@@ -11,7 +11,7 @@ import (
 )
 
 func TestSessionRedraws(t *testing.T) {
-	a := &app{rev: ui.NewSignal[uint64](0), ovRev: ui.NewSignal[uint64](0)}
+	a := &app{liveRev: ui.NewSignal[uint64](0), rev: ui.NewSignal[uint64](0), ovRev: ui.NewSignal[uint64](0)}
 	a.connectEvents()
 	a.perms.mic = permission.NotDetermined
 	var queue []func()
@@ -81,7 +81,10 @@ func TestSessionRedraws(t *testing.T) {
 	post()
 	s.Draft = "draft"
 	post()
-	flush(4, 0)
+	flush(2, 0) // only the two state changes rebuild the page
+	if n := a.liveRev.Peek(); n != 4 {
+		t.Errorf("Try received %d live updates, want all four", n)
+	}
 	a.postSession(session.Snapshot{Rev: s.Rev - 1, State: session.Recording})
 	flush(0, 0)
 }

@@ -40,7 +40,8 @@ func (a *app) loadHistory() {
 	h := &a.hist
 	q := store.HistoryQuery{Kind: h.kind(), Search: a.histSearch()}
 	if q != h.filter {
-		h.filter, h.next, h.scroll = q, "", nil
+		h.filter, h.next, h.keyRow = q, "", ""
+		delete(a.scrolls, "page/hist-list")
 		h.list, h.read = nil, false
 	}
 	a.readHistory(0, max(historyPageSize, len(h.list)))
@@ -49,14 +50,11 @@ func (a *app) loadHistory() {
 func (a *app) historyList() {
 	h := &a.hist
 	t := curTheme(ui.Current())
-	if h.scroll == nil {
-		h.scroll = ui.NewScrollState()
-	}
 	// MyGo mounts just the viewport and a few rows beyond. Reaching the
 	// tail by wheel, keyboard, or a resize should all fetch the next page.
 	// Wait for layout to finish; a rebuilt or scrolled-away row cancels it.
 	seq, n := h.seq, len(h.list)
-	ui.List(h.list, func(e store.Entry) string { return e.ID }, func(e store.Entry, r ui.ListRow) {
+	l := ui.List(h.list, func(e store.Entry) string { return e.ID }, func(e store.Entry, r ui.ListRow) {
 		a.historyRow(e)
 		if h.next != "" && h.err == "" && h.cancel == nil && ui.Untrack(r.Index) >= n-5 {
 			ui.OnCleanup(ui.Current().After(0, func() {
@@ -65,7 +63,10 @@ func (a *app) historyList() {
 				}
 			}))
 		}
-	}).Key("hist-list").TrackScroll(h.scroll).Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
+	}).Key("hist-list").TrackScroll(a.scrollOf("page/hist-list")).Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
+	// A click keeps keyboard actions on the list, without a focus ring.
+	l.Focusable().FocusRing(false)
+	a.historyKeys(l)
 }
 
 // Read one row ahead for the header and check that the next offset still

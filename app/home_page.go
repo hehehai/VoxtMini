@@ -160,7 +160,7 @@ func (a *app) homePage() {
 			a.openOnboarding()
 		})
 	})
-	ui.ScrollView().Key("home-scroll").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+	ui.ScrollView().Key("home-scroll").TrackScroll(a.scrollOf("page/home")).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		ui.Column().Style(style.Padding(0, px(t, sp6), px(t, sp6)), style.Gap(px(t, sp3)), style.MaxWidth(px(t, 880))).Children(func() {
 			a.homeSlogan()
 			a.homeReadiness()
@@ -309,7 +309,6 @@ func (a *app) homeRecentList() {
 		}
 		return
 	}
-	a.refreshRelativeTimes()
 	card().Key("home-recent").Style(style.Padding(px(t, sp1)), style.Gap(0)).Children(func() {
 		for _, e := range hm.recent {
 			e := e
@@ -325,7 +324,8 @@ func (a *app) homeRecentList() {
 				ui.Icon(kindIcon(e.Kind).Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Text2), style.NoShrink(true)).Label(uitext.KindTitle(e.Kind))
 				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
 					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-					ui.Text(uitext.EntryMeta(e)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					// The times are relative: minuteRev (live.go).
+					ui.Text(func() string { _ = a.minuteRev.Get(); return uitext.EntryMeta(e) }).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				})
 				iconButton(icons.Copy, i18n.T("Copy")).Key("copy-" + e.ID).Label(i18n.T("Copy: %s", title)).OnClick(func() {
 					c.WriteClipboard(deliver.Sanitize(e.Result))

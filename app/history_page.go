@@ -16,7 +16,6 @@ package main
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -52,13 +51,13 @@ type historyView struct {
 	list   []store.Entry
 	filter store.HistoryQuery // kind and search of list, without paging
 	next   string             // ID expected at the next offset; empty at the end
-	scroll *ui.ScrollState
-	cancel func() // pending search timer or store read
-	read   bool   // the first read has finished
-	seq    int    // only the latest read lands
-	stale  bool   // an entry changed while the page was not shown
-	err    string // the last read's error
-	sel    string // the entry in the details panel
+	cancel func()             // pending search timer or store read
+	read   bool               // the first read has finished
+	seq    int                // only the latest read lands
+	stale  bool               // an entry changed while the page was not shown
+	err    string             // the last read's error
+	sel    string             // the entry in the details panel
+	keyRow string             // keyboard target for the history list
 	// The Delete dialog: open, and the entry it deletes.
 	delAsk bool
 	delID  string
@@ -178,7 +177,7 @@ func (a *app) historyPage() {
 	}
 	list, sel := h.list, h.selected()
 	w := px(t, historyPanelW)
-	inline := a.pageWidth()-w >= px(t, historyListMinW)
+	inline := a.pageFits(w + px(t, historyListMinW))
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			switch {
@@ -187,7 +186,6 @@ func (a *app) historyPage() {
 			case len(list) == 0:
 				a.historyEmpty()
 			default:
-				a.refreshRelativeTimes()
 				a.historyList()
 			}
 		})
@@ -204,7 +202,7 @@ func (a *app) historyPage() {
 					h.sel = ""
 				}
 			}
-			sidePanel("hist-detail", w, inline, i18n.T("Entry details"), closePanel, func() {
+			sidePanel("hist-detail", w, inline, i18n.T("Entry details"), a.scrollOf("page/hist-detail/"+sel.ID), closePanel, func() {
 				a.historyDetail(*sel)
 			})
 		}
@@ -277,6 +275,12 @@ func (a *app) historyRow(e store.Entry) {
 		row.Style(s.Background(k.Pressed))
 	}
 	row.OnClick(func() {
+		// The keys act on the row clicked last (historyKeys): the list
+		// takes the keyboard as a click in it does on the Mac, the row
+		// itself without Full Keyboard Access. The row does not take it
+		// itself (Focus): that showed a focus ring and scrolled it into
+		// view, over the row under it (threads/204-user-1213).
+		h.keyRow = e.ID
 		if h.sel == e.ID {
 			h.sel = ""
 		} else {
@@ -294,7 +298,8 @@ func (a *app) historyRow(e store.Entry) {
 				}
 				a.entryStatus(e) // history_retry.go
 			})
-			ui.Text(uitext.EntryMeta(e)).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			// The times are relative: minuteRev (live.go).
+			ui.Text(func() string { _ = a.minuteRev.Get(); return uitext.EntryMeta(e) }).Style(s.FontSize(px(t, fsCaption)), s.TextColor(k.Text3), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		})
 	})
 }
@@ -320,10 +325,42 @@ func entryMarks(e store.Entry) {
 	}
 }
 
-// Relative dates on Home and History need a timer only until the next
-// view rebuild. After alone outlives its owner and accumulates callbacks.
-func (a *app) refreshRelativeTimes() {
-	if !a.winAway {
-		ui.OnCleanup(ui.Current().After(time.Minute, a.bump))
+// historyKeys gives the list ⌘C and ⌫ for the row clicked last (keyRow),
+// as a focused row takes them (entryMenu): a click on a row focuses the
+// list, the row itself only under Full Keyboard Access.
+func (a *app) historyKeys(l ui.Element) {
+	h := &a.hist
+	entry := func() (store.Entry, bool) {
+		for _, e := range h.list {
+			if e.ID == h.keyRow {
+				return e, true
+			}
+		}
+		return store.Entry{}, false
 	}
+	l.ObserveInput(func(ev ui.InputEvent) {
+		if ev.Kind != ui.InputCommand || ev.Text != "copy" {
+			return
+		}
+		if e, ok := entry(); ok && entryCopyText(e) != "" {
+			a.copyEntry(entryCopyText(e))
+		}
+	})
+	l.OnKey(func(k ui.KeyEvent) bool {
+		e, ok := entry()
+		if !ok {
+			return false
+		}
+		switch {
+		case k.Mods == ui.Cmd && k.Key == ui.KeyC:
+			if text := entryCopyText(e); text != "" {
+				a.copyEntry(text)
+				return true
+			}
+		case k.Mods == 0 && (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete):
+			a.askDeleteEntry(e.ID)
+			return true
+		}
+		return false
+	})
 }
