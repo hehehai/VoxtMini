@@ -75,14 +75,6 @@ func cloneRules(r appctx.Rules) appctx.Rules {
 	return out
 }
 
-// urlRead is what the last read of a browser's address at a shortcut
-// told: whether it gave one, and when.
-type urlRead struct {
-	ok  bool
-	err string
-	at  time.Time
-}
-
 // aePreview is the App enhancement page's preview: an address read of
 // the app in front (or the last app before VoxtMini).
 type aePreview struct {
@@ -90,7 +82,6 @@ type aePreview struct {
 	reading bool
 	read    bool // a read finished for app
 	url     string
-	err     string
 	seq     int
 }
 
@@ -102,8 +93,8 @@ type appEnhanceState struct {
 	// lastOther is the last app in front that is not VoxtMini: the
 	// preview's app while VoxtMini's window is in front.
 	lastOther proto.App
-	// urlReads are the last address read of each browser at a shortcut.
-	urlReads  map[string]urlRead
+	// urlReads records whether each browser gave an address at the last shortcut.
+	urlReads  map[string]bool
 	aePrev    aePreview
 	aeSaveSeq int
 	aePage    aePageState // appenhance_page.go
@@ -115,7 +106,7 @@ type appEnhanceState struct {
 // openAppEnhancement reads the groups (once, while the app starts).
 func (a *app) openAppEnhancement() {
 	a.aeBook = &ruleBook{}
-	a.urlReads = map[string]urlRead{}
+	a.urlReads = map[string]bool{}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	data, ok, err := a.lib.store.Documents().Get(ctx, appctx.Key)
@@ -174,12 +165,8 @@ func (a *app) sceneConfig() *session.SceneConfig {
 		},
 		URL: func(ctx context.Context, app proto.App) (string, error) {
 			res, err := readURL(ctx, sup, app)
-			read := urlRead{ok: err == nil && res.URL != "", err: res.Error, at: time.Now()}
-			if err != nil {
-				read.err = err.Error()
-			}
-			id := app.BundleID
-			a.post(func() { a.urlReads[id] = read })
+			ok := err == nil && res.URL != ""
+			a.post(func() { a.urlReads[app.BundleID] = ok })
 			if err == nil && res.URL == "" && res.Error != "" {
 				err = errors.New(res.Error)
 			}
@@ -274,15 +261,12 @@ func (a *app) refreshPreview(force bool) {
 	a.bump()
 	seq := p.seq
 	helperCall(a, proto.MethodBrowserURL, proto.BrowserURLParams{BundleID: app.BundleID, PID: app.PID}, 2*time.Second,
-		func(res proto.BrowserURLResult, err error) {
+		func(res proto.BrowserURLResult, _ error) {
 			if a.aePrev.seq != seq {
 				return
 			}
 			a.aePrev.reading, a.aePrev.read = false, true
-			a.aePrev.url, a.aePrev.err = res.URL, res.Error
-			if err != nil {
-				a.aePrev.err = err.Error()
-			}
+			a.aePrev.url = res.URL
 		})
 }
 

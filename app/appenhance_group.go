@@ -68,22 +68,15 @@ func (a *app) aeDetail(g appctx.Group) {
 				label := i18n.T("Applies to")
 				labelTip(caption(label), label, px(t, fsCaption), 400, i18n.T("Translate is off by default: a scene's tone rarely fits a translation."))
 			})
-			for _, f := range []struct {
-				key, label string
-				get        func(appctx.Features) bool
-				set        func(*appctx.Features, bool)
-			}{
-				{"ae-f-transcribe", i18n.T("Transcribe"), func(f appctx.Features) bool { return f.Transcribe }, func(f *appctx.Features, v bool) { f.Transcribe = v }},
-				{"ae-f-translate", i18n.T("Translate"), func(f appctx.Features) bool { return f.Translate }, func(f *appctx.Features, v bool) { f.Translate = v }},
-				{"ae-f-rewrite", i18n.T("Rewrite"), func(f appctx.Features) bool { return f.Rewrite }, func(f *appctx.Features, v bool) { f.Rewrite = v }},
-			} {
-				vSig := ui.NewSignal(f.get(g.Features))
-				set := f.set
-				ui.Checkbox(vSig, f.label).Key(f.key).Label(i18n.T("Use the group for %s", f.label)).OnChange(func() {
-					on := vSig.Peek()
-					a.updateGroup(g.ID, func(g *appctx.Group) { set(&g.Features, on) })
+			feature := func(key, label string, field func(*appctx.Features) *bool) {
+				sig := ui.NewSignal(*field(&g.Features))
+				ui.Checkbox(sig, label).Key(key).Label(i18n.T("Use the group for %s", label)).OnChange(func() {
+					a.updateGroup(g.ID, func(g *appctx.Group) { *field(&g.Features) = sig.Peek() })
 				})
 			}
+			feature("ae-f-transcribe", i18n.T("Transcribe"), func(f *appctx.Features) *bool { return &f.Transcribe })
+			feature("ae-f-translate", i18n.T("Translate"), func(f *appctx.Features) *bool { return &f.Translate })
+			feature("ae-f-rewrite", i18n.T("Rewrite"), func(f *appctx.Features) *bool { return &f.Rewrite })
 		})
 	})
 	a.aeScene(g)
@@ -238,7 +231,8 @@ func (a *app) aeAddURL(g appctx.Group) {
 		p.urlErr = uitext.PatternErrorText(err)
 		return
 	}
-	if slices.ContainsFunc(g.URLs, func(v string) bool { return appctx.CanonicalPattern(v) == appctx.CanonicalPattern(u) }) {
+	canon := appctx.CanonicalPattern(u)
+	if slices.ContainsFunc(g.URLs, func(v string) bool { return appctx.CanonicalPattern(v) == canon }) {
 		p.urlErr = i18n.T("This rule is in the group already.")
 		return
 	}

@@ -268,8 +268,8 @@ func TestAppEnhancementApps(t *testing.T) {
 func TestAppEnhancementBrowsers(t *testing.T) {
 	a, _, tt := aeTester(t)
 	a.setRules(sampleRules())
-	a.urlReads["com.google.Chrome"] = urlRead{ok: true}
-	a.urlReads["com.apple.Safari"] = urlRead{err: "no web area"}
+	a.urlReads["com.google.Chrome"] = true
+	a.urlReads["com.apple.Safari"] = false
 	frames(tt)
 	click(t, tt, "Browsers")
 	for _, s := range []string{"Microsoft Edge", "Brave Browser", "Arc", "Address read", "No address: app only"} {
@@ -322,10 +322,10 @@ func TestSceneConfig(t *testing.T) {
 	if !sc.IsBrowser("org.example.browser") {
 		t.Error("custom browser")
 	}
-	if u, err := sc.URL(context.Background(), chromeApp); err != nil || u != "https://github.com/x" || !a.urlReads[chromeApp.BundleID].ok {
+	if u, err := sc.URL(context.Background(), chromeApp); err != nil || u != "https://github.com/x" || !a.urlReads[chromeApp.BundleID] {
 		t.Errorf("chrome %q %v %+v", u, err, a.urlReads)
 	}
-	if u, err := sc.URL(context.Background(), proto.App{PID: 902, BundleID: "com.apple.Safari"}); err == nil || u != "" || a.urlReads["com.apple.Safari"].ok {
+	if u, err := sc.URL(context.Background(), proto.App{PID: 902, BundleID: "com.apple.Safari"}); err == nil || u != "" || a.urlReads["com.apple.Safari"] {
 		t.Errorf("safari %q %v", u, err)
 	}
 	var _ session.SceneConfig = *sc
@@ -337,8 +337,8 @@ func appEnhanceShots(a *app, fs *fakeSupervisor, tt *ui.Tester, save func(string
 	a.clearNotices() // the README shows the page without the services' card
 	browserURLs(fs, map[string]string{chromeApp.BundleID: "https://github.com/hehehai/VoxtMini/pulls"})
 	a.setRules(sampleRules())
-	a.urlReads["com.google.Chrome"] = urlRead{ok: true}
-	a.urlReads["com.apple.Safari"] = urlRead{err: "no web area"}
+	a.urlReads["com.google.Chrome"] = true
+	a.urlReads["com.apple.Safari"] = false
 	a.helperNotified(appActivated(chromeApp))
 	a.aePage.sel = "g-chat"
 	a.navigate("/app-enhancement")
