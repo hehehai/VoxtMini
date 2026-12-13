@@ -11,15 +11,12 @@ package main
 // the icon (Voxt's microphone) shows a recording dot meanwhile.
 
 import (
-	"context"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/i18n"
-	"github.com/hehehai/VoxtMini/internal/store"
 	"github.com/hehehai/VoxtMini/internal/trayicon"
 	"github.com/hehehai/VoxtMini/internal/uitext"
 )
@@ -73,7 +70,10 @@ func (a *app) applyTray() {
 	}
 	a.tray, a.trayLive = t, live
 	a.buildTrayMenu()
-	a.loadTrayRecent()
+	// Home may already have read the menu's results at startup.
+	if !a.hm.loading && (!a.hm.read || a.hm.stale || a.hm.err != "") {
+		a.loadHome()
+	}
 }
 
 func (a *app) closeTray() {
@@ -81,27 +81,6 @@ func (a *app) closeTray() {
 		a.tray.Destroy()
 		a.tray = nil
 	}
-}
-
-// loadTrayRecent reads the last results from the history for the menu,
-// then builds it again; at start and after the history changed.
-func (a *app) loadTrayRecent() {
-	if a.tray == nil && a.win != nil {
-		return // no menu to show them in
-	}
-	h := a.lib.store.History()
-	a.async(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		es, err := h.List(ctx, store.HistoryQuery{Limit: 20})
-		if err != nil {
-			return
-		}
-		a.post(func() {
-			a.recent = uitext.RecentResults(es, trayRecentN)
-			a.buildTrayMenu()
-		})
-	})
 }
 
 // trayTip is a result as its item's tooltip shows it: whole, unless very

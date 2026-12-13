@@ -49,14 +49,11 @@ type historyState struct {
 
 // historyView is the History page's state.
 type historyView struct {
-	tab   int    // the kind shown: an index in store.Kinds
-	query string // the search field
-	// list holds the entries read for listFor (the kind and the search),
-	// "" before the first read; seq numbers the reads, so that only the
-	// last one lands.
+	tab     int    // the kind shown: an index in store.Kinds
+	query   string // the search field
 	list    []store.Entry
-	listFor string
-	seq     int
+	read    bool // the first read has finished
+	seq     int  // only the latest read lands
 	loading bool
 	stale   bool   // an entry changed while the page was not shown
 	err     string // the last read's error
@@ -75,11 +72,6 @@ var revealInFinder = func(path string) { mygo.Shell.ShowItemInFolder(path) }
 // historyKind is the kind of the tab shown.
 func (h *historyView) kind() store.Kind {
 	return store.Kinds[min(max(h.tab, 0), len(store.Kinds)-1)]
-}
-
-// wants says what the list should hold: the kind and the search.
-func (h *historyView) wants() string {
-	return string(h.kind()) + "\x00" + strings.TrimSpace(h.query)
 }
 
 // selected is the entry in the details panel, nil for none.
@@ -101,18 +93,18 @@ func (a *app) loadHistory() {
 	h := &a.hist
 	h.seq++
 	h.loading, h.stale = true, false
-	seq, kind, search, want := h.seq, h.kind(), strings.TrimSpace(h.query), h.wants()
+	seq := h.seq
+	q := store.HistoryQuery{Kind: h.kind(), Search: a.histSearch(), Limit: historyLimit}
 	hs := a.lib.store.History()
 	a.async(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		list, err := hs.List(ctx, store.HistoryQuery{Kind: kind, Search: search, Limit: historyLimit})
+		list, err := hs.List(ctx, q)
 		a.post(func() {
-			if seq != a.hist.seq {
+			if seq != h.seq {
 				return // a newer read is on its way
 			}
-			h := &a.hist
-			h.loading, h.listFor = false, want
+			h.loading, h.read = false, true
 			if err != nil {
 				h.err = err.Error()
 				return
@@ -125,27 +117,31 @@ func (a *app) loadHistory() {
 	})
 }
 
-// historyChanged runs when the history changed (an entry kept, changed
-// or deleted, a try ended): the observers of onHistory (events.go) hear
-// of it.
+// historyChanged notifies the views and runs retention. Retention itself
+// only notifies the views, so a deletion doesn't trigger another sweep.
 func (a *app) historyChanged() {
+	a.refreshHistory()
+	a.pruneHistory()
+}
+
+func (a *app) refreshHistory() {
+	if a.win == nil && a.uiCtx == nil {
+		return // startup clean-up before the window or menu exists
+	}
 	for _, fn := range a.onHistory {
 		fn()
 	}
 }
 
-// historyReload reads the history again now when the page shows, else
-// when it shows next.
-func (a *app) historyReload() {
-	if a.currentPage() == "history" {
+// historyShown refreshes the list on navigation or a history change.
+func (a *app) historyShown() {
+	if !a.winAway && !a.settingsOpen && a.currentPage() == "history" {
 		a.loadHistory()
 		return
 	}
-	a.hist.stale = true
+	a.hist.seq++ // discard a pending read of the old history
+	a.hist.loading, a.hist.stale = false, true
 }
-
-// historyShown runs when the router goes to the History page (pageShown).
-func (a *app) historyShown() { a.loadHistory() }
 
 // historyPage builds the page.
 func (a *app) historyPage() {
@@ -153,7 +149,7 @@ func (a *app) historyPage() {
 	t := curTheme(c)
 	h := &a.hist
 	// A read that pageShown did not start: the first, or after a change.
-	if !h.loading && (h.listFor == "" || h.stale) {
+	if !a.winAway && !a.settingsOpen && !h.loading && (!h.read || h.stale) {
 		a.loadHistory()
 	}
 	pageHeader(i18n.T("History"), func() {
@@ -208,7 +204,7 @@ func (a *app) historyPage() {
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			switch {
-			case h.listFor == "":
+			case !h.read:
 				// The first read is on its way: no empty state yet.
 			case len(list) == 0:
 				a.historyEmpty()

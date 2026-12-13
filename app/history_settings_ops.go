@@ -6,7 +6,7 @@ package main
 // their size, export and deleting them all (internal/recordings).
 //
 // The clean-up runs at the start, after each change of the history (a
-// new entry: historyChanged's observers, events.go), when its setting
+// new entry: historyChanged), when its setting
 // changes and once a day (history_retry.go's sweep). Each entry it deletes goes with its recording, kept or kept
 // for a while (a failed recognition's); the history's observers hear of
 // it.
@@ -89,7 +89,7 @@ func (a *app) pruneHistory() {
 			if n > 0 {
 				log.Printf("history: the clean-up deleted %d entries", n)
 				hs.usageFor = "" // the dialog measures again
-				a.historyChanged()
+				a.refreshHistory()
 			}
 			if hs.pruneAgain {
 				hs.pruneAgain = false

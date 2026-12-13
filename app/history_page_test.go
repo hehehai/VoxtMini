@@ -397,6 +397,18 @@ func TestHistoryChanged(t *testing.T) {
 	if !has(tt, "Another result") || a.hist.stale {
 		t.Fatalf("not refreshed when shown: %q", firstTexts(tt))
 	}
+	// A hidden window can still be on History. Defer that read as well.
+	a.windowAway()
+	put("01HISTNEW3", "While hidden")
+	a.historyChanged()
+	frames(tt)
+	if !a.hist.stale || len(a.hist.list) != 2 {
+		t.Fatalf("read while hidden: %v", historyIDs(a))
+	}
+	a.windowBack()
+	if !has(tt, "While hidden") || a.hist.stale {
+		t.Fatalf("not refreshed on return: %q", firstTexts(tt))
+	}
 }
 
 func historyIDs(a *app) []string {
