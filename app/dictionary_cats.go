@@ -34,21 +34,26 @@ func (a *app) catHeader(it dictItem) {
 	t := curTheme(c)
 	k := tok(t)
 	d := &a.dv
-	open := !d.collapsed[it.cat.ID] || d.listFor != ""
-	row := ui.Row().Key("cat-"+it.cat.ID).Style(
+	cat := *it.cat
+	if cat.ID == "" {
+		cat.Name = i18n.T("Default")
+	}
+	open := !d.collapsed[cat.ID] || d.listFor != ""
+	row := ui.Row().Key("cat-"+cat.ID).Style(
 		s.Padding(px(t, 6), px(t, sp2)),
 		s.Margin(px(t, sp2), px(t, sp4), 0),
 		s.Radius(px(t, radiusControl)),
 		s.Gap(px(t, sp2)),
 		s.Align(s.Center),
 		s.Hover(s.Background(k.Hover)),
-	).Label(i18n.T("Category %s", it.cat.Name))
+	).Label(i18n.T("Category %s", cat.Name))
 	row.OnClick(func() {
 		if d.listFor == "" {
 			if d.collapsed == nil {
 				d.collapsed = map[string]bool{}
 			}
-			d.collapsed[it.cat.ID] = open
+			d.collapsed[cat.ID] = open
+			d.items = nil
 			a.bump()
 		}
 	})
@@ -58,13 +63,12 @@ func (a *app) catHeader(it dictItem) {
 			rot = 0
 		}
 		ui.Icon(icons.AltArrowRight.Linear).Style(s.Width(px(t, 14)), s.Height(px(t, 14)), s.TextColor(k.Text2), s.Rotate(rot))
-		ui.Text(it.cat.Name).Style(s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		ui.Text(cat.Name).Style(s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 		caption(i18n.N(it.count, "%d term", "%d terms", it.count)).Style(s.SingleLine(true))
 		ui.Spacer()
-		if it.cat.ID == "" {
+		if cat.ID == "" {
 			return
 		}
-		cat := it.cat
 		moreMenu(i18n.T("Actions of %s", cat.Name), func(m *ui.Menu) {
 			m.Item(i18n.T("Rename")).OnClick(func() {
 				a.openCategory(cat)
@@ -209,6 +213,7 @@ func (a *app) deleteCategory(cat store.Category) {
 				return
 			}
 			delete(a.dv.collapsed, cat.ID)
+			a.dv.items = nil
 			a.toast(i18n.T("Deleted “%s”", cat.Name))
 			a.loadDict()
 		})

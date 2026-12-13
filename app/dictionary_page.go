@@ -17,7 +17,6 @@ package main
 import (
 	"context"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -41,6 +40,7 @@ type dictView struct {
 	// list holds the terms read for listFor (the search), cats the
 	// categories; seq numbers the reads: only the last one lands.
 	list    []store.Term
+	items   []dictItem // rebuilt only on read, sort or collapse; no translated labels
 	cats    []store.Category
 	listFor string
 	read    bool
@@ -114,6 +114,7 @@ func (a *app) loadDict() {
 				return
 			}
 			d.loading, d.read, d.listFor = false, true, q
+			d.items = nil
 			if err != nil {
 				d.err = err.Error()
 				return
@@ -124,6 +125,16 @@ func (a *app) loadDict() {
 			}
 		})
 	})
+}
+
+// pageHeaderSwitch pairs a setting switch with its current state.
+func (a *app) pageHeaderSwitch(key, label string, field *bool, set func(*settings.Settings, bool)) {
+	state := i18n.T("Off")
+	if *field {
+		state = i18n.T("On")
+	}
+	caption(state).Style(style.SingleLine(true))
+	a.settingSwitch(field, set).Key(key).Label(label).Tooltip(label)
 }
 
 func (a *app) dictionaryPage() {
@@ -137,25 +148,13 @@ func (a *app) dictionaryPage() {
 		if d.total > 0 {
 			caption(i18n.N(d.total, "%d term", "%d terms", d.total)).Style(style.SingleLine(true))
 		}
-		on := &a.prefs.Dictionary.Enabled
-		state := i18n.T("Off")
-		if *on {
-			state = i18n.T("On")
-		}
-		caption(state).Style(style.SingleLine(true))
-		onSig := bindSig(a, on)
-		ui.Switch(onSig, "").Key("dict-on").Label(i18n.T("Use the dictionary")).Tooltip(i18n.T("Use the dictionary")).OnChange(func() {
-			v := onSig.Peek()
-			*on = v
-			a.updateSettings(func(s *settings.Settings) { s.Dictionary.Enabled = v })
-		})
+		a.pageHeaderSwitch("dict-on", i18n.T("Use the dictionary"), &a.prefs.Dictionary.Enabled,
+			func(s *settings.Settings, on bool) { s.Dictionary.Enabled = on })
 		moreMenu("", func(m *ui.Menu) {
 			m.Item(i18n.T("New category")).OnClick(func() {
 				a.openCategory(store.Category{})
 			})
-			m.Item(i18n.T("Import")).OnClick(func() {
-				a.importTerms()
-			})
+			m.Item(i18n.T("Import")).OnClick(a.importTerms)
 			m.Item(i18n.T("Export as CSV")).OnClick(func() {
 				a.exportTerms(dict.CSV)
 			})
@@ -182,20 +181,17 @@ func (a *app) dictionaryPage() {
 		}
 		if d.err != "" {
 			notice("dict-err", noticeError, i18n.T("Could not read the dictionary."), d.err, func() {
-				ghostButton(i18n.T("Try again")).Key("dict-err-retry").OnClick(func() {
-					a.loadDict()
-				})
+				ghostButton(i18n.T("Try again")).Key("dict-err-retry").OnClick(a.loadDict)
 			}, nil)
 		}
 	})
-	items := a.dictItems()
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		switch {
 		case !d.read:
 		case len(d.list) == 0 && len(d.cats) == 0:
 			a.dictEmpty()
 		default:
-			ui.List(items, func(it dictItem) string { return it.key() }, func(it dictItem, _ ui.ListRow) {
+			ui.List(a.dictItems(), dictItem.key, func(it dictItem, _ ui.ListRow) {
 				if it.term != nil {
 					a.termRow(*it.term)
 				} else {
@@ -221,6 +217,7 @@ func (a *app) dictSort() {
 	selSig := ui.NewSignal(sel)
 	ui.Select(selSig, []string{az, used}).Key("dict-sort").Label(i18n.T("Sort terms")).Style(style.Width(px(t, 140))).OnChange(func() {
 		d.byUse = selSig.Peek() == used
+		d.items = nil
 		a.bump()
 	})
 }
@@ -265,9 +262,7 @@ func (a *app) dictEmpty() {
 			ghostIconButton(icons.Add, i18n.T("Add term")).OnClick(func() {
 				a.openTerm(store.Term{Enabled: true})
 			})
-			ghostIconButton(icons.Import, i18n.T("Import")).Label(i18n.T("Import terms")).OnClick(func() {
-				a.importTerms()
-			})
+			ghostIconButton(icons.Import, i18n.T("Import")).Label(i18n.T("Import terms")).OnClick(a.importTerms)
 		})
 }
 
@@ -275,8 +270,8 @@ func (a *app) dictEmpty() {
 // term.
 type dictItem struct {
 	term  *store.Term
-	cat   store.Category // the header's; ID "" for the default one
-	count int            // the header's terms (of the search)
+	cat   *store.Category // the header's; ID "" for the default one
+	count int             // the header's terms (of the search)
 }
 
 func (it dictItem) key() string {
@@ -292,26 +287,16 @@ func (it dictItem) key() string {
 // searching), and a search shows the categories it found terms in.
 func (a *app) dictItems() []dictItem {
 	d := &a.dv
-	known := map[string]bool{}
-	for _, c := range d.cats {
-		known[c.ID] = true
+	if d.items != nil {
+		return d.items
 	}
-	byCat := map[string][]store.Term{}
-	for _, t := range d.list {
-		id := t.Category
-		if !known[id] {
-			id = ""
-		}
-		byCat[id] = append(byCat[id], t)
-	}
-	cats := append([]store.Category{{Name: i18n.T("Default")}}, d.cats...)
+	byCat := dict.ByCategory(d.list, d.cats, d.byUse)
+	cats := append([]store.Category{{}}, d.cats...)
 	searching := d.listFor != ""
-	var out []dictItem
-	for _, cat := range cats {
+	out := make([]dictItem, 0, len(d.list)+len(cats))
+	for i := range cats {
+		cat := &cats[i]
 		terms := byCat[cat.ID]
-		if d.byUse {
-			slices.SortStableFunc(terms, byUseOrder)
-		}
 		if len(d.cats) > 0 {
 			if searching && len(terms) == 0 {
 				continue
@@ -321,33 +306,12 @@ func (a *app) dictItems() []dictItem {
 				continue
 			}
 		}
-		for i := range terms {
-			out = append(out, dictItem{term: &terms[i]})
+		for _, term := range terms {
+			out = append(out, dictItem{term: term})
 		}
 	}
+	d.items = out
 	return out
-}
-
-// byUseOrder: the most used first, then the last used, then A to Z.
-func byUseOrder(a, b store.Term) int {
-	switch {
-	case a.Uses != b.Uses:
-		return b.Uses - a.Uses
-	case !a.LastUsed.Equal(b.LastUsed):
-		return b.LastUsed.Compare(a.LastUsed)
-	}
-	return strings.Compare(strings.ToLower(a.Term), strings.ToLower(b.Term))
-}
-
-// groupName is the name of an App enhancement group, "" when there is
-// none with that id.
-func (a *app) groupName(id string) string {
-	for _, g := range a.aeRules.Groups {
-		if g.ID == id && id != "" {
-			return g.Name
-		}
-	}
-	return ""
 }
 
 // termRow is a term in the list: its switch, the term, its aliases and
@@ -377,8 +341,8 @@ func (a *app) termRow(term store.Term) {
 				if !term.Enabled {
 					tx.Style(style.TextColor(k.Text3))
 				}
-				if g := a.groupName(term.Group); g != "" {
-					tagChip(g).Tooltip(i18n.T("Only in the App enhancement group “%s”", g))
+				if g, ok := a.aeRules.Group(term.Group); ok && g.Name != "" {
+					tagChip(g.Name).Tooltip(i18n.T("Only in the App enhancement group “%s”", g.Name))
 				}
 				if len(term.Aliases) > 0 {
 					truncText(i18n.T("heard as %s", strings.Join(term.Aliases, i18n.T(", ")))).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2), style.Grow(1))

@@ -223,3 +223,18 @@ func TestMerge(t *testing.T) {
 		t.Errorf("put %+v", put)
 	}
 }
+
+func TestByCategory(t *testing.T) {
+	terms := []store.Term{
+		{Term: "Zulu", Category: "gone"}, {Term: "alpha"},
+		{Term: "Used", Uses: 1}, {Term: "Other", Category: "c"},
+	}
+	cats := []store.Category{{ID: "c"}}
+	plain := ByCategory(terms, cats, false)
+	sorted := ByCategory(terms, cats, true)
+	if !slices.Equal(plain[""], []*store.Term{&terms[0], &terms[1], &terms[2]}) ||
+		!slices.Equal(sorted[""], []*store.Term{&terms[2], &terms[1], &terms[0]}) ||
+		!slices.Equal(sorted["c"], []*store.Term{&terms[3]}) || terms[0].Term != "Zulu" {
+		t.Fatalf("category order or original terms changed: %v %v %v", plain, sorted, terms)
+	}
+}
