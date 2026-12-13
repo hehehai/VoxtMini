@@ -243,3 +243,45 @@ func TestExport(t *testing.T) {
 		t.Errorf("again: %+v %v", res, files(t, filepath.Join(out, "transcription")))
 	}
 }
+
+func BenchmarkSameRecording(b *testing.B) {
+	dir := b.TempDir()
+	a, z := filepath.Join(dir, "a"), filepath.Join(dir, "z")
+	data := make([]byte, 4<<20)
+	for _, name := range []string{a, z} {
+		if err := os.WriteFile(name, data, 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for b.Loop() {
+		if !sameFile(a, z) {
+			b.Fatal("mismatch")
+		}
+	}
+}
+
+func TestSameRecordingAcrossChunks(t *testing.T) {
+	dir := t.TempDir()
+	a, z := filepath.Join(dir, "a"), filepath.Join(dir, "z")
+	for _, size := range []int{0, 16 << 10, 2<<16 + 1} {
+		data := make([]byte, size)
+		write := func(path string) {
+			t.Helper()
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(a)
+		write(z)
+		if !sameFile(a, z) {
+			t.Fatalf("identical %d-byte files differ", size)
+		}
+		if size > 0 {
+			data[size-1] = 1
+			write(z)
+			if sameFile(a, z) {
+				t.Fatalf("missed final byte at size %d", size)
+			}
+		}
+	}
+}

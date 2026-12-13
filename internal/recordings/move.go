@@ -10,9 +10,11 @@
 package recordings
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -183,7 +185,26 @@ func sameFile(a, b string) bool {
 	if err1 != nil || err2 != nil || fa.Size() != fb.Size() {
 		return false
 	}
-	da, err1 := os.ReadFile(a)
-	db, err2 := os.ReadFile(b)
-	return err1 == nil && err2 == nil && string(da) == string(db)
+	// Compare the actual bytes, but never hold two complete recordings.
+	x, err := os.Open(a)
+	if err != nil {
+		return false
+	}
+	defer x.Close()
+	y, err := os.Open(b)
+	if err != nil {
+		return false
+	}
+	defer y.Close()
+	var left, right [16 << 10]byte
+	for {
+		n, err := io.ReadFull(x, left[:])
+		m, other := io.ReadFull(y, right[:])
+		if n != m || !bytes.Equal(left[:n], right[:m]) {
+			return false
+		}
+		if err != nil || other != nil {
+			return err == other && (err == io.EOF || err == io.ErrUnexpectedEOF)
+		}
+	}
 }
