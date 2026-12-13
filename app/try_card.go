@@ -150,6 +150,9 @@ func (a *app) noticeButton(key, action string, clear func()) func() {
 // the live text, Stop and Cancel.
 func (a *app) tryRecording(p string, s session.Snapshot) {
 	c := ui.Current()
+	if !a.winAway {
+		ui.OnCleanup(c.After(250*time.Millisecond, a.bump)) // the visible card's clock
+	}
 	t := curTheme(c)
 	k := tok(t)
 	ui.Row().Style(style.Gap(px(t, sp3)), style.Align(style.Center)).Children(func() {

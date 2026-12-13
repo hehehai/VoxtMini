@@ -209,7 +209,7 @@ func (a *app) historyPage() {
 			case len(list) == 0:
 				a.historyEmpty()
 			default:
-				c.After(time.Minute, a.bump) // the times are relative
+				a.refreshRelativeTimes()
 				ui.List(list, func(e store.Entry) string { return e.ID }, func(e store.Entry, _ ui.ListRow) {
 					a.historyRow(e)
 				}).Key("hist-list").Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
@@ -341,5 +341,13 @@ func entryMarks(e store.Entry) {
 		tagChip(i18n.T("Not inserted")).Tooltip(i18n.T("Shown in the answer card, and not inserted"))
 	case "copy":
 		tagChip(i18n.T("Copied")).Tooltip(i18n.T("Copied from the answer card"))
+	}
+}
+
+// Relative dates on Home and History need a timer only until the next
+// view rebuild. After alone outlives its owner and accumulates callbacks.
+func (a *app) refreshRelativeTimes() {
+	if !a.winAway {
+		ui.OnCleanup(ui.Current().After(time.Minute, a.bump))
 	}
 }

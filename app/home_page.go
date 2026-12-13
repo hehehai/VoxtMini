@@ -26,7 +26,6 @@ import (
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
-	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 	"github.com/hehehai/VoxtMini/internal/uitext"
@@ -155,9 +154,6 @@ func (a *app) homePage() {
 	}
 	if !a.perms.checked {
 		a.recheckPermissions()
-	}
-	if a.sess.Try && a.sess.State == session.Recording {
-		c.After(250*time.Millisecond, a.bump) // the Try area's clock
 	}
 	pageHeader(i18n.T("Home"), func() {
 		ghostIconButton(icons.Compass, i18n.T("Setup guide")).Key("home-onboarding").Label(i18n.T("Open the setup guide")).OnClick(func() {
@@ -313,7 +309,7 @@ func (a *app) homeRecentList() {
 		}
 		return
 	}
-	c.After(time.Minute, a.bump) // the times are relative
+	a.refreshRelativeTimes()
 	card().Key("home-recent").Style(style.Padding(px(t, sp1)), style.Gap(0)).Children(func() {
 		for _, e := range hm.recent {
 			e := e
