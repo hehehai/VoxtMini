@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/hehehai/VoxtMini/internal/store"
@@ -61,7 +62,14 @@ func Clean(t store.Term) store.Term {
 }
 
 func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	// Stored terms normally have only single spaces between words.
+	s = strings.TrimSpace(s)
+	for i, r := range s {
+		if unicode.IsSpace(r) && (r != ' ' || s[i-1] == ' ') {
+			return strings.Join(strings.Fields(s), " ")
+		}
+	}
+	return s
 }
 
 // Check says whether a term can be kept (after Clean).
@@ -93,14 +101,28 @@ func SplitAliases(s string) []string {
 // Scoped are the terms a session in app enhancement group `group` ("":
 // none matched) uses: those of no group, of that group, and of a group
 // that no longer exists (exists says; nil: every group exists).
+// The result is read-only: it can share the input when nothing is excluded.
 func Scoped(terms []store.Term, group string, exists func(id string) bool) []store.Term {
-	var out []store.Term
-	for _, t := range terms {
-		if t.Group == "" || t.Group == group || (exists != nil && !exists(t.Group)) {
-			out = append(out, t)
+	var skip []int
+	for i := range terms {
+		id := terms[i].Group
+		if id != "" && id != group && (exists == nil || exists(id)) {
+			skip = append(skip, i)
 		}
 	}
-	return out
+	if len(skip) == len(terms) {
+		return nil
+	}
+	if len(skip) == 0 {
+		return terms
+	}
+	out := make([]store.Term, 0, len(terms)-len(skip))
+	start := 0
+	for _, i := range skip {
+		out = append(out, terms[start:i]...)
+		start = i + 1
+	}
+	return append(out, terms[start:]...)
 }
 
 // ---- Import and export ----

@@ -10,50 +10,38 @@ import (
 	"slices"
 	"time"
 
-	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/dict"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
-
-// groupOf is a match's group id, "" for none.
-func groupOf(m appctx.Match) string {
-	if m.Matched() {
-		return m.Group.ID
-	}
-	return ""
-}
 
 // termsIn are the dictionary's terms a session in group uses.
 func (r *run) termsIn(group string) []store.Term {
 	var exists func(string) bool
 	if sc := r.m.cfg.Scene; sc != nil && sc.Rules != nil {
 		rules, _ := sc.Rules()
-		exists = func(id string) bool {
-			for _, g := range rules.Groups {
-				if g.ID == id {
-					return true
-				}
-			}
-			return false
+		groups := make(map[string]bool, len(rules.Groups))
+		for i := range rules.Groups {
+			groups[rules.Groups[i].ID] = true
 		}
+		exists = func(id string) bool { return groups[id] }
 	}
 	return dict.Scoped(r.terms, group, exists)
 }
 
 // sceneTerms are the terms of the session's group (waiting for it, as
 // the composer does).
-func (r *run) sceneTerms() []store.Term { return r.termsIn(groupOf(r.scene())) }
+func (r *run) sceneTerms() []store.Term { return r.termsIn(r.scene().GroupID()) }
 
 // earlyGroup is the session's group as far as it is known, without
 // waiting: a browser whose address is still being read counts as an app
 // (the speech model's hints go out as the recording starts).
 func (r *run) earlyGroup() string {
 	if m, ok := r.knownScene(); ok {
-		return groupOf(m)
+		return m.GroupID()
 	}
 	r.sc.mu.Lock()
 	defer r.sc.mu.Unlock()
-	return groupOf(r.sc.fallback)
+	return r.sc.fallback.GroupID()
 }
 
 // hints are the dictionary's terms for the speech model (dict.Hints:

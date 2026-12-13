@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"slices"
 	"sync"
@@ -83,5 +84,36 @@ func TestDictionaryScopeUsesCorrections(t *testing.T) {
 		if len(es) != 1 || !reflect.DeepEqual(es[0].Corrections, want) {
 			t.Errorf("corrections %+v", es)
 		}
+	}
+}
+
+func BenchmarkDictionary10K(b *testing.B) {
+	rules := appctx.Rules{Groups: make([]appctx.Group, 16)}
+	for i := range rules.Groups {
+		rules.Groups[i].ID = fmt.Sprintf("group-%02d", i)
+	}
+	r := run{m: &Manager{}, terms: make([]store.Term, 10_000)}
+	r.m.cfg.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return rules, true }}
+	r.sc.fallback.Group = &rules.Groups[0]
+	r.settings.Dictionary.Enabled, r.settings.Dictionary.ASRHints = true, true
+	for i := range r.terms {
+		r.terms[i] = store.Term{Term: fmt.Sprintf("Project %04d", i), Enabled: i%11 != 0, Uses: i * 37 % 113}
+	}
+	for _, name := range []string{"Global", "Mixed"} {
+		if name == "Mixed" {
+			for i := 0; i < len(r.terms); i += 3 {
+				r.terms[i].Group = rules.Groups[i%len(rules.Groups)].ID
+			}
+		}
+		b.Run(name+"/Scope", func(b *testing.B) {
+			for b.Loop() {
+				r.termsIn(rules.Groups[0].ID)
+			}
+		})
+		b.Run(name+"/Hints", func(b *testing.B) {
+			for b.Loop() {
+				r.hints()
+			}
+		})
 	}
 }

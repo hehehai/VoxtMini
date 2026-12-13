@@ -3,7 +3,6 @@ package dict
 import (
 	"cmp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/hehehai/VoxtMini/internal/store"
@@ -43,39 +42,40 @@ func ByCategory(terms []store.Term, cats []store.Category, byUse bool) map[strin
 	return groups
 }
 
-// ByUse orders terms for the speech model: those of group first (a
-// session's own group, "" for none), then the most used, the last used,
-// the most recently changed.
-func ByUse(terms []store.Term, group string) []store.Term {
-	ts := slices.Clone(terms)
-	sort.SliceStable(ts, func(i, j int) bool {
-		a, b := ts[i], ts[j]
-		if ga, gb := group != "" && a.Group == group, group != "" && b.Group == group; ga != gb {
-			return ga
-		}
-		if order := compareUse(&a, &b); order != 0 {
-			return order < 0
-		}
-		return a.UpdatedAt.After(b.UpdatedAt)
-	})
-	return ts
-}
-
-// Hints are the terms sent to speech recognition: the enabled ones, each
-// once (ignoring case), in ByUse's order (a service that takes fewer
-// cuts the list from the end). Not the aliases: they are what
-// recognition gets wrong.
+// Hints are enabled terms (not aliases), once each ignoring case.
+// The session's group comes first, then the most used, last used and
+// most recently changed. Services with a limit cut the list from the end.
 func Hints(terms []store.Term, group string) []string {
-	ts := ByUse(terms, group)
-	var out []string
-	seen := map[string]bool{}
+	ts := make([]*store.Term, 0, len(terms))
+	for i := range terms {
+		if terms[i].Enabled {
+			ts = append(ts, &terms[i])
+		}
+	}
+	slices.SortStableFunc(ts, func(a, b *store.Term) int {
+		if ga, gb := a.Group == group, b.Group == group; group != "" && ga != gb {
+			if ga {
+				return -1
+			}
+			return 1
+		}
+		if order := compareUse(a, b); order != 0 {
+			return order
+		}
+		return b.UpdatedAt.Compare(a.UpdatedAt)
+	})
+	out := make([]string, 0, len(ts))
+	seen := make(map[string]bool, len(ts))
 	for _, t := range ts {
 		w := oneLine(t.Term)
-		if !t.Enabled || w == "" || seen[strings.ToLower(w)] {
-			continue
+		key := strings.ToLower(w)
+		if w != "" && !seen[key] {
+			seen[key] = true
+			out = append(out, w)
 		}
-		seen[strings.ToLower(w)] = true
-		out = append(out, w)
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

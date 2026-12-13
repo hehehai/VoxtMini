@@ -68,6 +68,28 @@ func TestHints(t *testing.T) {
 	}
 }
 
+func TestHintsStableAndReadOnly(t *testing.T) {
+	terms := []store.Term{
+		{Term: "z", Enabled: true},
+		{Term: "a", Enabled: true},
+		{Term: "Å  B", Enabled: true, Uses: 10},
+		{Term: "\u3000å\t\nB\u00a0", Enabled: true, Group: "g"},
+		{Term: "東京\u3000都", Enabled: true, Uses: 1, LastUsed: t0},
+		{Term: "New", Enabled: true, Uses: 1, LastUsed: t0.Add(time.Hour)},
+	}
+	before := slices.Clone(terms)
+	want := []string{"å B", "New", "東京 都", "z", "a"}
+	if got := Hints(Scoped(terms, "g", nil), "g"); !slices.Equal(got, want) {
+		t.Errorf("Hints = %q, want %q", got, want)
+	}
+	if !reflect.DeepEqual(terms, before) {
+		t.Fatal("sorting hints changed dictionary terms")
+	}
+	if Hints([]store.Term{{Term: "off"}, {Term: "\u3000", Enabled: true}}, "") != nil {
+		t.Error("expected nil without enabled, nonblank terms")
+	}
+}
+
 func TestScoped(t *testing.T) {
 	terms := []store.Term{{ID: "all"}, {ID: "g1", Group: "g1"}, {ID: "g2", Group: "g2"}, {ID: "gone", Group: "g9"}}
 	exists := func(id string) bool { return id == "g1" || id == "g2" }
@@ -82,6 +104,9 @@ func TestScoped(t *testing.T) {
 		if got := ids(Scoped(terms, group, exists)); got != want {
 			t.Errorf("Scoped(%q) = %s, want %s", group, got, want)
 		}
+	}
+	if Scoped(terms[1:], "", nil) != nil {
+		t.Error("expected nil when all terms are excluded")
 	}
 	if got := ids(Scoped(terms, "", nil)); got != "all" {
 		t.Errorf("without exists: %s", got)
