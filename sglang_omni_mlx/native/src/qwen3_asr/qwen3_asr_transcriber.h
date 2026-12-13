@@ -39,8 +39,7 @@ struct SpeakerSegment {
   // Empty when the output carried no speaker segments.
   std::string speaker;
   std::string text;
-  // Note (Dayuxiaoshui): SenseVoice's language, emotion and audio event of
-  // the segment's audio; none for other models.
+  // Note (Dayuxiaoshui): only set for models that label the segment's audio.
   std::optional<std::string> language;
   std::optional<std::string> emotion;
   std::optional<std::string> event;

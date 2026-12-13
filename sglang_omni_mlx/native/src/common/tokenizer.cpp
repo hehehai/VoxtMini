@@ -242,8 +242,8 @@ Tokenizer::Tokenizer(const std::filesystem::path &model_directory)
                                token.at("special").get<bool>()});
     }
   } else {
-    // Note (Dayuxiaoshui): newer checkpoints, MOSS-Transcribe-Diarize's among
-    // them, list their added tokens only in tokenizer.json.
+    // Note (Dayuxiaoshui): newer checkpoints list their added tokens only
+    // in tokenizer.json.
     const nlohmann::json tokenizer =
         nlohmann::json::parse(ReadFile(model_directory / "tokenizer.json"));
     for (const auto &token : tokenizer.at("added_tokens")) {

@@ -4,6 +4,23 @@ This tree is SGLang-Omni's native MLX runtime at the commit in
 [`UPSTREAM_PIN`](UPSTREAM_PIN), with the changes below. Keep this list
 current when you change the tree; re-apply them when you move the pin.
 
+## Keep the two servers VoxtMini ships
+
+When updating the pin, bring over `qwen3_asr_server` (including its Silero
+VAD and Sortformer modes), `whisper_server` and their shared code. Leave
+out upstream's Cohere, MOSS, Nemotron, Parakeet and SenseVoice directories,
+CMake targets, parity tools, pins, golden files and model-specific CI cases.
+At this pin `src/silero_vad/speech_segments.*` belongs only to Cohere, not
+to the Silero service or its probe. Check the callers again at the next pin.
+
+Keep the four parity tools enabled by default in `scripts/build_runtime.sh`
+for native CI. Only the app's `scripts/build-omni.sh` sets
+`OMNI_BUILD_PARITY_TOOLS=OFF`. Check both builds after a refresh, run
+`TestOmniPins` in `internal/models`, and keep the golden checks for both
+servers: `ci/check_golden.py` for `ci/golden/`, `ci/check_model_golden.py`
+for `ci/model_golden/` (Whisper). Both ASR tools emit the same fields per
+clip; Whisper groups clips by language hint before running the tool.
+
 ## The servers' guard (2026-11-14)
 
 The servers listen on a loopback port, which every process on the Mac and
