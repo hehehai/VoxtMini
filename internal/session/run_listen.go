@@ -102,6 +102,7 @@ func (r *run) readSelection() string {
 func (r *run) listen() (string, bool) {
 	cfg := r.m.cfg
 	// The recording, at once: the user is speaking already.
+	r.pcm, r.heardCh = newPCMBuffer(), make(chan struct{})
 	capCtx, capCancel := context.WithCancel(r.ctx)
 	r.capCancel = capCancel
 	defer capCancel()

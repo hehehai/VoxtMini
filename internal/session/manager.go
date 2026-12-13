@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +41,10 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.NewID == nil {
 		var n int
-		var mu sync.Mutex
-		cfg.NewID = func() string { mu.Lock(); defer mu.Unlock(); n++; return "s" + itoa(n) }
+		cfg.NewID = func() string { // Start holds m.mu
+			n++
+			return "s" + strconv.Itoa(n)
+		}
 	}
 	def := func(d *time.Duration, v time.Duration) {
 		if *d <= 0 {
@@ -64,17 +67,6 @@ func New(cfg Config) *Manager {
 	def(&cfg.WaitNote, DefaultWaitNote)
 	def(&cfg.MicStartLimit, DefaultMicStartLimit)
 	return &Manager{cfg: cfg, snap: Snapshot{State: Idle}}
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
 }
 
 // Current is the current session's snapshot (or the last one's, ended;
@@ -107,7 +99,7 @@ func (m *Manager) SetLast(text string) {
 // meanwhile. It fails with ErrBusy while a session is live.
 func (m *Manager) Start(req StartRequest) (string, error) {
 	m.mu.Lock()
-	if m.cur != nil && m.snap.State.Live() {
+	if m.cur != nil {
 		m.mu.Unlock()
 		return "", ErrBusy
 	}
@@ -118,12 +110,11 @@ func (m *Manager) Start(req StartRequest) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &run{
 		m: m, id: m.cfg.NewID(), req: req, settings: m.cfg.Settings(), ctx: ctx, cancel: cancel,
-		stop: make(chan struct{}), pcm: newPCMBuffer(), heardCh: make(chan struct{}),
+		stop: make(chan struct{}),
 	}
 	m.cur = r
-	m.rev++
 	m.snap = Snapshot{
-		Rev: m.rev, ID: r.id, Kind: req.Kind, State: r.firstState(), Try: req.Try, HoldBinding: req.HoldBinding,
+		ID: r.id, Kind: req.Kind, State: r.firstState(), Try: req.Try, HoldBinding: req.HoldBinding,
 		Target: req.Target, StartedAt: at,
 	}
 	m.snap.Waiting = r.waitOf(&m.snap)
@@ -134,11 +125,7 @@ func (m *Manager) Start(req StartRequest) (string, error) {
 	if t := req.Text; t != nil {
 		m.snap.Raw, m.snap.Selection = strings.TrimSpace(t.Raw), t.Selection
 	}
-	s := m.snap.clone()
-	m.pub.Lock()
-	m.mu.Unlock()
-	m.publish(s)
-	m.pub.Unlock()
+	m.publishLocked(nil)
 	r.startScene()
 	go r.main()
 	return r.id, nil
@@ -160,7 +147,7 @@ func (m *Manager) Stop(id string) {
 func (m *Manager) Cancel(id string) {
 	m.mu.Lock()
 	r := m.cur
-	ok := r != nil && r.id == id && m.snap.State.Live()
+	ok := r != nil && r.id == id
 	m.mu.Unlock()
 	if ok {
 		r.cancelled.Store(true)
@@ -169,41 +156,39 @@ func (m *Manager) Cancel(id string) {
 }
 
 // update changes the snapshot of run r, if r is still the current,
-// live session, and publishes it. It reports whether it did.
-func (m *Manager) update(r *run, fn func(*Snapshot)) bool {
+// live session, and publishes it.
+func (m *Manager) update(r *run, fn func(*Snapshot)) {
 	m.mu.Lock()
-	if m.cur != r || r.ended {
+	if m.cur != r {
 		m.mu.Unlock()
-		return false
+		return
 	}
 	fn(&m.snap)
-	m.rev++
-	m.snap.Rev = m.rev
-	s := m.snap.clone()
-	m.pub.Lock()
-	m.mu.Unlock()
-	m.publish(s)
-	m.pub.Unlock()
-	return true
+	m.publishLocked(nil)
 }
 
 // end makes r's session end in state st (once). Before the end is
 // published, kept (when not nil) gets the final snapshot: the history
 // entry exists by the time the UI sees the end.
-func (m *Manager) end(r *run, st State, fn func(*Snapshot), kept func(Snapshot)) bool {
+func (m *Manager) end(r *run, st State, fn func(*Snapshot), kept func(Snapshot)) {
 	m.mu.Lock()
-	if m.cur != r || r.ended {
+	if m.cur != r {
 		m.mu.Unlock()
-		return false
+		return
 	}
 	if fn != nil {
 		fn(&m.snap)
 	}
 	m.snap.State = st
-	r.ended = true
+	m.cur = nil // keep the snapshot, not the recording or the services
 	if st == Done && m.snap.Result != "" && !m.snap.Try {
 		m.last = m.snap.Result
 	}
+	m.publishLocked(kept)
+}
+
+// publishLocked advances the revision and releases mu before calling out.
+func (m *Manager) publishLocked(kept func(Snapshot)) {
 	m.rev++
 	m.snap.Rev = m.rev
 	s := m.snap.clone()
@@ -212,13 +197,8 @@ func (m *Manager) end(r *run, st State, fn func(*Snapshot), kept func(Snapshot))
 	if kept != nil {
 		kept(s)
 	}
-	m.publish(s)
-	m.pub.Unlock()
-	return true
-}
-
-func (m *Manager) publish(s Snapshot) {
 	if m.cfg.OnChange != nil {
 		m.cfg.OnChange(s)
 	}
+	m.pub.Unlock()
 }

@@ -2,7 +2,10 @@ package session
 
 import (
 	"context"
+	"slices"
 	"sync"
+
+	"github.com/hehehai/VoxtMini/internal/asr"
 )
 
 // pcmBuffer is a session's recording: PCM appended as the helper sends
@@ -11,10 +14,12 @@ type pcmBuffer struct {
 	mu     sync.Mutex
 	data   []byte
 	closed bool
-	signal chan struct{} // closed and replaced at each change
+	signal chan struct{} // one pending wake-up for the single feeder
 }
 
-func newPCMBuffer() *pcmBuffer { return &pcmBuffer{signal: make(chan struct{})} }
+func newPCMBuffer() *pcmBuffer {
+	return &pcmBuffer{signal: make(chan struct{}, 1)}
+}
 
 func (b *pcmBuffer) append(p []byte) {
 	b.mu.Lock()
@@ -22,9 +27,18 @@ func (b *pcmBuffer) append(p []byte) {
 	if b.closed || len(p) == 0 {
 		return
 	}
+	// Start at a second, then double. Ordinary append grows large buffers
+	// by only 25%, copying the recording repeatedly on the helper reader.
+	if n := len(b.data) + len(p); n > cap(b.data) {
+		buf := make([]byte, len(b.data), max(asr.BytesPerSecond, 2*cap(b.data), n))
+		copy(buf, b.data)
+		b.data = buf
+	}
 	b.data = append(b.data, p...)
-	close(b.signal)
-	b.signal = make(chan struct{})
+	select {
+	case b.signal <- struct{}{}:
+	default:
+	}
 }
 
 // close ends the recording: nothing more is appended.
@@ -41,7 +55,7 @@ func (b *pcmBuffer) close() {
 func (b *pcmBuffer) bytes() []byte {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.data[:len(b.data):len(b.data)]
+	return slices.Clip(b.data)
 }
 
 // next waits until there is audio after off, or the end, and returns it
@@ -49,16 +63,13 @@ func (b *pcmBuffer) bytes() []byte {
 func (b *pcmBuffer) next(ctx context.Context, off int) ([]byte, bool, error) {
 	for {
 		b.mu.Lock()
-		data, closed, sig := b.data, b.closed, b.signal
+		data, closed := slices.Clip(b.data), b.closed
 		b.mu.Unlock()
 		if off < len(data) || closed {
-			if off > len(data) {
-				off = len(data)
-			}
-			return data[off:len(data):len(data)], closed, nil
+			return data[min(off, len(data)):], closed, nil
 		}
 		select {
-		case <-sig:
+		case <-b.signal:
 		case <-ctx.Done():
 			return nil, false, ctx.Err()
 		}

@@ -21,7 +21,7 @@ import (
 )
 
 // run is one session. Its fields are the session goroutine's, but for
-// ended (Manager.mu) and what is atomic or a channel.
+// what is atomic or a channel.
 type run struct {
 	m        *Manager
 	id       string
@@ -34,7 +34,6 @@ type run struct {
 	stop      chan struct{}
 	stopOnce  sync.Once
 	pcm       *pcmBuffer
-	ended     bool // guarded by m.mu
 
 	svc   Services
 	terms []store.Term
@@ -420,7 +419,7 @@ func (r *run) keep(s Snapshot, status store.Status) {
 // a while: Config.AudioRetention). Not for tries.
 func (r *run) keepsRecording() bool {
 	cfg := r.m.cfg
-	if r.req.Try || r.req.Text != nil || cfg.History == nil || !r.settings.Privacy.KeepHistory || len(r.pcm.bytes()) == 0 {
+	if r.req.Try || r.pcm == nil || cfg.History == nil || !r.settings.Privacy.KeepHistory || len(r.pcm.bytes()) == 0 {
 		return false
 	}
 	return r.settings.Privacy.KeepAudio || r.recognitionFailed

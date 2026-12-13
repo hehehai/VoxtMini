@@ -70,9 +70,11 @@ func (r *run) onAudio(ev AudioEvent) {
 	case ev.Level != nil:
 		v := Level(ev.Level.RMS)
 		r.m.update(r, func(s *Snapshot) {
-			s.Levels = append(s.Levels, v)
-			if len(s.Levels) > Bars {
-				s.Levels = s.Levels[len(s.Levels)-Bars:]
+			if len(s.Levels) == Bars {
+				copy(s.Levels, s.Levels[1:])
+				s.Levels[Bars-1] = v
+			} else {
+				s.Levels = append(s.Levels, v)
 			}
 		})
 	case ev.Restarted != nil:
