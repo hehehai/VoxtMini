@@ -137,7 +137,6 @@ func (a *app) openShell(lib *library) {
 	a.notes = notes
 	a.notices, _ = notes.List(context.Background())
 	a.logs = logs.New(logs.Options{Bus: a.bus})
-	a.loadSettingsForm()
 
 	core.On(a.bus, func(ev core.NotificationPosted) {
 		a.post(func() { a.noticePosted(ev.Notification) })
@@ -232,6 +231,7 @@ func (a *app) openWindow() {
 	a.hasMenu = true
 	a.applyLocale() // the system's language, unless the settings name one
 	a.buildMenu()
+	a.winAway = startHidden(mygo.App.WasOpenedAtLogin(), a.prefs.General)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "VoxtMini",
 		Width:          windowWidth,
@@ -242,7 +242,7 @@ func (a *app) openWindow() {
 		TitleBarStyle:  mygo.TitleBarHiddenInset,
 		TitleBarHeight: titleBarHeight,
 		Content:        ui.View(a.view),
-		Hidden:         startHidden(mygo.App.WasOpenedAtLogin(), a.prefs.General),
+		Hidden:         a.winAway,
 	})
 	a.maybeOnboard()    // onboarding.go: the setup guide, on the first start
 	a.syncOpenAtLogin() // shell_settings.go

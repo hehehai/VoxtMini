@@ -205,7 +205,9 @@ func (a *app) settingsChanged(old, new settings.Settings) {
 	// (shell_notices.go).
 	a.checkModels()
 	a.checkHelper()
-	a.loadSettingsForm()
+	if old.General.Language == new.General.Language {
+		a.loadSettingsForm() // applyLocale already did so when the language changed
+	}
 }
 
 // applyTheme sets the frame's theme from the appearance settings: a
@@ -262,16 +264,8 @@ var scaleLabels = []string{"90%", "100%", "110%", "125%"}
 func (a *app) loadSettingsForm() {
 	s := a.prefs
 	f := &a.settingsForm
-	f.language = languageOptions()[0]
-	for i, tag := range i18n.Supported() {
-		if tag == s.General.Language {
-			f.language = languageOptions()[i+1]
-		}
-	}
-	f.mainLanguage = mainLanguageOptions()[0]
-	if i := slices.Index(mainLanguages, s.General.MainLanguage); i >= 0 {
-		f.mainLanguage = mainLanguageOptions()[i+1]
-	}
+	f.language = languageOptions()[1+slices.Index(i18n.Supported(), s.General.Language)]
+	f.mainLanguage = mainLanguageOptions()[1+slices.Index(mainLanguages, s.General.MainLanguage)]
 	f.theme = max(0, slices.Index(settings.Themes, s.Appearance.Theme))
 	f.scale = max(0, slices.Index(settings.Scales, s.Appearance.Scale))
 	f.reduceMotion = s.Appearance.ReduceMotion
