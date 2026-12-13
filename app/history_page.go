@@ -11,12 +11,10 @@ package main
 // The History settings dialog (history_settings.go) holds what the
 // history keeps: its recordings and the automatic clean-up.
 //
-// The page keeps the entries of its tab and search in memory, read in the
-// background when it shows, when the tab or the search changes, and when a
-// session keeps an entry (historyChanged).
+// The page reads its tab and search in the background, a page at a time
+// as the user scrolls (history_paging.go).
 
 import (
-	"context"
 	"strings"
 	"time"
 
@@ -49,15 +47,18 @@ type historyState struct {
 
 // historyView is the History page's state.
 type historyView struct {
-	tab     int    // the kind shown: an index in store.Kinds
-	query   string // the search field
-	list    []store.Entry
-	read    bool // the first read has finished
-	seq     int  // only the latest read lands
-	loading bool
-	stale   bool   // an entry changed while the page was not shown
-	err     string // the last read's error
-	sel     string // the entry in the details panel
+	tab    int    // the kind shown: an index in store.Kinds
+	query  string // the search field
+	list   []store.Entry
+	filter store.HistoryQuery // kind and search of list, without paging
+	next   string             // ID expected at the next offset; empty at the end
+	scroll *ui.ScrollState
+	cancel func() // pending search timer or store read
+	read   bool   // the first read has finished
+	seq    int    // only the latest read lands
+	stale  bool   // an entry changed while the page was not shown
+	err    string // the last read's error
+	sel    string // the entry in the details panel
 	// The Delete dialog: open, and the entry it deletes.
 	delAsk bool
 	delID  string
@@ -87,36 +88,6 @@ func (h *historyView) selected() *store.Entry {
 	return nil
 }
 
-// loadHistory reads the entries of the tab and the search in the
-// background.
-func (a *app) loadHistory() {
-	h := &a.hist
-	h.seq++
-	h.loading, h.stale = true, false
-	seq := h.seq
-	q := store.HistoryQuery{Kind: h.kind(), Search: a.histSearch(), Limit: historyLimit}
-	hs := a.lib.store.History()
-	a.async(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		list, err := hs.List(ctx, q)
-		a.post(func() {
-			if seq != h.seq {
-				return // a newer read is on its way
-			}
-			h.loading, h.read = false, true
-			if err != nil {
-				h.err = err.Error()
-				return
-			}
-			h.list, h.err = list, ""
-			if h.selected() == nil {
-				h.sel = ""
-			}
-		})
-	})
-}
-
 // historyChanged notifies the views and runs retention. Retention itself
 // only notifies the views, so a deletion doesn't trigger another sweep.
 func (a *app) historyChanged() {
@@ -135,12 +106,12 @@ func (a *app) refreshHistory() {
 
 // historyShown refreshes the list on navigation or a history change.
 func (a *app) historyShown() {
-	if !a.winAway && !a.settingsOpen && a.currentPage() == "history" {
+	if a.historyVisible() {
 		a.loadHistory()
 		return
 	}
-	a.hist.seq++ // discard a pending read of the old history
-	a.hist.loading, a.hist.stale = false, true
+	a.hist.stopRead()
+	a.hist.stale = true
 }
 
 // historyPage builds the page.
@@ -148,14 +119,21 @@ func (a *app) historyPage() {
 	c := ui.Current()
 	t := curTheme(c)
 	h := &a.hist
+	ui.OnCleanup(func() {
+		// Also runs on ordinary rebuilds: cancel only on leaving the page.
+		if h.cancel != nil && !a.historyVisible() {
+			h.stopRead()
+			h.stale = true
+		}
+	})
 	// A read that pageShown did not start: the first, or after a change.
-	if !a.winAway && !a.settingsOpen && !h.loading && (!h.read || h.stale) {
+	if !a.winAway && !a.settingsOpen && h.cancel == nil && (!h.read || h.stale) {
 		a.loadHistory()
 	}
 	pageHeader(i18n.T("History"), func() {
 		if n := len(h.list); n > 0 {
 			label := i18n.N(n, "%d entry", "%d entries", n)
-			if n >= historyLimit {
+			if h.next != "" || n >= historyLimit {
 				label = i18n.T("Newest %d", n)
 			}
 			caption(label).Style(s.SingleLine(true))
@@ -174,7 +152,7 @@ func (a *app) historyPage() {
 		qSig := bindSig(a, &h.query)
 		searchField("hist-search", qSig, i18n.T("Search"), px(t, 360)).OnChange(func() {
 			h.query = qSig.Peek()
-			a.loadHistory()
+			a.searchHistory()
 		}).Label(i18n.T("Search the history"))
 	})
 	a.historyFolderNotice()
@@ -210,9 +188,7 @@ func (a *app) historyPage() {
 				a.historyEmpty()
 			default:
 				a.refreshRelativeTimes()
-				ui.List(list, func(e store.Entry) string { return e.ID }, func(e store.Entry, _ ui.ListRow) {
-					a.historyRow(e)
-				}).Key("hist-list").Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
+				a.historyList()
 			}
 		})
 		cur := ""

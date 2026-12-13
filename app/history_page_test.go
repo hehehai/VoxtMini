@@ -269,6 +269,7 @@ func TestHistorySearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("agenda") // full text (3 characters and more)
+	tt.Advance(historySearchDelay)
 	frames(tt)
 	if ids := historyIDs(a); len(ids) != 1 || ids[0] != histInserted {
 		t.Fatalf("search agenda: %v", ids)
