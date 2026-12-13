@@ -335,3 +335,23 @@ func TestTestLog(t *testing.T) {
 		t.Errorf("%s %q", level, msg)
 	}
 }
+
+func BenchmarkReadyLLM(b *testing.B) {
+	s := setupSettings()
+	has := keys("llm.deepseek", "llm.dashscope")
+	for b.Loop() {
+		Ready(s, LLM, has)
+	}
+}
+
+func TestReadyCustomOrder(t *testing.T) {
+	s := setupSettings()
+	s.Providers.LLM = append(s.Providers.LLM,
+		settings.Provider{ID: "custom-2", Preset: "custom", Enabled: true, Endpoint: "https://example.com"},
+		settings.Provider{ID: "other", Preset: "unknown", Enabled: true},
+		settings.Provider{ID: "custom-1", Preset: "custom", Enabled: true, Endpoint: "https://example.org"})
+	got := Ready(s, LLM, keys("llm.deepseek"))
+	if len(got) != 3 || got[0].ID != "deepseek" || got[1].ID != "custom-2" || got[2].ID != "custom-1" {
+		t.Fatalf("ready %v", got)
+	}
+}

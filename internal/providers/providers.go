@@ -14,7 +14,9 @@
 package providers
 
 import (
+	"cmp"
 	"slices"
+	"sync"
 
 	"github.com/hehehai/VoxtMini/internal/asr/aliyun"
 	"github.com/hehehai/VoxtMini/internal/asr/doubao"
@@ -109,9 +111,17 @@ const (
 
 // Presets returns kind's presets in the page's order (a copy).
 func Presets(kind Kind) []Preset {
+	return slices.Clone(presets(kind))
+}
+
+func presets(kind Kind) []Preset {
 	if kind == ASR {
-		return slices.Clone(asrPresets)
+		return asrPresets
 	}
+	return llmPresets()
+}
+
+var llmPresets = sync.OnceValue(func() []Preset {
 	var out []Preset
 	for _, p := range llm.Presets() {
 		out = append(out, Preset{Kind: LLM, ID: p.ID, Name: p.Name, Mode: p.Transport, Endpoint: p.BaseURL,
@@ -120,13 +130,14 @@ func Presets(kind Kind) []Preset {
 			KeyURL:    p.Docs, Docs: p.Docs})
 	}
 	return out
-}
+})
 
 // LookupPreset finds kind's preset id.
 func LookupPreset(kind Kind, id string) (Preset, bool) {
-	for _, p := range Presets(kind) {
-		if p.ID == id {
-			return p, true
+	list := presets(kind)
+	for i := range list {
+		if list[i].ID == id {
+			return list[i], true
 		}
 	}
 	return Preset{}, false
@@ -156,11 +167,7 @@ func Setup(s settings.Settings, kind Kind, id string) (settings.Provider, bool) 
 
 // PresetOf is the preset of a setup (its Preset, else its ID).
 func PresetOf(kind Kind, p settings.Provider) (Preset, bool) {
-	id := p.Preset
-	if id == "" {
-		id = p.ID
-	}
-	return LookupPreset(kind, id)
+	return LookupPreset(kind, cmp.Or(p.Preset, p.ID))
 }
 
 // Put sets p in s's kind list, replacing the setup with its ID or
@@ -229,20 +236,18 @@ const (
 // the presets' order, then custom setups in the order they were added.
 func Ready(s settings.Settings, kind Kind, hasKey func(account string) bool) []settings.Provider {
 	var out []settings.Provider
-	setups := slices.Clone(list(s, kind))
-	order := func(p settings.Provider) int {
-		pr, _ := PresetOf(kind, p)
-		for i, x := range Presets(kind) {
-			if x.ID == pr.ID {
-				return i
-			}
-		}
-		return 1 << 20
+	setups := list(s, kind)
+	if len(setups) == 0 {
+		return nil
 	}
-	slices.SortStableFunc(setups, func(a, b settings.Provider) int { return order(a) - order(b) })
-	for _, p := range setups {
-		if Missing(kind, p, true, hasKey(Account(kind, p.ID))) == "" {
-			out = append(out, p)
+	// A preset can have several custom setups. Keep their relative order
+	// without copying and sorting the user's settings on every build.
+	for _, pr := range presets(kind) {
+		for i := range setups {
+			p := &setups[i]
+			if cmp.Or(p.Preset, p.ID) == pr.ID && Missing(kind, *p, true, hasKey(Account(kind, p.ID))) == "" {
+				out = append(out, *p)
+			}
 		}
 	}
 	return out
