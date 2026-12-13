@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stdmaps "maps"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -336,6 +339,73 @@ func BenchmarkLiveAudio(b *testing.B) {
 				retained = cap(s.audio)
 			}
 			b.ReportMetric(float64(retained), "PCM-cap")
+		})
+	}
+}
+
+// Compare every partial and the salvage text against sorting and rejoining
+// all segments. Later events may revise an earlier segment, even to blank.
+func TestAssemblerAgainstRebuild(t *testing.T) {
+	t.Parallel()
+	var s live
+	finals := map[int]string{}
+	var last, pending int
+	var tail string
+	rng := rand.New(rand.NewPCG(41, 9))
+	parts := []string{"", "  \n", " hello\t", "wow!", ",", "中文。", "　テスト", "ไทย", "a  b", "𠀀", "�"}
+	for i := 1; i <= 1000; i++ {
+		index, id := i, rng.IntN(i/4+1)-2
+		if i%5 == 0 {
+			index = 0
+		} else if i%7 == 0 {
+			index = i - 2
+		}
+		text, final := parts[rng.IntN(len(parts))], rng.IntN(3) == 0
+		_, done := finals[id]
+		fresh := index == 0 || index > last
+		last = max(last, index)
+		accepted := fresh && (final || !done)
+		if accepted && final {
+			finals[id] = text
+			if pending == id {
+				tail = ""
+			}
+		} else if accepted {
+			pending, tail = id, text
+		}
+		var ordered []string
+		for _, k := range slices.Sorted(stdmaps.Keys(finals)) {
+			ordered = append(ordered, finals[k])
+		}
+		want := joinParts(append(ordered, tail))
+		got, ok := s.asm.apply(index, id, text, final)
+		if salvage := s.Salvage(); salvage != want {
+			t.Fatalf("event %d: salvage = %q, want %q", i, salvage, want)
+		}
+		if !accepted {
+			want = ""
+		}
+		if got != want || ok != accepted {
+			t.Fatalf("event %d: partial = %q %t, want %q %t", i, got, ok, want, accepted)
+		}
+	}
+}
+
+// BenchmarkAssembler measures a whole preview: three hypotheses and a
+// confirmation per segment. Each event returns the full transcript.
+func BenchmarkAssembler(b *testing.B) {
+	updates := []string{" This", " This is", " This is a test", " This is a test."}
+	for _, n := range []int{1, 500} {
+		b.Run("segments="+itoa(n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				var a assembler
+				for id := range n {
+					for i, text := range updates {
+						a.apply(id*len(updates)+i+1, id, text, i == len(updates)-1)
+					}
+				}
+			}
 		})
 	}
 }

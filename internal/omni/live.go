@@ -1,6 +1,7 @@
 package omni
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -419,14 +421,19 @@ func (s *live) end(ev asr.Event) {
 // is ignored.
 type assembler struct {
 	lastIndex   int
-	finals      map[int]string
+	finals      []finalSegment  // by segment ID
+	confirmed   strings.Builder // finals joined in order
 	provSegment int
 	provText    string
-	hasProv     bool
+}
+
+type finalSegment struct {
+	id   int
+	text string
 }
 
 // apply takes one segment event and returns the text to show, false when
-// nothing changed.
+// the event was ignored.
 func (a *assembler) apply(index, segment int, text string, final bool) (string, bool) {
 	if index > 0 {
 		if index <= a.lastIndex {
@@ -434,35 +441,48 @@ func (a *assembler) apply(index, segment int, text string, final bool) (string, 
 		}
 		a.lastIndex = index
 	}
-	if a.finals == nil {
-		a.finals = map[int]string{}
-	}
-	if final {
-		a.finals[segment] = text
-		if a.hasProv && a.provSegment == segment {
-			a.hasProv, a.provText = false, ""
+	i, done := slices.BinarySearchFunc(a.finals, segment, func(f finalSegment, id int) int {
+		return cmp.Compare(f.id, id)
+	})
+	if !final {
+		if done {
+			return "", false
 		}
-	} else if _, done := a.finals[segment]; !done {
-		a.provSegment, a.provText, a.hasProv = segment, text, true
+		a.provSegment, a.provText = segment, text
+		return a.text(), true
+	}
+	if a.provSegment == segment {
+		a.provText = ""
+	}
+	if i == len(a.finals) {
+		a.finals = append(a.finals, finalSegment{segment, text})
+		appendPart(&a.confirmed, text)
 	} else {
-		return "", false
+		// Only a correction or a late segment needs a full rebuild.
+		if done {
+			a.finals[i].text = text
+		} else {
+			a.finals = slices.Insert(a.finals, i, finalSegment{segment, text})
+		}
+		a.confirmed.Reset()
+		for _, f := range a.finals {
+			appendPart(&a.confirmed, f.text)
+		}
 	}
 	return a.text(), true
 }
 
 // text is the confirmed segments in order, then the provisional one.
 func (a *assembler) text() string {
-	ids := make([]int, 0, len(a.finals))
-	for id := range a.finals {
-		ids = append(ids, id)
+	if a.provText == "" {
+		return a.confirmed.String()
 	}
-	slices.Sort(ids)
-	parts := make([]string, 0, len(ids)+1)
-	for _, id := range ids {
-		parts = append(parts, a.finals[id])
+	if a.confirmed.Len() == 0 {
+		return strings.TrimSpace(a.provText)
 	}
-	if a.hasProv {
-		parts = append(parts, a.provText)
-	}
-	return joinParts(parts)
+	var b strings.Builder
+	b.Grow(a.confirmed.Len() + 1 + len(a.provText))
+	b.WriteString(a.confirmed.String())
+	appendPart(&b, a.provText)
+	return b.String()
 }
