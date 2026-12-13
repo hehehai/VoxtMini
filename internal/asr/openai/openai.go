@@ -9,11 +9,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
-	"net/textproto"
 	"strings"
 	"time"
 
@@ -104,52 +101,14 @@ func (c *Client) Model() string { return c.model }
 // Transcribe uploads req's audio. Network failures, 5xx and rate limits
 // are retried once.
 func (c *Client) Transcribe(ctx context.Context, req asr.FileRequest) (asr.Result, error) {
-	audio, name := req.Audio, "audio.wav"
-	switch req.Format {
-	case "", "wav":
-	case "pcm":
-		audio = asr.WAV(req.Audio, req.SampleRate)
-	default:
+	if size := req.FileSize(); size > MaxBytes {
+		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 25 MB limit", size>>20)
+	}
+	name := "audio.wav"
+	if req.Format != "" && req.Format != "pcm" {
 		name = "audio." + req.Format
 	}
-	if len(audio) > MaxBytes {
-		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 25 MB limit", len(audio)>>20)
-	}
-	body, ctype, err := c.form(audio, name, req)
-	if err != nil {
-		return asr.Result{}, &asr.Error{Kind: asr.KindProtocol, Provider: ID, Detail: "multipart", Err: err}
-	}
-	start := time.Now()
-	var res asr.Result
-	for attempt := 1; ; attempt++ {
-		res, err = c.post(ctx, body, ctype)
-		e, _ := err.(*asr.Error)
-		if err == nil || attempt >= 2 || e == nil || !e.Retryable || ctx.Err() != nil {
-			break
-		}
-		c.Sleep(700 * time.Millisecond)
-	}
-	if err != nil {
-		return asr.Result{}, err
-	}
-	res.Model = c.model
-	res.Latency = time.Since(start)
-	return res, nil
-}
-
-// form builds the multipart body: file, model, response_format, then
-// language and prompt when there are any.
-func (c *Client) form(audio []byte, name string, req asr.FileRequest) ([]byte, string, error) {
-	var b bytes.Buffer
-	w := multipart.NewWriter(&b)
-	h := textproto.MIMEHeader{}
-	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
-	h.Set("Content-Type", mimeType(name))
-	fw, err := w.CreatePart(h)
-	if err != nil {
-		return nil, "", err
-	}
-	fw.Write(audio)
+	// File first, then model, response_format, language and prompt.
 	fields := [][2]string{{"model", c.model}, {"response_format", "json"}}
 	if lang := isoLanguage(req.Lang); lang != "" {
 		fields = append(fields, [2]string{"language", lang})
@@ -157,15 +116,19 @@ func (c *Client) form(audio []byte, name string, req asr.FileRequest) ([]byte, s
 	if p := Prompt(firstNonEmpty(req.Prompt, c.prompt), req.Hints); p != "" && !strings.Contains(c.model, "diarize") {
 		fields = append(fields, [2]string{"prompt", p})
 	}
-	for _, f := range fields {
-		if err := w.WriteField(f[0], f[1]); err != nil {
-			return nil, "", err
-		}
+	body, ctype := req.Multipart(name, mimeType(name), nil, fields)
+	start := time.Now()
+	res, err := c.post(ctx, body, ctype)
+	if e, ok := err.(*asr.Error); ok && e.Retryable && ctx.Err() == nil {
+		c.Sleep(700 * time.Millisecond)
+		res, err = c.post(ctx, body, ctype)
 	}
-	if err := w.Close(); err != nil {
-		return nil, "", err
+	if err != nil {
+		return asr.Result{}, err
 	}
-	return b.Bytes(), w.FormDataContentType(), nil
+	res.Model = c.model
+	res.Latency = time.Since(start)
+	return res, nil
 }
 
 func (c *Client) post(ctx context.Context, body []byte, ctype string) (asr.Result, error) {

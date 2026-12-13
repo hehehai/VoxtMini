@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
+	"mime/multipart"
+	"net/textproto"
 	"time"
 )
 
@@ -24,28 +27,70 @@ func Silence(d time.Duration) []byte {
 	return make([]byte, n)
 }
 
+const wavHeaderSize = 44
+
 // WAV wraps PCM16 mono at rate Hz (0: SampleRate) in a WAV header.
 func WAV(pcm []byte, rate int) []byte {
+	b := make([]byte, wavHeaderSize+len(pcm))
+	wavHeader(b, len(pcm), rate)
+	copy(b[wavHeaderSize:], pcm)
+	return b
+}
+
+func wavHeader(b []byte, size, rate int) {
 	if rate <= 0 {
 		rate = SampleRate
 	}
+	le := binary.LittleEndian
+	copy(b, "RIFF")
+	le.PutUint32(b[4:], uint32(36+size))
+	copy(b[8:], "WAVEfmt ")
+	le.PutUint32(b[16:], 16)
+	le.PutUint16(b[20:], 1) // PCM
+	le.PutUint16(b[22:], 1) // mono
+	le.PutUint32(b[24:], uint32(rate))
+	le.PutUint32(b[28:], uint32(rate*2))
+	le.PutUint16(b[32:], 2)
+	le.PutUint16(b[34:], 16)
+	copy(b[36:], "data")
+	le.PutUint32(b[40:], uint32(size))
+}
+
+// FileSize counts the WAV header for raw PCM without allocating the file.
+func (r FileRequest) FileSize() int {
+	if r.Format == "pcm" {
+		return wavHeaderSize + len(r.Audio)
+	}
+	return len(r.Audio)
+}
+
+// Multipart builds a replayable upload with fields before or after the file.
+// The body owns its bytes: HTTP may still read them after cancellation.
+func (r FileRequest) Multipart(name, mediaType string, before, after [][2]string) ([]byte, string) {
 	var b bytes.Buffer
-	b.Grow(44 + len(pcm))
-	w := func(v any) { binary.Write(&b, binary.LittleEndian, v) }
-	b.WriteString("RIFF")
-	w(uint32(36 + len(pcm)))
-	b.WriteString("WAVEfmt ")
-	w(uint32(16))
-	w(uint16(1)) // PCM
-	w(uint16(1)) // mono
-	w(uint32(rate))
-	w(uint32(rate * 2))
-	w(uint16(2))
-	w(uint16(16))
-	b.WriteString("data")
-	w(uint32(len(pcm)))
-	b.Write(pcm)
-	return b.Bytes()
+	w := multipart.NewWriter(&b)
+	fields := func(pairs [][2]string) {
+		for _, f := range pairs {
+			_ = w.WriteField(f[0], f[1])
+		}
+	}
+	// All writes go to a bytes.Buffer and cannot fail. Reserve room for
+	// trailing fields and boundaries before copying the recording once.
+	fields(before)
+	h := textproto.MIMEHeader{}
+	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
+	h.Set("Content-Type", mediaType)
+	file, _ := w.CreatePart(h)
+	b.Grow(r.FileSize() + 2048)
+	if r.Format == "pcm" {
+		var header [wavHeaderSize]byte
+		wavHeader(header[:], len(r.Audio), r.SampleRate)
+		_, _ = file.Write(header[:])
+	}
+	_, _ = file.Write(r.Audio)
+	fields(after)
+	_ = w.Close()
+	return b.Bytes(), w.FormDataContentType()
 }
 
 // ReadWAV returns the PCM of a 16-bit PCM WAV file and its rate and

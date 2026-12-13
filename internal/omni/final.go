@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -45,33 +44,30 @@ type finalResult struct {
 	length   bool   // the budget ended it
 }
 
-// body is the request's multipart form: the family's fields (servers.go)
-// and the audio as a WAV file.
-func (r finalRequest) body(model string) (*bytes.Buffer, string) {
-	var b bytes.Buffer
-	w := multipart.NewWriter(&b)
-	for _, f := range r.fields(model) {
-		_ = w.WriteField(f[0], f[1])
+// audioRequest places the server's fields before the WAV file.
+func (ep endpoint) audioRequest(ctx context.Context, path string, pcm []byte, fields [][2]string) (*http.Request, error) {
+	audio := asr.FileRequest{Audio: pcm, Format: "pcm", SampleRate: sampleRate}
+	body, ctype := audio.Multipart("audio.wav", "application/octet-stream", fields, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.base()+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
-	fw, _ := w.CreateFormFile("file", "audio.wav")
-	_, _ = fw.Write(asr.WAV(r.pcm, sampleRate))
-	_ = w.Close()
-	return &b, w.FormDataContentType()
+	req.Header = ep.header()
+	req.Header.Set("Content-Type", ctype)
+	return req, nil
 }
 
 // transcribe sends one request on l's server and reads its event stream.
 // A stream silent for stall (the server's heartbeat is every 250 ms) has
 // hung the server: it is killed.
 func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Duration) (finalResult, error) {
-	body, ctype := r.body(l.endpoint().model)
+	ep := l.endpoint()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.endpoint().base()+"/v1/audio/transcriptions", body)
+	req, err := ep.audioRequest(ctx, "/v1/audio/transcriptions", r.pcm, r.fields(ep.model))
 	if err != nil {
 		return finalResult{}, &asr.Error{Kind: asr.KindProtocol, Provider: Provider, Err: err}
 	}
-	req.Header = l.endpoint().header()
-	req.Header.Set("Content-Type", ctype)
 	var stalled atomic.Bool
 	watch := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
 	defer watch.Stop()
@@ -95,11 +91,8 @@ func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Durati
 		watch.Reset(stall)
 		line, err := rd.ReadString('\n')
 		if err != nil {
-			if done != nil && errors.Is(err, io.EOF) {
-				return *done, nil
-			}
 			if errors.Is(err, io.EOF) {
-				return finalResult{}, &asr.Error{Kind: asr.KindServer, Provider: Provider, Detail: "the transcription ended before its result", Retryable: true}
+				break
 			}
 			return finalResult{}, stallOr(ctx, l, stalled.Load(), err)
 		}
@@ -109,10 +102,7 @@ func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Durati
 		}
 		payload = strings.TrimSpace(payload)
 		if payload == "[DONE]" {
-			if done == nil {
-				return finalResult{}, &asr.Error{Kind: asr.KindServer, Provider: Provider, Detail: "the transcription ended before its result", Retryable: true}
-			}
-			return *done, nil
+			break
 		}
 		res, err := parseEvent(payload)
 		if err != nil {
@@ -122,6 +112,10 @@ func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Durati
 			done = res
 		}
 	}
+	if done == nil {
+		return finalResult{}, &asr.Error{Kind: asr.KindServer, Provider: Provider, Detail: "the transcription ended before its result", Retryable: true}
+	}
+	return *done, nil
 }
 
 // parseEvent reads one server-sent event: the result for
