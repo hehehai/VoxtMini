@@ -151,7 +151,7 @@ func TestFileTranscribe(t *testing.T) {
 	pcm := make([]byte, 3200) // 100ms PCM16
 	res, err := c.Transcribe(context.Background(), asr.FileRequest{
 		Audio:      pcm,
-		Format:     "pcm",
+		Format:     " PCM ",
 		SampleRate: 16000,
 		Lang:       "zh-Hans",
 		Others:     []string{"en"},
@@ -321,13 +321,19 @@ func TestFileErrorsAndRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Transcribe(context.Background(), asr.FileRequest{Audio: make([]byte, MaxFileBytes+1), Format: "wav"}); asr.KindOf(err) != asr.KindAudio {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	audio := make([]byte, MaxFileBytes+1)
+	if _, err := c.Transcribe(ctx, asr.FileRequest{Audio: audio, Format: "wav"}); asr.KindOf(err) != asr.KindAudio {
 		t.Errorf("oversized audio: %v", err)
 	}
 
+	// Raw PCM counts the WAV header even when the format needs normalizing.
+	if _, err := c.Transcribe(ctx, asr.FileRequest{Audio: audio[:MaxFileBytes-43], Format: " PCM "}); asr.KindOf(err) != asr.KindAudio {
+		t.Errorf("oversized PCM: %v", err)
+	}
+
 	// Cancelled context returns KindCancelled.
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
 	if _, err := c.Transcribe(ctx, asr.FileRequest{Audio: make([]byte, 320), Format: "pcm"}); asr.KindOf(err) != asr.KindCancelled {
 		t.Errorf("cancelled: %v", err)
 	}

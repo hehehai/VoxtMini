@@ -2,6 +2,7 @@ package asr
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -113,15 +114,34 @@ func (r FileRequest) Multipart(name, mediaType string, before, after [][2]string
 	h.Set("Content-Type", mediaType)
 	file, _ := w.CreatePart(h)
 	b.Grow(r.FileSize() + 2048)
+	r.writeFile(file)
+	fields(after)
+	_ = w.Close()
+	return b.Bytes(), w.FormDataContentType()
+}
+
+// InlineJSON inserts the file between two parts of a JSON string value.
+// Standard base64 needs no JSON escaping. One encoder spans the WAV header
+// and PCM so padding occurs only at the end, without a copy of the WAV.
+func (r FileRequest) InlineJSON(prefix, suffix string) []byte {
+	var b bytes.Buffer
+	b.Grow(len(prefix) + base64.StdEncoding.EncodedLen(r.FileSize()) + len(suffix))
+	b.WriteString(prefix)
+	enc := base64.NewEncoder(base64.StdEncoding, &b)
+	r.writeFile(enc)
+	_ = enc.Close()
+	b.WriteString(suffix)
+	return b.Bytes()
+}
+
+// Both upload builders write to a bytes.Buffer and cannot fail.
+func (r FileRequest) writeFile(file io.Writer) {
 	if r.Format == "pcm" {
 		var header [wavHeaderSize]byte
 		wavHeader(header[:], len(r.Audio), r.SampleRate)
 		_, _ = file.Write(header[:])
 	}
 	_, _ = file.Write(r.Audio)
-	fields(after)
-	_ = w.Close()
-	return b.Bytes(), w.FormDataContentType()
 }
 
 // ReadWAV returns the PCM of a 16-bit PCM WAV file and its rate and

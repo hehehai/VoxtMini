@@ -3,7 +3,6 @@ package gemini
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -121,9 +120,9 @@ func (c *FileClient) Caps() asr.Caps {
 // Transcribe sends req's audio to Gemini generateContent and returns the
 // verbatim transcript.
 func (c *FileClient) Transcribe(ctx context.Context, req asr.FileRequest) (asr.Result, error) {
-	audio, mimeType := encodeAudio(req)
-	if len(audio) > MaxFileBytes {
-		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 20 MB limit", len(audio)>>20)
+	req.Format = strings.ToLower(strings.TrimSpace(req.Format))
+	if size := req.FileSize(); size > MaxFileBytes {
+		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 20 MB limit", size>>20)
 	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -131,14 +130,14 @@ func (c *FileClient) Transcribe(ctx context.Context, req asr.FileRequest) (asr.R
 		defer cancel()
 	}
 	start := time.Now()
-	text, err := c.doGenerate(ctx, audio, mimeType, req, true)
+	text, err := c.doGenerate(ctx, req, true)
 	if err != nil {
 		// Some models reject thinkingBudget: 0 (thinking-only models or
 		// newer thinkingConfig schemas); retry once without thinkingConfig.
 		var ae *asr.Error
 		if errors.As(err, &ae) && ae.Status == http.StatusBadRequest &&
 			strings.Contains(strings.ToLower(ae.Detail), "thinking") && ctx.Err() == nil {
-			text, err = c.doGenerate(ctx, audio, mimeType, req, false)
+			text, err = c.doGenerate(ctx, req, false)
 		}
 	}
 	if err != nil {
@@ -147,8 +146,8 @@ func (c *FileClient) Transcribe(ctx context.Context, req asr.FileRequest) (asr.R
 	return asr.Result{Text: text, Model: c.model, Latency: time.Since(start)}, nil
 }
 
-func (c *FileClient) doGenerate(ctx context.Context, audio []byte, mimeType string, req asr.FileRequest, disableThinking bool) (string, error) {
-	body := generateBody(audio, mimeType, c.buildPrompt(req), disableThinking)
+func (c *FileClient) doGenerate(ctx context.Context, req asr.FileRequest, disableThinking bool) (string, error) {
+	body := c.generateBody(req, disableThinking)
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", &asr.Error{Kind: asr.KindConfig, Provider: ID, Detail: "bad endpoint", Err: err}
@@ -176,23 +175,16 @@ func (c *FileClient) doGenerate(ctx context.Context, audio []byte, mimeType stri
 	return parseGenerateContent(raw)
 }
 
-func encodeAudio(req asr.FileRequest) (audio []byte, mimeType string) {
-	audio = req.Audio
-	switch strings.ToLower(strings.TrimSpace(req.Format)) {
-	case "", "wav":
-		return audio, "audio/wav"
-	case "pcm":
-		return asr.WAV(req.Audio, req.SampleRate), "audio/wav"
+func audioType(format string) string {
+	switch format {
+	case "", "pcm", "wav":
+		return "audio/wav"
 	case "mp3":
-		return audio, "audio/mpeg"
+		return "audio/mpeg"
 	case "m4a":
-		return audio, "audio/mp4"
-	case "ogg":
-		return audio, "audio/ogg"
-	case "flac":
-		return audio, "audio/flac"
+		return "audio/mp4"
 	default:
-		return audio, "audio/" + strings.ToLower(strings.TrimSpace(req.Format))
+		return "audio/" + format
 	}
 }
 
@@ -219,52 +211,17 @@ func (c *FileClient) buildPrompt(req asr.FileRequest) string {
 	return b.String()
 }
 
-type generateRequest struct {
-	SystemInstruction *contentBlock  `json:"systemInstruction,omitempty"`
-	Contents          []contentBlock `json:"contents"`
-	GenerationConfig  fileGenConfig  `json:"generationConfig"`
-}
-
-type contentBlock struct {
-	Role  string        `json:"role,omitempty"`
-	Parts []contentPart `json:"parts"`
-}
-
-type contentPart struct {
-	Text       string `json:"text,omitempty"`
-	InlineData *blob  `json:"inlineData,omitempty"`
-}
-
-type fileGenConfig struct {
-	Temperature    float64         `json:"temperature"`
-	ThinkingConfig *thinkingConfig `json:"thinkingConfig,omitempty"`
-}
-
-type thinkingConfig struct {
-	ThinkingBudget int `json:"thinkingBudget"`
-}
-
-func generateBody(audio []byte, mimeType, prompt string, disableThinking bool) []byte {
-	cfg := fileGenConfig{Temperature: 0}
+func (c *FileClient) generateBody(req asr.FileRequest, disableThinking bool) []byte {
+	thinking := ""
 	if disableThinking {
-		cfg.ThinkingConfig = &thinkingConfig{ThinkingBudget: 0}
+		thinking = `,"thinkingConfig":{"thinkingBudget":0}`
 	}
-	return mustJSON(generateRequest{
-		SystemInstruction: &contentBlock{
-			Parts: []contentPart{{Text: fileSystemInstruction}},
-		},
-		Contents: []contentBlock{{
-			Role: "user",
-			Parts: []contentPart{
-				{InlineData: &blob{
-					MimeType: mimeType,
-					Data:     base64.StdEncoding.EncodeToString(audio),
-				}},
-				{Text: prompt},
-			},
-		}},
-		GenerationConfig: cfg,
-	})
+	prefix := `{"systemInstruction":{"parts":[{"text":` + string(mustJSON(fileSystemInstruction)) + `}]},` +
+		`"contents":[{"role":"user","parts":[{"inlineData":{"data":"`
+	suffix := `","mimeType":` + string(mustJSON(audioType(req.Format))) + `}},` +
+		`{"text":` + string(mustJSON(c.buildPrompt(req))) + `}]}],` +
+		`"generationConfig":{"temperature":0` + thinking + `}}`
+	return req.InlineJSON(prefix, suffix)
 }
 
 func httpError(status int, statusText string, raw []byte) *asr.Error {

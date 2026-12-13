@@ -10,7 +10,6 @@ package mimo
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -97,34 +96,21 @@ func Language(lang string) string {
 	return "auto"
 }
 
-// Body is the request's JSON body for audio (a WAV file).
-func (c *Client) Body(audio []byte, lang string) ([]byte, error) {
-	return json.Marshal(map[string]any{
-		"model": c.model,
-		"messages": []any{map[string]any{
-			"role": "user",
-			"content": []any{map[string]any{
-				"type":        "input_audio",
-				"input_audio": map[string]any{"data": "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(audio)},
-			}},
-		}},
-		"asr_options": map[string]any{"language": Language(lang)},
-	})
+func (c *Client) body(req asr.FileRequest) []byte {
+	lang, _ := json.Marshal(Language(req.Lang))
+	model, _ := json.Marshal(c.model)
+	prefix := `{"asr_options":{"language":` + string(lang) + `},` +
+		`"messages":[{"content":[{"input_audio":{"data":"data:audio/wav;base64,`
+	suffix := `"},"type":"input_audio"}],"role":"user"}],"model":` + string(model) + `}`
+	return req.InlineJSON(prefix, suffix)
 }
 
 // Transcribe sends req's audio.
 func (c *Client) Transcribe(ctx context.Context, req asr.FileRequest) (asr.Result, error) {
-	audio := req.Audio
-	if req.Format == "pcm" {
-		audio = asr.WAV(req.Audio, req.SampleRate)
+	if size := req.FileSize(); size > MaxBytes {
+		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 20 MB limit", size>>20)
 	}
-	if len(audio) > MaxBytes {
-		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 20 MB limit", len(audio)>>20)
-	}
-	body, err := c.Body(audio, req.Lang)
-	if err != nil {
-		return asr.Result{}, &asr.Error{Kind: asr.KindProtocol, Provider: ID, Detail: "body", Err: err}
-	}
+	body := c.body(req)
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 120*time.Second)
