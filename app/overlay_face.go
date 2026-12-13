@@ -24,7 +24,6 @@ import (
 func (a *app) overlayView() {
 	c := ui.Current()
 	a.ovCtx = c
-	c.SetTheme(overlayTheme())
 	// The root draws the theme's background unless told not to: in this
 	// transparent window only the face may show.
 	c.Root().Style(style.Background(style.Transparent))
@@ -32,55 +31,68 @@ func (a *app) overlayView() {
 		a.bumpOverlay()
 		return a.ov.motion.Moving() || a.contentAlpha() < 1
 	})
-	ui.Dynamic(func() {
-		_ = a.ovRev.Get()
-		defer c.Root().Style(style.Background(style.Transparent))
-		a.overlayMeasure()
-		if a.ov.reveal {
-			// This frame draws the new face: opaque from the next one.
-			a.ov.reveal = false
-			a.dispatch(a.revealOverlay)
-		}
-		motion := a.overlayMotion()
-		if !motion {
-			c.DisableAnimations()
-		}
-		if a.ov.tickCancel != nil {
-			a.ov.tickCancel()
-			a.ov.tickCancel = nil
-		}
-		switch {
-		case motion && (a.ov.mode == ovRecording || a.ov.mode == ovWorking || a.ov.mode == ovAnswer && (a.cardRecording() || a.cardNow().spinning())):
-			a.ov.tickCancel = c.After(layout.Tick, a.bumpOverlay)
-		case a.ov.mode == ovRecording && a.prefs.Overlay.ShowTime:
-			a.ov.tickCancel = c.After(250*time.Millisecond, a.bumpOverlay) // the time
-		}
+	ui.Themed(overlayTheme()).Style(
+		style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Transparent),
+		style.Padding(layout.Pad), style.Align(style.Center),
+		style.Justify(func() style.Alignment { a.ovRev.Get(); return a.overlayJustify() }),
+	).Children(func() {
+		ui.Dynamic(func() {
+			_ = a.ovRev.Get()
+			a.overlayMeasure()
+			if a.ov.reveal {
+				// This frame draws the new face: opaque from the next one.
+				a.ov.reveal = false
+				a.dispatch(a.revealOverlay)
+			}
+			motion := a.overlayMotion()
+			if !motion {
+				c.DisableAnimations()
+			}
+			a.overlayTick(motion)
+			a.drawOverlayFace(a.overlayFaceFit(), motion)
+		})
+	})
+}
+
+// Keep just the next tick for the waveform, spinner or clock.
+func (a *app) overlayTick(motion bool) {
+	c := ui.Current()
+	if a.ov.tickCancel != nil {
+		a.ov.tickCancel()
+		a.ov.tickCancel = nil
+	}
+	switch {
+	case motion && (a.ov.mode == ovRecording || a.ov.mode == ovWorking || a.ov.mode == ovAnswer && (a.cardRecording() || a.cardNow().spinning())):
+		a.ov.tickCancel = c.After(layout.Tick, a.bumpOverlay)
+	case a.ov.mode == ovRecording && a.prefs.Overlay.ShowTime:
+		a.ov.tickCancel = c.After(250*time.Millisecond, a.bumpOverlay) // the time
+	}
+}
+
+// The face and its contents move together inside the window's fixed padding.
+func (a *app) drawOverlayFace(fit faceFit, motion bool) {
+	o := a.prefs.Overlay
+	switch a.ov.mode {
+	case ovAnswer:
+		// Voxt's card does not move (isMovableByWindowBackground off):
+		// its text is selectable.
+		fit.face(faceStyle(ui.Column().Key("ov-face"), o, ovAnswer, a.ov.h)).Children(func() {
+			fit.content(a.overlayCard)
+		})
+	case ovNotice:
+		a.overlayNotice(fit)
+	default:
 		look := pillLook{time: a.prefs.Overlay.ShowTime, motion: motion, phase: a.overlayPhase(), w: a.ov.w}
 		if a.ov.mode == ovRecording || a.ov.mode == ovWorking {
 			look.caption = &a.ov.caption
 		}
-		fit := a.overlayFaceFit() // overlay_motion.go: the face as it moves
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(layout.Pad), style.Align(style.Center), style.Justify(a.overlayJustify())).Children(func() {
-			o := a.prefs.Overlay
-			switch a.ov.mode {
-			case ovAnswer:
-				// Voxt's card does not move (isMovableByWindowBackground off):
-				// its text is selectable.
-				fit.face(faceStyle(ui.Column().Key("ov-face"), o, ovAnswer, a.ov.h)).Children(func() {
-					fit.content(func() { a.overlayCard() })
-				})
-			case ovNotice:
-				a.overlayNotice(fit)
-			default:
-				// The pointer goes through it (passThrough): nothing to drag.
-				fit.face(faceStyle(ui.Column().Key("ov-face"), o, a.ov.mode, a.ov.h)).Children(func() {
-					fit.content(func() {
-						overlayPill(a.pillSession(), a.ov.mode, look) // mute_link.go: the output's note
-					})
-				})
-			}
+		// The pointer goes through it (passThrough): nothing to drag.
+		fit.face(faceStyle(ui.Column().Key("ov-face"), o, a.ov.mode, a.ov.h)).Children(func() {
+			fit.content(func() {
+				overlayPill(a.pillSession(), a.ov.mode, look) // mute_link.go: the output's note
+			})
 		})
-	})
+	}
 }
 
 // Colours of the face; the live text's is Voxt's: white, 85 %.

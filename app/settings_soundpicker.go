@@ -166,18 +166,22 @@ func soundPanel(sp soundPickerSpec, st *soundPickerState) {
 			soundVolumeMenu(sp)
 		}
 	})
+	// One expiry per preview, independent of filtering. Replacing the
+	// preview or closing the panel retires it. Only the changed play
+	// buttons follow the selection; playback doesn't rebuild the list.
+	current := ui.NewSignal("")
+	if sp.Playing != nil {
+		ui.Watch(st.rev.Get, func(_, _ uint64) {
+			choice, left := sp.Playing()
+			current.Set(choice)
+			if choice != "" {
+				ui.OnCleanup(c.After(left, st.bump))
+			}
+		})
+	}
+	playing := ui.NewSelector(current)
 	ui.ScrollView().Key("list").Style(style.MaxHeight(px(t, 300))).Children(func() {
 		ui.Dynamic(func() {
-			_ = st.rev.Get()
-			// One expiry for the list, retired when it rebuilds or closes.
-			var playing string
-			if sp.Playing != nil {
-				var left time.Duration
-				playing, left = sp.Playing()
-				if playing != "" {
-					ui.OnCleanup(c.After(left, st.bump))
-				}
-			}
 			view := st.view.Get()
 			if cat == nil && view != pickSystem {
 				view = pickSystem
@@ -187,7 +191,7 @@ func soundPanel(sp soundPickerSpec, st *soundPickerState) {
 				rows := 0
 				row := func(choice, name, kind string) {
 					rows++
-					soundRow(sp, st, choice, name, kind, playing != "" && playing == choice)
+					soundRow(sp, st, choice, name, kind, playing)
 				}
 				switch {
 				case view == pickSystem:
@@ -314,31 +318,32 @@ func soundVolumeMenu(sp soundPickerSpec) {
 // soundRow is one choice on one line: ▶ plays it (stops it while it
 // plays); its name chooses and plays it; its type follows in a lighter
 // tone; ✓ marks the chosen one.
-func soundRow(sp soundPickerSpec, st *soundPickerState, choice, name, kind string, playing bool) {
+func soundRow(sp soundPickerSpec, st *soundPickerState, choice, name, kind string, current *ui.Selector[string]) {
 	c := ui.Current()
 	t := curTheme(c)
 	k := tok(t)
 	chosen := choice == sp.Choice
 	ui.Row().Key("row-"+choice).Style(style.Gap(px(t, 2)), style.Align(style.Center)).Children(func() {
 		if choice != sounds.None {
-			tip := i18n.T("Play %s", name)
-			if playing {
-				tip = i18n.T("Stop %s", name)
+			playing := func() bool { return current.Is(choice) }
+			tip := func() string {
+				if playing() {
+					return i18n.T("Stop %s", name)
+				}
+				return i18n.T("Play %s", name)
 			}
 			p := ghostBase().Key("play").Style(
 				style.Width(px(t, 26)), style.Height(px(t, 26)),
 				style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true),
 				style.TextColor(k.Text2),
 				style.Hover(style.TextColor(k.Text)),
+				style.When(playing, style.Background(k.AccentSoft), style.TextColor(k.AccentInk)),
 			).Label(tip).Tooltip(tip).Selected(playing)
-			if playing {
-				p.Style(style.Background(k.AccentSoft), style.TextColor(k.AccentInk))
-			}
 			p.Children(func() {
 				ui.Icon(icons.TurntableMusicNoteLineDuotone.Linear).Style(style.Width(px(t, 15)), style.Height(px(t, 15)))
 			})
 			p.OnClick(func() {
-				if playing && sp.Stop != nil {
+				if playing() && sp.Stop != nil {
 					sp.Stop()
 				} else {
 					sp.Preview(choice)

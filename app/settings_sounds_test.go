@@ -298,7 +298,8 @@ func TestSoundPanelPreviewLifetime(t *testing.T) {
 	var st soundPickerState
 	st.init()
 	checks := 0
-	sp := soundPickerSpec{System: []string{"Pop", "Tink", "Basso", "Blow"}, Playing: func() (string, time.Duration) { checks++; return sounds.System("Pop"), time.Second }}
+	playing := sounds.System("Pop")
+	sp := soundPickerSpec{System: []string{"Pop", "Tink", "Basso", "Blow"}, Playing: func() (string, time.Duration) { checks++; return playing, time.Second }}
 	open := ui.NewSignal(true)
 	tt := ui.NewTester(func() {
 		ui.Dynamic(func() {
@@ -316,8 +317,15 @@ func TestSoundPanelPreviewLifetime(t *testing.T) {
 		st.query.Set(q)
 		frames(tt)
 	}
+	if checks != 1 || !has(tt, "Stop Pop") {
+		t.Errorf("filtering lost the preview or restarted its timer (%d playback checks)", checks)
+	}
+	playing = sounds.System("Tink")
 	tt.Advance(time.Second)
 	frames(tt)
+	if !has(tt, "Play Pop") || !has(tt, "Stop Tink") {
+		t.Error("the play buttons did not follow the new preview")
+	}
 	if got := st.rev.Peek(); got != 1 {
 		t.Errorf("expiry updates: %d, want 1", got)
 	}
