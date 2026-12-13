@@ -199,7 +199,7 @@ func (m *Manager) refresh() {
 	defer m.refreshMu.Unlock()
 	tombs, _ := m.store.ApplyTombstones()
 	all, _ := m.store.Claims()
-	survey := m.survey(m.catalog)
+	survey, repos := m.survey(m.catalog)
 	next := make(map[string]Status, len(m.catalog))
 	for _, mod := range m.catalog {
 		var s Status
@@ -211,11 +211,17 @@ func (m *Manager) refresh() {
 			// installed, is VoxtMini's once the user chose to use it).
 			s.Installed = s.Mine || !mod.Borrowed && len(s.Users) == 0
 		} else if !mod.Borrowed {
-			if l, err := hfhub.Status(m.store.Hub, mod.Entry("")); err == nil && l.State == hfhub.Partial {
-				s.Done = l.Bytes
+			// A partial auxiliary download or another app's lock can
+			// precede the main repo. Check these independently.
+			if repos[mod.ID] || len(mod.Aux) > 0 {
+				if l, err := hfhub.Status(m.store.Hub, mod.Entry("")); err == nil && l.State == hfhub.Partial {
+					s.Done = l.Bytes
+				}
 			}
-			if o, ok := fammodels.Activity(m.store.Hub, mod.Repo, m.store.BundleID); ok && o.Op == fammodels.OpDownload {
-				s.Elsewhere = o.BundleID
+			if mayExist(fammodels.LocksDir(m.store.Hub, mod.Repo)) {
+				if o, ok := fammodels.Activity(m.store.Hub, mod.Repo, m.store.BundleID); ok && o.Op == fammodels.OpDownload {
+					s.Elsewhere = o.BundleID
+				}
 			}
 			for _, t := range tombs {
 				if t.Ref() == mod.Ref("") {

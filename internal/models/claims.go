@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	fammodels "github.com/hehehai/actnowkit/models"
@@ -180,7 +181,7 @@ func (m *Manager) Survey(ids ...string) []Found {
 			list = append(list, mod)
 		}
 	}
-	survey := m.survey(list)
+	survey, _ := m.survey(list)
 	var out []Found
 	for _, id := range ids {
 		if f, ok := survey[id]; ok {
@@ -190,18 +191,34 @@ func (m *Manager) Survey(ids ...string) []Found {
 	return out
 }
 
-// survey uses the family's disk check for both discovery and Refresh. Survey
-// returns installed snapshots in request order: pinned first, then accepted,
-// just as FindInstalled would, without a second scan of every snapshot.
-func (m *Manager) survey(list []Model) map[string]Found {
-	want := make([]fammodels.Claim, 0, len(list))
+// mayExist only rules out a missing directory. Leave every other case
+// (including errors) to the family's checks.
+func mayExist(dir string) bool {
+	_, err := os.Stat(dir)
+	return !os.IsNotExist(err)
+}
+
+// survey uses the family's disk check for both discovery and Refresh.
+// Most repos are absent. Check once per model, not once per accepted
+// revision and again for partial downloads. Don't cache across refreshes.
+func (m *Manager) survey(list []Model) (found map[string]Found, repos map[string]bool) {
+	repos = map[string]bool{}
+	var want []fammodels.Claim
 	for _, mod := range list {
+		if !mayExist(fammodels.RepoDir(m.store.Hub, mod.Repo)) {
+			continue
+		}
+		repos[mod.ID] = true
 		want = append(want, mod.Claim("", ""))
 		for _, rev := range mod.Accept {
 			want = append(want, mod.Claim(rev, ""))
 		}
 	}
-	found := map[string]Found{}
+	if len(want) == 0 {
+		return nil, repos
+	}
+	// Survey returns installed snapshots in request order: pinned first.
+	found = map[string]Found{}
 	for _, f := range m.store.Survey(want...) {
 		id := f.Want.Model
 		if _, ok := found[id]; ok {
@@ -217,7 +234,7 @@ func (m *Manager) survey(list []Model) map[string]Found {
 		}
 		found[id] = x
 	}
-	return found
+	return found, repos
 }
 
 // Usage is the disk space of VoxtMini's claimed models: only VoxtMini's,

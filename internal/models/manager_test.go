@@ -261,6 +261,27 @@ func TestWaitingFor(t *testing.T) {
 	}
 }
 
+// With no candidate repo there is no reason to survey other apps' claims.
+// As soon as one appears the next refresh must check ownership as usual.
+func TestRefreshEmptyLibrary(t *testing.T) {
+	e := newEnv(t, testCatalog(), Options{})
+	scans := 0
+	e.m.Store().Apps = func() map[string]fammodels.AppState {
+		scans++
+		return e.fx.Apps
+	}
+	e.m.Refresh()
+	if got := e.m.Survey("llm"); len(got) != 0 || scans != 0 {
+		t.Fatalf("empty library: found %v, surveyed apps %d times", got, scans)
+	}
+	e.fx.Install(repoLLM)
+	e.claim(t, dicta, repoLLM)
+	e.m.Refresh()
+	if s := e.m.Status("llm"); !s.OnDisk || s.Installed || !slices.Equal(s.Users, []string{"Dicta"}) {
+		t.Fatalf("after Dicta installed the model: %+v", s)
+	}
+}
+
 // TestElsewhere: a download another app runs shows on the model while
 // VoxtMini does not download it.
 func TestElsewhere(t *testing.T) {
