@@ -258,3 +258,24 @@ func TestNoSpeech(t *testing.T) {
 		t.Errorf("result %+v after %d calls", res, r.calls)
 	}
 }
+
+func BenchmarkUploadLoopback(b *testing.B) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n, err := io.Copy(io.Discard, r.Body); err != nil || n != r.ContentLength {
+			b.Errorf("upload: %d of %d bytes, %v", n, r.ContentLength, err)
+		}
+		io.WriteString(w, `{"text":"ok"}`)
+	}))
+	defer srv.Close()
+	c, err := New(asr.Config{Key: "test", Endpoint: srv.URL + "/v1"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	req := asr.FileRequest{Audio: asr.Silence(30 * time.Second), Format: "pcm", Lang: "en"}
+	b.ReportAllocs()
+	for b.Loop() {
+		if got, err := c.Transcribe(b.Context(), req); err != nil || got.Text != "ok" {
+			b.Fatalf("transcribe: %+v, %v", got, err)
+		}
+	}
+}

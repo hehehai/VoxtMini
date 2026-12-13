@@ -10,3 +10,11 @@ func BenchmarkRechunk(b *testing.B) {
 		r.Add(frame)
 	}
 }
+
+func BenchmarkWAV(b *testing.B) {
+	pcm := make([]byte, BytesPerSecond/10)
+	b.ReportAllocs()
+	for b.Loop() {
+		WAV(pcm, 0)
+	}
+}
