@@ -130,12 +130,9 @@ func (a *app) obHeader() {
 // obStepsSpacing is the breadcrumbs' gap and arrow size: 6 and 12, or
 // 3 and 10 when those would wrap them (English with the try steps
 // checked); they wrap only if even that is too wide.
-func (a *app) obStepsSpacing(steps []string) (gap, arrow float32) {
+func (a *app) obStepsSpacing(steps []string) (gap, arrow func() float32) {
 	c := ui.Current()
 	t := curTheme(c)
-	sz := c.Size().Peek()
-	dw, _ := onboardingDialogSize(t, sz.Width, sz.Height)
-	room := dw - px(t, obPadX+sp3+sp2+28+2) // the header's padding, gap, × and rounding
 	var need float32
 	for i, s := range steps {
 		var weight int
@@ -150,10 +147,26 @@ func (a *app) obStepsSpacing(steps []string) (gap, arrow float32) {
 		}
 	}
 	gaps := float32(len(steps) - 1)
-	if need+gaps*px(t, 12+2*6) <= room {
-		return px(t, 6), px(t, 12)
+	// Shape the labels once; only the space for them changes on resize.
+	wide := ui.NewMemo(func() bool {
+		sz := c.Size().Get()
+		dw, _ := onboardingDialogSize(t, sz.Width, sz.Height)
+		room := dw - px(t, obPadX+sp3+sp2+28+2) // the header's padding, gap, × and rounding
+		return need+gaps*px(t, 12+2*6) <= room
+	})
+	gap = func() float32 {
+		if wide.Get() {
+			return px(t, 6)
+		}
+		return px(t, 3)
 	}
-	return px(t, 3), px(t, 10)
+	arrow = func() float32 {
+		if wide.Get() {
+			return px(t, 12)
+		}
+		return px(t, 10)
+	}
+	return gap, arrow
 }
 
 // obTitle is the step's big title and its line of explanation.

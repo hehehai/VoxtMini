@@ -297,11 +297,11 @@ func (a *app) view() {
 	ui.DynamicOn(func() frameKey {
 		_ = a.rev.Get()
 		return frameKey{layout: layout.Get(), rail: a.railMode(), theme: c.Theme(), locale: i18n.Locale()}
-	}, func(frameKey) {
+	}, func(frame frameKey) {
 		a.building(c, func() {
 			t := c.Theme()
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-				a.sidebarFrame(func() { // shell_nav.go: the sidebar or the icon rail
+				a.sidebarFrame(frame.layout, func() { // shell_nav.go: the sidebar or the icon rail
 					ui.Dynamic(func() {
 						_ = a.rev.Get()
 						_ = a.router.Path()
@@ -513,11 +513,12 @@ func (a *app) shellLayout(c *ui.Context) shellLayout {
 // window is made anew as the answer changes (shellLayout), not at every
 // step of a resize.
 func (a *app) pageFits(need float32) bool {
-	c := ui.Current()
 	if !slices.Contains(a.widthCuts, need) {
 		a.widthCuts = append(a.widthCuts, need)
 	}
-	return a.pageWidthAt(c.Theme(), c.Size().Peek().Width) >= need
+	// The frame follows the cut through shellLayout. Sample the current
+	// width here too: a new cut isn't in the frame's memo yet.
+	return ui.Untrack(a.pageWidth) >= need
 }
 
 // onRev makes fn's elements, and makes them anew on a.rev (a part of the
