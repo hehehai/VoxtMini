@@ -63,6 +63,7 @@ type proc struct {
 	pending map[string]*call
 	closed  bool
 
+	pcmCalls    atomic.Int32 // calls accepting typed frames; a hint, not used for routing
 	helloDone   atomic.Bool
 	intentional atomic.Bool // stopped on purpose: no failure, no restart
 	// Set before the process is killed for a reason of the supervisor.
@@ -74,6 +75,7 @@ type proc struct {
 type call struct {
 	method   string
 	notify   func(proto.Message)
+	pcm      func(*proto.PCMParams)
 	done     chan struct{}
 	resp     proto.Message
 	err      error
@@ -124,12 +126,22 @@ func (s *supervisor) Status() Status {
 }
 
 func (s *supervisor) Call(ctx context.Context, id, method string, params any, notify func(proto.Message)) (json.RawMessage, error) {
+	return s.invoke(ctx, id, method, params, &call{notify: notify})
+}
+
+// CallCapture is Call with a second callback for frames we can decode
+// directly. Other notifications (including noncanonical PCM) go to notify.
+func (s *supervisor) CallCapture(ctx context.Context, id string, params proto.CaptureParams, notify func(proto.Message), pcm func(*proto.PCMParams)) (json.RawMessage, error) {
+	return s.invoke(ctx, id, proto.MethodCaptureStart, params, &call{notify: notify, pcm: pcm})
+}
+
+func (s *supervisor) invoke(ctx context.Context, id, method string, params any, c *call) (json.RawMessage, error) {
 	tr := Trace{ID: id, Method: method, Start: time.Now()}
 	p, err := s.readyProc(ctx)
 	tr.Ready = time.Since(tr.Start)
 	var raw json.RawMessage
 	if err == nil {
-		raw, err = p.call(ctx, id, method, params, notify, &tr)
+		raw, err = p.call(ctx, id, method, params, c, &tr)
 	}
 	tr.Returned = time.Since(tr.Start)
 	if err != nil {

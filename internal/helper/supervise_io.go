@@ -1,8 +1,10 @@
 package helper
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"sort"
 	"time"
@@ -25,6 +27,9 @@ func isClosed(ch chan struct{}) bool {
 // the log.
 func (p *proc) handleLine(line []byte) {
 	at := time.Now()
+	if p.pcmCalls.Load() > 0 && bytes.Contains(line, []byte(`"`+proto.MethodCapturePCM+`"`)) && p.handlePCM(line) {
+		return
+	}
 	m, err := proto.Decode(line)
 	if err != nil {
 		p.Tail.Add("stdout: " + string(line))
@@ -65,6 +70,35 @@ func (p *proc) handleLine(line []byte) {
 			p.s.cfg.OnNotify(m)
 		}
 	}
+}
+
+// handlePCM decodes the frame and its routing key in one pass, without
+// copying the base64 into a RawMessage. The substring is only a hint:
+// require exactly a notification (no id, result or error), with no duplicate
+// or unknown keys. Anything else takes the normal path, including its more
+// permissive decoding and its handling of malformed lines.
+func (p *proc) handlePCM(line []byte) bool {
+	var frame struct {
+		Method string          `json:"method"`
+		Params proto.PCMParams `json:"params"`
+	}
+	if err := jsonv2.Unmarshal(line, &frame, jsonv2.RejectUnknownMembers(true)); err != nil {
+		return false
+	}
+	if frame.Method != proto.MethodCapturePCM || frame.Params.Job == "" {
+		return false
+	}
+	p.mu.Lock()
+	c := p.pending[frame.Params.Job]
+	p.mu.Unlock()
+	if c == nil {
+		return true // late frame
+	}
+	if c.pcm == nil {
+		return false
+	}
+	c.pcm(&frame.Params)
+	return true
 }
 
 func (p *proc) log(m proto.Message) {
@@ -136,7 +170,7 @@ func (p *proc) write(m proto.Message) error {
 
 // call sends a request and waits for its response (see Supervisor.Call),
 // filling in tr's phases after Ready.
-func (p *proc) call(ctx context.Context, id, method string, params any, notify func(proto.Message), tr *Trace) (json.RawMessage, error) {
+func (p *proc) call(ctx context.Context, id, method string, params any, c *call, tr *Trace) (json.RawMessage, error) {
 	if id == "" {
 		id = fmt.Sprintf("c%d", p.s.ctrlID.Add(1))
 	}
@@ -145,7 +179,10 @@ func (p *proc) call(ctx context.Context, id, method string, params any, notify f
 	if err != nil {
 		return nil, fmt.Errorf("%s params: %w", method, err)
 	}
-	c := &call{method: method, notify: notify, done: make(chan struct{})}
+	if c == nil {
+		c = &call{}
+	}
+	c.method, c.done = method, make(chan struct{})
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -154,6 +191,10 @@ func (p *proc) call(ctx context.Context, id, method string, params any, notify f
 	if _, dup := p.pending[id]; dup {
 		p.mu.Unlock()
 		return nil, fmt.Errorf("request id %s is already in flight: %w", id, core.ErrInvalid)
+	}
+	if c.pcm != nil {
+		p.pcmCalls.Add(1)
+		defer p.pcmCalls.Add(-1)
 	}
 	p.pending[id] = c
 	p.mu.Unlock()
