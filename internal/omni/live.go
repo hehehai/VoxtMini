@@ -41,7 +41,7 @@ type live struct {
 	ctx    context.Context // Open's: it bounds the whole stream
 	cancel context.CancelFunc
 	conn   *websocket.Conn
-	out    chan []byte // messages for the socket's writer
+	out    chan []byte // immutable PCM for the socket's writer
 
 	// language and bias are the Final's: the model's language hint ("":
 	// it detects) and the context bias.
@@ -49,8 +49,8 @@ type live struct {
 	bias     bias
 
 	mu        sync.Mutex
-	audio     []byte  // everything sent, for the Final
-	queued    int     // bytes of audio in out
+	audio     []byte  // the Final's PCM, less reclaimed pieces
+	queued    int     // bytes in out or being written
 	previewed int     // bytes of audio written to the socket
 	preview   bool    // the socket still takes audio
 	pc        *pieces // a long recording's pieces (pieces.go), nil when the model has none
@@ -169,7 +169,15 @@ func (s *live) Send(pcm []byte) error {
 	if s.finished || s.ended {
 		return &asr.Error{Kind: asr.KindProtocol, Provider: Provider, Detail: "the stream has ended"}
 	}
+	// Grow geometrically; the preview borrows the same copy as the Final.
+	start := len(s.audio)
+	if need := start + len(pcm); need > cap(s.audio) {
+		buf := make([]byte, start, max(asr.BytesPerSecond, 2*cap(s.audio), need))
+		copy(buf, s.audio)
+		s.audio = buf
+	}
 	s.audio = append(s.audio, pcm...)
+	pcm = s.audio[start:]
 	if s.pc != nil {
 		select {
 		case s.pc.wake <- struct{}{}:
@@ -184,11 +192,10 @@ func (s *live) Send(pcm []byte) error {
 		return nil
 	}
 	for len(pcm) > 0 {
-		part := pcm[:min(len(pcm), previewChunk)]
+		part := slices.Clip(pcm[:min(len(pcm), previewChunk)])
 		pcm = pcm[len(part):]
-		msg, _ := json.Marshal(map[string]string{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(part)})
 		select {
-		case s.out <- msg:
+		case s.out <- part:
 			s.queued += len(part)
 		default:
 			s.stopPreview("the preview's queue is full")
@@ -208,10 +215,16 @@ func (s *live) stopPreview(why string) {
 
 // write sends the queued messages in order.
 func (s *live) write() {
+	defer func() {
+		s.mu.Lock()
+		s.out, s.queued = nil, 0 // release queued PCM on a broken socket
+		s.mu.Unlock()
+	}()
+	var msg []byte
 	for {
 		select {
-		case msg := <-s.out:
-			n := audioBytes(msg)
+		case pcm := <-s.out:
+			msg = previewMessage(msg, pcm)
 			if err := s.conn.Write(s.ctx, websocket.MessageText, msg); err != nil {
 				s.mu.Lock()
 				if !s.finished {
@@ -221,8 +234,8 @@ func (s *live) write() {
 				return
 			}
 			s.mu.Lock()
-			s.queued -= n
-			s.previewed += n
+			s.queued -= len(pcm)
+			s.previewed += len(pcm)
 			s.mu.Unlock()
 		case <-s.ctx.Done():
 			return
@@ -230,15 +243,12 @@ func (s *live) write() {
 	}
 }
 
-// audioBytes is the PCM an append message carries.
-func audioBytes(msg []byte) int {
-	var m struct {
-		Audio string `json:"audio"`
-	}
-	if json.Unmarshal(msg, &m) != nil {
-		return 0
-	}
-	return base64.StdEncoding.DecodedLen(len(m.Audio))
+// previewMessage reuses the writer's buffer. Standard base64 never needs
+// escaping inside a JSON string.
+func previewMessage(dst, pcm []byte) []byte {
+	dst = append(dst[:0], `{"audio":"`...)
+	dst = base64.StdEncoding.AppendEncode(dst, pcm)
+	return append(dst, `","type":"input_audio_buffer.append"}`...)
 }
 
 // read turns the socket's segments into partials.
@@ -281,14 +291,13 @@ func (s *live) Finish() error {
 		return nil
 	}
 	s.finished, s.preview = true, false
-	pcm := s.audio
 	s.mu.Unlock()
 	go func() {
 		s.conn.CloseNow()
 		start := time.Now()
 		language := s.language
 		var texts []string
-		done, busy := 0, time.Duration(0)
+		done, startAt, busy := 0, 0, time.Duration(0)
 		if pc := s.pc; pc != nil {
 			select {
 			case pc.wake <- struct{}{}:
@@ -296,19 +305,22 @@ func (s *live) Finish() error {
 			}
 			<-pc.exited
 			s.mu.Lock()
-			done, texts, busy = pc.done, slices.Clone(pc.texts), pc.busy
+			done, startAt, texts, busy = pc.done, pc.start, slices.Clone(pc.texts), pc.busy
 			if pc.language != "" {
 				language = pc.language
 			}
 			s.mu.Unlock()
 		}
+		// The in-flight piece may have compacted audio while we waited.
+		tail := s.audio[startAt:]
+		s.audio = nil
 		text := ""
 		var err error
-		if tail := pcm[done:]; len(tail) > 0 {
+		if len(tail) > 0 {
 			text, language, err = s.a.final(s.ctx, s.l, tail, language, s.bias)
 		}
 		took := time.Since(start)
-		s.logFinal(pcm, done, len(texts), busy, took, err)
+		s.logFinal(len(tail), done, len(texts), busy, took, err)
 		if err != nil {
 			if s.ctx.Err() != nil {
 				err = asr.NetError(s.ctx, Provider, s.ctx.Err())
@@ -317,7 +329,7 @@ func (s *live) Finish() error {
 			return
 		}
 		text = joinParts(append(texts, text))
-		res := asr.Result{Text: text, Lang: language, Duration: asr.Duration(pcm, sampleRate), Model: s.a.spec.ID, Latency: took}
+		res := asr.Result{Text: text, Lang: language, Duration: pcmDuration(done + len(tail)), Model: s.a.spec.ID, Latency: took}
 		s.end(asr.Event{Kind: asr.EventFinal, Text: text, Result: res})
 	}()
 	return nil
@@ -330,11 +342,11 @@ const slowFinal = 5 * time.Second
 // logFinal logs the Final after Stop: the audio, the pieces recognised
 // while it recorded, the rest, and the Mac's memory when it was slow or
 // failed.
-func (s *live) logFinal(pcm []byte, done, pieces int, busy, took time.Duration, err error) {
-	d := func(b []byte) time.Duration { return asr.Duration(b, sampleRate).Round(100 * time.Millisecond) }
-	line := fmt.Sprintf("%s: Final of %v of audio", s.a.spec.ID, d(pcm))
+func (s *live) logFinal(tail, done, pieces int, busy, took time.Duration, err error) {
+	d := func(n int) time.Duration { return pcmDuration(n).Round(100 * time.Millisecond) }
+	line := fmt.Sprintf("%s: Final of %v of audio", s.a.spec.ID, d(done+tail))
 	if pieces > 0 {
-		line += fmt.Sprintf(": %d pieces while it recorded (%v of audio in %v), the rest (%v)", pieces, d(pcm[:done]), busy.Round(100*time.Millisecond), d(pcm[done:]))
+		line += fmt.Sprintf(": %d pieces while it recorded (%v of audio in %v), the rest (%v)", pieces, d(done), busy.Round(100*time.Millisecond), d(tail))
 	}
 	level := "info"
 	switch {

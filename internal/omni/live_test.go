@@ -1,7 +1,9 @@
 package omni
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -93,6 +95,12 @@ func TestLiveBacklog(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "three partials", func() bool { return len(st.Events()) >= 3 })
+	s := st.(*live)
+	eventually(t, "the exact preview length", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.queued == 0 && s.previewed == 30*previewChunk
+	})
 	if err := st.Finish(); err != nil {
 		t.Fatal(err)
 	}
@@ -254,5 +262,80 @@ func TestVADFails(t *testing.T) {
 	}
 	if ferr == nil {
 		t.Error("the broken stream did not fail")
+	}
+}
+
+// A completed piece must not disturb the preview, even if the caller
+// reuses the input and the writer is still behind.
+func TestLiveQueuedPiece(t *testing.T) {
+	s := &live{preview: true, out: make(chan []byte, 2), pc: &pieces{}}
+	pcm := append(bytes.Repeat([]byte{0xff}, previewChunk), 1, 2, 3, 4)
+	want := bytes.Clone(pcm)
+	if err := s.Send(pcm); err != nil {
+		t.Fatal(err)
+	}
+	clear(pcm)
+	s.completePiece(previewChunk)
+	if !bytes.Equal(s.audio, want[previewChunk:]) || s.queued != len(want) || len(s.out) != 2 {
+		t.Fatalf("tail %d, queued %d in %d messages", len(s.audio), s.queued, len(s.out))
+	}
+	var msg []byte
+	for _, part := range [][]byte{want[:previewChunk], want[previewChunk:]} {
+		msg = previewMessage(msg, <-s.out)
+		var event struct {
+			Type  string
+			Audio []byte
+		}
+		if err := json.Unmarshal(msg, &event); err != nil || event.Type != "input_audio_buffer.append" || !bytes.Equal(event.Audio, part) {
+			t.Fatalf("bad preview for %d bytes: %v", len(part), err)
+		}
+	}
+}
+
+func TestLiveQueueLimits(t *testing.T) {
+	a := &ASR{rt: &Runtime{cfg: Config{Log: func(string, string) {}}}}
+	for _, size := range []int{2, maxQueued} {
+		s := &live{a: a, preview: true, out: make(chan []byte, 1+size/previewChunk)}
+		if err := s.Send(make([]byte, size)); err != nil || !s.preview || s.queued != size {
+			t.Fatalf("at limit %d: preview %t, queued %d, err %v", size, s.preview, s.queued, err)
+		}
+		if err := s.Send([]byte{1, 2}); err != nil || s.preview || s.queued != size || len(s.audio) != size+2 {
+			t.Fatalf("over limit %d: preview %t, queued %d, final %d, err %v", size, s.preview, s.queued, len(s.audio), err)
+		}
+	}
+}
+
+// BenchmarkLiveAudio measures Send and the writer's encoding with a drained
+// queue, not socket I/O or inference. Simulate one 30 s piece completing
+// every 30 s from 60 s. PCM-cap is retained capacity before Finish, not
+// peak heap or cumulative allocated bytes (B/op).
+func BenchmarkLiveAudio(b *testing.B) {
+	frame := make([]byte, previewChunk)
+	for _, minutes := range []int{1, 10} {
+		b.Run(itoa(minutes)+"min", func(b *testing.B) {
+			b.ReportAllocs()
+			var retained int
+			for b.Loop() {
+				s := &live{out: make(chan []byte, 1024), preview: true, pc: &pieces{wake: make(chan struct{}, 1)}}
+				var msg []byte
+				for i := 1; i <= minutes*600; i++ {
+					if err := s.Send(frame); err != nil {
+						b.Fatal(err)
+					}
+					pcm := <-s.out
+					msg = previewMessage(msg, pcm)
+					n := len(pcm)
+					s.mu.Lock()
+					s.queued -= n
+					s.previewed += n
+					if i >= 600 && i%300 == 0 {
+						s.completePiece(300 * previewChunk)
+					}
+					s.mu.Unlock()
+				}
+				retained = cap(s.audio)
+			}
+			b.ReportMetric(float64(retained), "PCM-cap")
+		})
 	}
 }
