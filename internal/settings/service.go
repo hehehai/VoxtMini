@@ -86,7 +86,9 @@ func (s *Store) Get() Settings {
 // nothing.
 func (s *Store) Update(ctx context.Context, fn func(*Settings)) error {
 	s.update.Lock()
-	old := s.Get()
+	// Updates replace cur, never mutate it. Readers still get their own
+	// copy; keep the old snapshot for comparison and clone for subscribers.
+	old := s.cur
 	next := clone(old)
 	fn(&next)
 	next = normalize(next)
@@ -107,9 +109,17 @@ func (s *Store) Update(ctx context.Context, fn func(*Settings)) error {
 	s.mu.Unlock()
 	s.update.Unlock()
 	if s.publish != nil {
-		s.publish(Changed{Old: old, New: clone(next)})
+		s.publish(Changed{Old: clone(old), New: clone(next)})
 	}
 	return nil
+}
+
+func cloneValue[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }
 
 // clone copies s deeply (its slices), so callers never share state.
@@ -121,10 +131,9 @@ func clone(s Settings) Settings {
 	s.Models.Params = cloneParams(s.Models.Params)
 	s.Models.LegacyLLMParams = cloneParams(s.Models.LegacyLLMParams)
 	s.Audio.DeviceNames = maps.Clone(s.Audio.DeviceNames)
-	if p := s.Audio.MuteOutput; p != nil {
-		on := *p
-		s.Audio.MuteOutput = &on
-	}
+	s.Audio.MuteOutput = cloneValue(s.Audio.MuteOutput)
+	s.Trigger.AllowURL = cloneValue(s.Trigger.AllowURL)
+	s.MCP.Clients = slices.Clone(s.MCP.Clients)
 	f := &s.Features
 	f.Transcribe.Hotkeys = slices.Clone(f.Transcribe.Hotkeys)
 	f.Translate.Hotkeys = slices.Clone(f.Translate.Hotkeys)

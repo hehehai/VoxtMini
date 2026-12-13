@@ -81,14 +81,8 @@ func cloneProviders(p Providers) Providers {
 	cp := func(l []Provider) []Provider {
 		out := slices.Clone(l)
 		for i := range out {
-			if v := out[i].Temperature; v != nil {
-				x := *v
-				out[i].Temperature = &x
-			}
-			if v := out[i].TopP; v != nil {
-				x := *v
-				out[i].TopP = &x
-			}
+			out[i].Temperature = cloneValue(out[i].Temperature)
+			out[i].TopP = cloneValue(out[i].TopP)
 		}
 		return out
 	}
