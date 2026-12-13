@@ -37,6 +37,13 @@ func (l *limiter) do(x float64) float64 {
 	return x * l.g
 }
 
+func output(dst []byte, samples int) []byte {
+	if cap(dst) < samples*2 {
+		return make([]byte, samples*2)
+	}
+	return dst[:samples*2]
+}
+
 func sample(pcm []byte, i int) float64 {
 	return float64(int16(binary.LittleEndian.Uint16(pcm[i*2:])))
 }
@@ -243,10 +250,16 @@ func NewLeveler(rate int, p Params, vp vad.Params) *Leveler {
 // Process measures chunk (PCM16 mono; an odd last byte is dropped), then
 // returns it turned up or down and limited, as a new slice.
 func (l *Leveler) Process(chunk []byte) []byte {
+	return l.ProcessInto([]byte{}, chunk)
+}
+
+// ProcessInto is Process reusing dst when it has room. dst and chunk must
+// be disjoint or start at the same byte: measurement precedes all writes.
+func (l *Leveler) ProcessInto(dst, chunk []byte) []byte {
 	l.measure(chunk)
 	fast := !l.started && l.n >= minSpeechFrames
 	n := len(chunk) / 2
-	out := make([]byte, n*2)
+	out := output(dst, n)
 	for i := range n {
 		c := l.rise
 		switch {

@@ -42,6 +42,9 @@ func (r *run) feed(st asr.Stream) chan streamEnd {
 		// here, not on the session's loop (the recording waits meanwhile).
 		gate, closeGate := r.gate()
 		defer closeGate()
+		// Send consumes its input before returning. Both stages can
+		// share one buffer, never the recording the history keeps.
+		var scratch []byte
 		off, sent := 0, 0
 		for {
 			chunk, closed, err := r.pcm.next(r.ctx, off)
@@ -50,10 +53,10 @@ func (r *run) feed(st asr.Stream) chan streamEnd {
 			}
 			if len(chunk) > 0 {
 				off += len(chunk)
-				// The recording is kept as it came; the stages make copies.
 				raw := chunk
 				if hp != nil {
-					chunk = hp.Process(chunk)
+					scratch = hp.ProcessInto(scratch, chunk)
+					chunk = scratch
 				}
 				if gate != nil {
 					if hp != nil {
@@ -65,7 +68,8 @@ func (r *run) feed(st asr.Stream) chan streamEnd {
 					continue
 				}
 				if lev != nil {
-					chunk = lev.Process(chunk)
+					scratch = lev.ProcessInto(scratch, chunk)
+					chunk = scratch
 				}
 				if err := st.Send(chunk); err != nil {
 					sendErr <- err

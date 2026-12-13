@@ -358,3 +358,60 @@ func TestProcessFilePrivateBuffer(t *testing.T) {
 		}
 	}
 }
+
+// A single stream buffer must match fresh outputs even when the gate
+// opens with a larger pre-roll and the leveler then runs in place.
+func TestProcessInto(t *testing.T) {
+	voice := sine(sec(0.4), 220, -36, 0)
+	loud := sine(sec(0.2), 120, -1, 0)
+	original := toPCM(pad(append(voice, loud...), 0.5, 0.1))
+	for _, tc := range []struct {
+		name     string
+		hp, gate bool
+	}{{"level", false, false}, {"both", true, false}, {"gated", true, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, refH := NewHighPass(rate, 0), NewHighPass(rate, 0)
+			g, refG := vad.NewGate(rate, vad.Params{}), vad.NewGate(rate, vad.Params{})
+			l, refL := NewLeveler(rate, Params{}, vad.Params{}), NewLeveler(rate, Params{}, vad.Params{})
+			pcm := bytes.Clone(original)
+			var scratch []byte
+			sizes := [...]int{638, 3200, 641, 1, 3200, 512}
+			for i, off := 0, 0; off < len(pcm); i++ {
+				end := min(len(pcm), off+sizes[i%len(sizes)])
+				raw, refRaw := pcm[off:end], original[off:end]
+				off = end
+				prev := scratch
+				got, want := raw, refRaw
+				if tc.hp {
+					want = refH.Process(want)
+					scratch = h.ProcessInto(scratch, raw)
+					got = scratch
+					if !bytes.Equal(got, want) || h.Clipped != refH.Clipped {
+						t.Fatalf("chunk %d: high-pass differs", i)
+					}
+				}
+				if tc.gate {
+					g.Hear(raw)
+					refG.Hear(refRaw)
+					got, want = g.Push(got), refG.Push(want)
+				}
+				if len(want) == 0 && len(got) == 0 {
+					continue
+				}
+				scratch = l.ProcessInto(scratch, got)
+				if !bytes.Equal(scratch, refL.Process(want)) || l.Report() != refL.Report() {
+					t.Fatalf("chunk %d: level or report differs", i)
+				}
+				if n := len(scratch); n > 0 && cap(prev) >= n && &scratch[0] != &prev[:n][0] {
+					t.Fatalf("chunk %d: buffer not reused", i)
+				}
+			}
+			if !bytes.Equal(pcm, original) {
+				t.Fatal("recording changed")
+			}
+			if l.Report().Limited == 0 {
+				t.Fatalf("limiter not exercised: %+v", l.Report())
+			}
+		})
+	}
+}
