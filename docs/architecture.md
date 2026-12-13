@@ -16,8 +16,9 @@ github.com/hehehai/VoxtMini
 │   ├── store/            persistence contract: Documents, History, Dictionary
 │   │   └── sqlitestore/  SQLite (MyGo plugin): migrations, backup, FTS5 trigram, maintenance
 │   ├── helper/           supervisor of voxtmini-helper: handshake, restarts, stderr to the log, call traces
-│   │   ├── proto/        the helper protocol's wire types (leaf); fixtures in helper/Fixtures/
+│   │   ├── proto/        the helper protocol's wire types (over envelope); fixtures in helper/Fixtures/
 │   │   └── helpertest/   a fake helper for tests (the test binary re-runs itself); cmd/fakehelper
+│   ├── envelope/         shared JSON message shape and codec; the two protocols keep their own errors (leaf)
 │   ├── procio/           the stdio children's plumbing (helper, llmrt): protocol lines, stderr log, last lines
 │   ├── i18n/             T / N / X keyed by English source; locales/*.json; dates              (leaf)
 │   ├── icons/            Solar icons (names.txt → solar_gen.go)
@@ -99,7 +100,7 @@ github.com/hehehai/VoxtMini
 │   │   │                 goroutine), Open (local.Chat: llm.Client over it, warmed up), the curated
 │   │   │                 models' generation settings (models.go), Hy-MT2's own prompt (hymt.go),
 │   │   │                 the VOXTMINI_DEV_LLM hook (dev.go)
-│   │   ├── wire/         llm protocol 1's wire types (leaf); fixtures in llm/Fixtures/
+│   │   ├── wire/         llm protocol 1's wire types (over envelope); fixtures in llm/Fixtures/
 │   │   └── llmrttest/    a fake voxtmini-llm for tests (the test binary re-runs itself)
 │   ├── session/          the one owner of a voice session: the state machine (reading →
 │   │                     recording → recognizing → composing → delivering → done/cancelled/
