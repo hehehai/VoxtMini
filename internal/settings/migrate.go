@@ -30,7 +30,7 @@ func Migrate(data []byte) (Settings, error) {
 	if s.Version < 5 {
 		// Version 5: Prompt is the whole task prompt, no longer rules
 		// added to it; session.MergeRules makes one of the rules.
-		for _, f := range []*Feature{&s.Features.Transcribe.Feature, &s.Features.Translate.Feature, &s.Features.Rewrite.Feature} {
+		for _, f := range s.Features.all() {
 			if f.Rules == "" {
 				f.Rules, f.Prompt = f.Prompt, ""
 			}
@@ -38,7 +38,6 @@ func Migrate(data []byte) (Settings, error) {
 	}
 	migrateSoundPreset(&s.Audio)
 	dropRemovedProviders(&s)
-	s.Version = Version
 	return normalize(s), nil
 }
 

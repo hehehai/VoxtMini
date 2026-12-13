@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -64,6 +65,9 @@ type Provider struct {
 	CredentialRef string `json:"credentialRef,omitempty"`
 }
 
+// PresetID is the preset used by this setup, defaulting to its own ID.
+func (p *Provider) PresetID() string { return cmp.Or(p.Preset, p.ID) }
+
 // RemotePrefix starts a Feature's ASR or LLM when it names a remote
 // service: "remote:<Provider.ID>".
 const RemotePrefix = "remote:"
@@ -98,14 +102,10 @@ var removedLLMPresets = []string{"codex"}
 // marks go. Their Keychain items stay; nothing reads them.
 func dropRemovedProviders(s *Settings) {
 	s.Providers.LLM = slices.DeleteFunc(s.Providers.LLM, func(p Provider) bool {
-		preset := p.Preset
-		if preset == "" {
-			preset = p.ID
-		}
-		if !slices.Contains(removedLLMPresets, preset) {
+		if !slices.Contains(removedLLMPresets, p.PresetID()) {
 			return false
 		}
-		for _, f := range []*Feature{&s.Features.Transcribe.Feature, &s.Features.Translate.Feature, &s.Features.Rewrite.Feature} {
+		for _, f := range s.Features.all() {
 			if id, ok := IsRemote(f.LLM); ok && id == p.ID {
 				f.LLM = ""
 			}
