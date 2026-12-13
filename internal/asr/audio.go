@@ -115,9 +115,9 @@ func (r *Rechunk) Add(pcm []byte) [][]byte {
 	r.buf = append(r.buf, pcm...)
 	var out [][]byte
 	for r.Size > 0 && len(r.buf) >= r.Size {
-		f := make([]byte, r.Size)
-		copy(f, r.buf)
-		out = append(out, f)
+		// Transfer each frame to the caller. Limit its capacity so an
+		// append can't overwrite the next frame or the remaining audio.
+		out = append(out, r.buf[:r.Size:r.Size])
 		r.buf = r.buf[r.Size:]
 	}
 	return out
