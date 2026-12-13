@@ -192,6 +192,9 @@ type History interface {
 	// without removing anything.
 	Prune(ctx context.Context, r Retention) (int, error)
 	CountPrune(ctx context.Context, r Retention) (int, error)
+	// AudioNames returns the nonempty recording names, one per entry in
+	// List order, without loading the entries' texts or checking the files.
+	AudioNames(ctx context.Context) ([]string, error)
 	// DeleteAudio removes every entry's recording and keeps the entries
 	// (their Audio becomes ""), and reports how many entries had one.
 	DeleteAudio(ctx context.Context) (int, error)

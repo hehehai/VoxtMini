@@ -2,6 +2,7 @@ package sqlitestore
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +38,35 @@ func BenchmarkList(b *testing.B) {
 		for b.Loop() {
 			if es, err := s.History().List(ctx, store.HistoryQuery{Limit: 50}); err != nil || len(es) != 50 {
 				b.Fatalf("got %d entries: %v", len(es), err)
+			}
+		}
+	})
+}
+
+// Compare the old and new inventory reads on the same recorded sessions.
+func BenchmarkRecordingInventory(b *testing.B) {
+	h := openTest(b, b.TempDir()).History()
+	const n = 500
+	text := strings.Repeat("example ", 256)
+	for i := range n {
+		id := strconv.Itoa(i)
+		e := entry(id, store.KindTranscribe, time.Unix(int64(i), 0), text, text)
+		e.Audio = id + ".wav"
+		if err := h.Put(ctx, e); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.Run("ListWithAudio", func(b *testing.B) {
+		for b.Loop() {
+			if es, err := h.List(ctx, store.HistoryQuery{WithAudio: true}); err != nil || len(es) != n {
+				b.Fatalf("got %d entries: %v", len(es), err)
+			}
+		}
+	})
+	b.Run("AudioNames", func(b *testing.B) {
+		for b.Loop() {
+			if names, err := h.AudioNames(ctx); err != nil || len(names) != n {
+				b.Fatalf("got %d names: %v", len(names), err)
 			}
 		}
 	})

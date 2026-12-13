@@ -214,6 +214,11 @@ func (r *historyRepo) List(ctx context.Context, q store.HistoryQuery) ([]store.E
 	return queryList(ctx, r.db, "history", scanEntry, sql, args...)
 }
 
+func (r *historyRepo) AudioNames(ctx context.Context) ([]string, error) {
+	const sql = `SELECT audio FROM history WHERE audio != '' ORDER BY created_at DESC, id DESC`
+	return queryList(ctx, r.db, "history", func(row []any) string { return asString(row[0]) }, sql)
+}
+
 // Delete removes the row, then the audio file (a missing file is fine).
 func (r *historyRepo) Delete(ctx context.Context, id string) error {
 	rows, err := r.db.Query(ctx, `DELETE FROM history WHERE id = ? RETURNING audio`, id)

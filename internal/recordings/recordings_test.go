@@ -122,6 +122,25 @@ func TestMove(t *testing.T) {
 	}
 }
 
+// On a move back to the default folder, some files may already be there:
+// fallback recordings, and sessions saved in the new folder after commit.
+func TestMoveBackKeepsRecordingsAtDestination(t *testing.T) {
+	h := openHistory(t, 2)
+	def := h.DefaultAudioDir()
+	h.SetAudioDir(t.TempDir()) // e0.wav is still in def
+	commit := func() error {
+		h.SetAudioDir("")
+		put(t, h, def, "late.wav", "RIFF late")
+		return h.Put(ctx, store.Entry{ID: "late", Kind: store.KindRewrite, CreatedAt: time.Now(), Audio: "late.wav"})
+	}
+	if _, err := Move(ctx, h, def, commit, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := files(t, def); !slices.Equal(got, []string{"e0.wav", "late.wav"}) {
+		t.Errorf("recordings left at destination: %v", got)
+	}
+}
+
 // TestMoveFails: a failed copy partway, a cancel, a failed commit and a
 // file in the way each leave the recordings where they were, in use, and
 // no copy behind.
