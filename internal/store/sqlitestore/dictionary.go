@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +17,27 @@ import (
 // dictionaryRepo stores the user's terms (dictionary_terms: migration
 // 001; category, group_id, uses, last_used_at 006) and their categories
 // (dictionary_categories, 006).
-type dictionaryRepo struct{ db *sqlite.DB }
+type dictionaryRepo struct {
+	db *sqlite.DB
+
+	// Sessions read all terms, often changing only usage between reads.
+	// Serialize that snapshot and the writes that affect it together,
+	// including the SQL, with the same cancellable wait as the plugin.
+	gate    chan struct{}
+	all     []store.Term
+	version int64
+}
+
+func (r *dictionaryRepo) lock(ctx context.Context) error {
+	select {
+	case r.gate <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (r *dictionaryRepo) unlock() { <-r.gate }
 
 const termColumns = `id, term, aliases, note, enabled, created_at, updated_at, category, group_id, uses, last_used_at`
 
@@ -44,6 +65,11 @@ func (r *dictionaryRepo) Put(ctx context.Context, t store.Term) error {
 	if t.UpdatedAt.IsZero() {
 		t.UpdatedAt = t.CreatedAt
 	}
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
+	defer r.unlock()
+	r.all = nil
 	// A stored term keeps its uses: only RecordUses counts them.
 	_, err = r.db.Execute(ctx, `INSERT INTO dictionary_terms (`+termColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET term = excluded.term, aliases = excluded.aliases, note = excluded.note,
@@ -80,16 +106,70 @@ func (r *dictionaryRepo) Get(ctx context.Context, id string) (store.Term, error)
 }
 
 func (r *dictionaryRepo) List(ctx context.Context, search string) ([]store.Term, error) {
-	sql, args := `SELECT `+termColumns+` FROM dictionary_terms`, []any(nil)
+	const selectTerms = `SELECT ` + termColumns + ` FROM dictionary_terms`
+	const order = ` ORDER BY term COLLATE NOCASE, id`
 	if s := strings.TrimSpace(search); s != "" {
 		p := likePattern(s)
-		sql += ` WHERE term LIKE ? ESCAPE '\' OR aliases LIKE ? ESCAPE '\' OR note LIKE ? ESCAPE '\'`
-		args = []any{p, p, p}
+		const filter = ` WHERE term LIKE ? ESCAPE '\' OR aliases LIKE ? ESCAPE '\' OR note LIKE ? ESCAPE '\'`
+		return queryList(ctx, r.db, "terms", scanTerm, selectTerms+filter+order, p, p, p)
 	}
-	return queryList(ctx, r.db, "terms", scanTerm, sql+` ORDER BY term COLLATE NOCASE, id`, args...)
+	if err := r.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer r.unlock()
+	// data_version detects commits on *other* connections. Read before
+	// loading: a concurrent external commit can at worst cost a reload.
+	rows, err := r.db.Query(ctx, `PRAGMA data_version`)
+	if err != nil {
+		return nil, wrap("terms", err)
+	}
+	if len(rows.Values) != 1 { // an SQLite build without this pragma
+		r.all = nil
+		return queryList(ctx, r.db, "terms", scanTerm, selectTerms+order)
+	}
+	version := asInt(rows.Values[0][0])
+	if r.all == nil || r.version != version {
+		r.all = nil
+		terms, err := queryList(ctx, r.db, "terms", scanTerm, selectTerms+order)
+		if err != nil || !cacheableTerms(terms) {
+			return terms, err
+		}
+		r.all, r.version = terms, version
+	}
+	// As with a fresh query, callers own both the terms and their aliases.
+	out := slices.Clone(r.all)
+	for i := range out {
+		out[i].Aliases = slices.Clone(out[i].Aliases)
+	}
+	return out, nil
+}
+
+// Keep at most 20K term structs and 5 MiB of strings and alias slices.
+// The limits only affect retention, never which terms List returns.
+func cacheableTerms(terms []store.Term) bool {
+	if len(terms) > 20000 {
+		return false
+	}
+	budget := 5 << 20
+	for i := range terms {
+		t := &terms[i]
+		budget -= len(t.ID) + len(t.Term) + len(t.Note) + len(t.Category) + len(t.Group) + 16*cap(t.Aliases)
+		for _, a := range t.Aliases {
+			budget -= len(a)
+		}
+		if budget < 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (r *dictionaryRepo) Delete(ctx context.Context, id string) error {
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
+	defer r.unlock()
+	r.all = nil
 	res, err := r.db.Execute(ctx, `DELETE FROM dictionary_terms WHERE id = ?`, id)
 	if err != nil {
 		return wrap("term "+id, err)
@@ -114,8 +194,28 @@ func (r *dictionaryRepo) RecordUses(ctx context.Context, ids []string, at time.T
 	if len(stmts) == 0 {
 		return nil
 	}
-	_, err := r.db.Transaction(ctx, stmts)
-	return wrap("term uses", err)
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
+	defer r.unlock()
+	if _, err := r.db.Transaction(ctx, stmts); err != nil {
+		r.all = nil
+		return wrap("term uses", err)
+	}
+	// Mirror the committed batch once per known ID, at SQLite precision.
+	last := untilTime(at.UnixMilli())
+	for i := range r.all {
+		t := &r.all[i]
+		if seen[t.ID] {
+			if t.Uses == math.MaxInt || t.Uses < 0 { // SQLite promotes overflowing sums to REAL.
+				r.all = nil
+				break
+			}
+			t.Uses++
+			t.LastUsed = last
+		}
+	}
+	return nil
 }
 
 func (r *dictionaryRepo) Categories(ctx context.Context) ([]store.Category, error) {
@@ -142,6 +242,11 @@ ON CONFLICT(id) DO UPDATE SET name = excluded.name`, c.ID, c.Name, c.CreatedAt.U
 }
 
 func (r *dictionaryRepo) DeleteCategory(ctx context.Context, id string) error {
+	if err := r.lock(ctx); err != nil {
+		return err
+	}
+	defer r.unlock()
+	r.all = nil
 	res, err := r.db.Transaction(ctx, []sqlite.Statement{
 		{SQL: `UPDATE dictionary_terms SET category = '' WHERE category = ?`, Args: []any{id}},
 		{SQL: `DELETE FROM dictionary_categories WHERE id = ?`, Args: []any{id}},

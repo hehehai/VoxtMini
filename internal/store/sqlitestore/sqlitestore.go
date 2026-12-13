@@ -177,7 +177,7 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	s := &Store{db: db, dir: dir, path: path}
 	s.documents = &documentRepo{db: db}
 	s.history = &historyRepo{db: db, dir: filepath.Join(dir, audioDir)}
-	s.dictionary = &dictionaryRepo{db: db}
+	s.dictionary = &dictionaryRepo{db: db, gate: make(chan struct{}, 1)}
 	s.mcpCalls = &mcpCallRepo{db: db}
 	return s, nil
 }
@@ -254,7 +254,13 @@ func (s *Store) Dictionary() store.Dictionary { return s.dictionary }
 func (s *Store) MCPCalls() store.MCPCalls     { return s.mcpCalls }
 
 // Close closes the database; operations in flight are cancelled.
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	err := s.db.Close()
+	s.dictionary.lock(context.Background())
+	s.dictionary.all = nil
+	s.dictionary.unlock()
+	return err
+}
 
 // --- value helpers ----------------------------------------------------
 
