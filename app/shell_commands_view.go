@@ -138,7 +138,7 @@ func (a *app) shortcutSheet() {
 	c := ui.Current()
 	sheetSig := bindSig(a, &a.sheetOpen)
 	modal(sheetSig, func() {
-		t := c.Theme()
+		t := curTheme(c)
 		k := tok(t)
 		size := c.Size()
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
