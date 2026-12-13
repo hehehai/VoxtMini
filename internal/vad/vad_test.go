@@ -554,3 +554,31 @@ func TestGateHear(t *testing.T) {
 		t.Errorf("open %v heard %v dropped %v", g.Open(), g.Heard(), dur(g.Dropped()/2))
 	}
 }
+
+func BenchmarkGate10Min(b *testing.B) {
+	pcm := tenMinutes(b)
+	b.SetBytes(int64(len(pcm)))
+	b.ReportAllocs()
+	for b.Loop() {
+		g := NewGate(rate, Params{})
+		for chunk := range slices.Chunk(pcm, 3200) {
+			g.Hear(chunk)
+			g.Push(chunk)
+		}
+	}
+}
+
+func TestGateLateSpeech(t *testing.T) {
+	g := NewGate(rate, Params{MaxHoldMS: 500})
+	silent := make([]byte, sec(1)*2)
+	g.Hear(silent)
+	g.Push(silent)
+	if !g.Open() || g.Heard() {
+		t.Fatal("expected a MaxHold opening without speech")
+	}
+	dropped := g.Dropped()
+	g.Hear(bytes.Repeat([]byte{0, 32}, len(silent)/2))
+	if out := g.Push(silent); !g.Heard() || g.Dropped() != dropped || !bytes.Equal(out, silent) {
+		t.Fatal("late speech should set Heard without cutting the stream again")
+	}
+}

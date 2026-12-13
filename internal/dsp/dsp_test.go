@@ -337,3 +337,24 @@ func TestTenMinutesFast(t *testing.T) {
 		t.Errorf("slow: file %v, stream %v", file, str)
 	}
 }
+
+func BenchmarkProcessFile10Min(b *testing.B) {
+	sample := toPCM(loadSample(b))
+	pcm := bytes.Repeat(sample, sec(600)*2/len(sample)+1)[:sec(600)*2]
+	b.SetBytes(int64(len(pcm)))
+	b.ReportAllocs()
+	for b.Loop() {
+		ProcessFile(pcm, rate, Params{}, vad.Params{})
+	}
+}
+
+func TestProcessFilePrivateBuffer(t *testing.T) {
+	original := append(toPCM(sine(sec(1), 220, -5, 0)), 0xff)
+	for _, p := range []Params{{}, {HighPassOff: true}, {LevelOff: true}, {HighPassOff: true, LevelOff: true}} {
+		pcm := bytes.Clone(original)
+		out := ProcessFile(pcm, rate, p, vad.Params{}).PCM
+		if !bytes.Equal(pcm, original) || len(out) != len(pcm)-1 || &out[0] == &pcm[0] {
+			t.Errorf("%+v: changed input, kept odd byte or reused caller's buffer", p)
+		}
+	}
+}

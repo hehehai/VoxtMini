@@ -54,14 +54,13 @@ func FromSegments(segs []Segment, samples int, energy Analysis) Analysis {
 // modelOnset finds where speech starts in a model's probabilities: the
 // first run of chunks at or over the threshold that lasts OnsetMS.
 type modelOnset struct {
-	s       ModelStream
-	chunk   int // samples
-	onsetN  int // chunks
-	pos     int // chunks seen
-	run     int
-	first   int // the onset in samples, -1 before any
-	err     error
-	stopped bool // the onset was found: no more feeding
+	s      ModelStream
+	chunk  int // samples
+	onsetN int // chunks
+	pos    int // chunks seen
+	run    int
+	first  int // the onset in samples, -1 before any
+	err    error
 }
 
 func newModelOnset(s ModelStream, rate int, p Params) *modelOnset {
@@ -71,34 +70,30 @@ func newModelOnset(s ModelStream, rate int, p Params) *modelOnset {
 	return &modelOnset{s: s, chunk: chunk, onsetN: n, first: -1}
 }
 
-// feed gives the model pcm; false once it failed (the gate falls back to
-// energy).
-func (m *modelOnset) feed(pcm []byte) bool {
-	if m.err != nil {
-		return false
-	}
-	if m.stopped {
-		return true
+// feed gives the model pcm until the onset or a failure (the gate falls
+// back to energy).
+func (m *modelOnset) feed(pcm []byte) {
+	if m.err != nil || m.first >= 0 {
+		return
 	}
 	probs, err := m.s.Feed(pcm)
 	if err != nil {
 		m.err = err
-		return false
+		return
 	}
 	thr := m.s.Threshold()
 	for _, p := range probs {
+		m.pos++
 		if p >= thr {
 			m.run++
-			if m.run >= m.onsetN && m.first < 0 {
-				m.first = (m.pos - m.run + 1) * m.chunk
-				m.stopped = true
+			if m.run >= m.onsetN {
+				m.first = (m.pos - m.run) * m.chunk
+				return
 			}
 		} else {
 			m.run = 0
 		}
-		m.pos++
 	}
-	return true
 }
 
 // ModelTimeout bounds one exchange with a model's stream.
