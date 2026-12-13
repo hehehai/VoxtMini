@@ -122,7 +122,13 @@ func (m *Manager) Import(ctx context.Context, backup bool) (n int, bytes int64, 
 			bytes += r.Linked + r.Copied
 		}
 	}
-	m.Refresh()
+	// Already handled refs produce no results on subsequent launches.
+	// Only rescan if Import tried something: even "present" can restore a
+	// claim, and an error can leave a partial import. The app still does
+	// a full Refresh after discovering the other apps.
+	if len(res) != 0 || err != nil {
+		m.Refresh()
+	}
 	return n, bytes, err
 }
 

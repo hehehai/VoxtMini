@@ -95,13 +95,13 @@ func main() {
 		return
 	}
 	h := newHelperHost(resources, logDir)         // helperlink.go
-	a := newApp(lib, h)                           // app.go
+	a := newAppWithLogs(lib, h, logDir)           // app.go
 	a.dataHome = home                             // settings_storage.go
 	a.cacheDir = cacheDir                         // integrations_link.go
 	a.resourcesDir = resources                    // integrations_link.go
 	a.openIcons(cacheDir)                         // appicons.go
 	a.muteJournal = outputJournal(home, cacheDir) // mute_link.go
-	a.connectShell(logDir, crash)                 // shell.go
+	a.connectShell(crash)                         // shell.go
 	a.tellRenamed(renamed)                        // identity.go: what moved from the old folders
 	a.tellCrash(crash)                            // crash_report.go: the last run crashed
 	logIgnoredOverrides()                         // dev_overrides.go

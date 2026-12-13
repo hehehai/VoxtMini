@@ -113,7 +113,6 @@ func newShellState() shellState {
 		setRouter:    ui.NewRouter("/general"),
 		lastSettings: "general",
 		logsHeight:   220,
-		prefs:        settings.Defaults(),
 	}
 }
 
@@ -123,9 +122,8 @@ const logsRedraw = 100 * time.Millisecond
 
 // openShell wires the shell to the library: its bus, the settings it
 // keeps in the database, and the notification centre, which keeps info
-// and warnings there too (document "notifications"). Logs stay in memory
-// until main's wiring (connectShell) adds the files.
-func (a *app) openShell(lib *library) {
+// and warnings there too (document "notifications").
+func (a *app) openShell(lib *library, logDir string) {
 	a.bus = lib.bus
 	a.router.Transition = ui.PageFade
 	a.settings = lib.settings
@@ -136,7 +134,8 @@ func (a *app) openShell(lib *library) {
 	}
 	a.notes = notes
 	a.notices, _ = notes.List(context.Background())
-	a.logs = logs.New(logs.Options{Bus: a.bus})
+	a.logDir = logDir // Settings → Storage, Diagnostics
+	a.logs = logs.New(logs.Options{Dir: logDir, Bus: a.bus})
 
 	core.On(a.bus, func(ev core.NotificationPosted) {
 		a.post(func() { a.noticePosted(ev.Notification) })
@@ -161,14 +160,9 @@ func (a *app) openShell(lib *library) {
 	a.applyLocale()
 }
 
-// connectShell adds what only the real app has: log files in logDir (the
-// Go log package writes there too), the app's version, the system
-// language and deep links. main calls it before App.Run.
-func (a *app) connectShell(logDir string, crash *crashlog.Run) {
-	a.logDir = logDir // Settings → Storage, Diagnostics
-	if logDir != "" {
-		a.logs.Close()
-		a.logs = logs.New(logs.Options{Dir: logDir, Bus: a.bus})
+// connectShell routes Go's log lines and deep links to the app before App.Run.
+func (a *app) connectShell(crash *crashlog.Run) {
+	if a.logDir != "" {
 		log.SetOutput(io.MultiWriter(consoleOut(crash), a.logs.Writer("app"))) // crash_report.go
 	}
 	mygo.App.OnOpenURL(func(u string) { a.post(func() { a.openURL(u) }) })
@@ -229,8 +223,7 @@ func (a *app) openWindow() {
 	a.version = mygo.App.Version()
 	a.systemLocale = systemLanguage() // settings_locale.go
 	a.hasMenu = true
-	a.applyLocale() // the system's language, unless the settings name one
-	a.buildMenu()
+	a.applyLocale() // also builds the native menu for the first time
 	a.winAway = startHidden(mygo.App.WasOpenedAtLogin(), a.prefs.General)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "VoxtMini",

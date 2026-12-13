@@ -94,7 +94,12 @@ type app struct {
 	integrationsState
 }
 
+// newApp keeps logs in memory for tests, smoke runs and screenshots.
 func newApp(lib *library, h *helperHost) *app {
+	return newAppWithLogs(lib, h, "")
+}
+
+func newAppWithLogs(lib *library, h *helperHost, logDir string) *app {
 	a := &app{
 		lib:        lib,
 		rev:        ui.NewSignal[uint64](0),
@@ -105,7 +110,7 @@ func newApp(lib *library, h *helperHost) *app {
 	}
 	a.connectEvents() // events.go: who hears of sessions and the history
 	a.helperLink.host = h
-	a.openShell(lib)
+	a.openShell(lib, logDir)
 	a.openPermissions()
 	a.openFamily()          // family.go: before the models, whose library is the family's
 	a.openModels()          // models_page.go

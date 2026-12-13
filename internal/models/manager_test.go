@@ -424,3 +424,24 @@ func TestDeletedBy(t *testing.T) {
 		t.Errorf("forgot who deleted it: %+v", s)
 	}
 }
+
+// A real import needs its statuses before the first-run migration; a
+// repeat with no refs to handle must not trigger another catalog refresh.
+func TestImportRefresh(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	changes := 0
+	e := newEnv(t, testCatalog(), Options{OnChange: func() { changes++ }})
+	source := *e.fx
+	source.Hub = source.Legacy
+	source.Install(repoSpeech)
+	e.fx.Install(repoVAD) // already in the destination
+	for _, want := range []int{1, 0} {
+		n, _, err := e.m.Import(ctxT(t), false)
+		if err != nil || n != want {
+			t.Fatalf("import: got %d, %v; want %d", n, err, want)
+		}
+		if changes != 1 || !e.m.Installed("asr") || !e.m.Installed("vad") {
+			t.Fatalf("changes %d, statuses: %+v %+v", changes, e.m.Status("asr"), e.m.Status("vad"))
+		}
+	}
+}

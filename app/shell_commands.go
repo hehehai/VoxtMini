@@ -138,10 +138,10 @@ func (a *app) openShortcutSheet() {
 // language switch calls it again. Items with shortcuts open what the
 // window's own shortcuts open (see shortcuts).
 func (a *app) buildMenu() {
-	a.menuLocale = i18n.Locale()
 	if !a.hasMenu {
 		return
 	}
+	a.menuLocale = i18n.Locale()
 	act := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { a.post(fn) }
 	}
