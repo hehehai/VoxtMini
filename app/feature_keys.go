@@ -134,14 +134,8 @@ func keyOptions(cur string, off bool) (opts []string, byLabel map[string]string)
 // copy.
 func (a *app) setHotkeys(feature string, resync bool, fn func(hs []settings.Hotkey) []settings.Hotkey) {
 	a.updateSettings(func(s *settings.Settings) {
-		hs := &s.Features.Transcribe.Hotkeys
-		switch feature {
-		case hotkey.Translate:
-			hs = &s.Features.Translate.Hotkeys
-		case hotkey.Rewrite:
-			hs = &s.Features.Rewrite.Hotkeys
-		}
-		*hs = fn(slices.Clone(*hs))
+		f := featureSettings(s, feature)
+		f.Hotkeys = fn(slices.Clone(f.Hotkeys))
 	})
 	u := a.fui(feature)
 	if resync {

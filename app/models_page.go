@@ -116,7 +116,7 @@ func (a *app) openModels() {
 // readModelStatus copies the statuses (memory only), and says which
 // models were installed since the last copy.
 func (a *app) readModelStatus() (installed []string) {
-	next := map[string]models.Status{}
+	next := make(map[string]models.Status, len(a.modelStatus))
 	for _, m := range models.Catalog() {
 		s := a.models.Status(m.ID)
 		if s.Installed && a.modelStatus != nil && !a.modelStatus[m.ID].Installed {
@@ -202,25 +202,24 @@ func (a *app) featureModel(kind local.Kind, feature string) (local.Model, bool) 
 
 // featureOf is a feature's part of the settings (hotkey.Transcribe…).
 func featureOf(s settings.Settings, feature string) settings.Feature {
+	return *featureSettings(&s, feature)
+}
+
+// featureSettings is the shared part edited by a feature page.
+func featureSettings(s *settings.Settings, feature string) *settings.Feature {
 	switch feature {
 	case hotkey.Translate:
-		return s.Features.Translate.Feature
+		return &s.Features.Translate.Feature
 	case hotkey.Rewrite:
-		return s.Features.Rewrite.Feature
+		return &s.Features.Rewrite.Feature
 	}
-	return s.Features.Transcribe.Feature
+	return &s.Features.Transcribe.Feature
 }
 
 // setFeatureModel sets the model of kind a feature uses ("": the first
 // installed).
 func setFeatureModel(s *settings.Settings, kind local.Kind, feature, id string) {
-	f := &s.Features.Transcribe.Feature
-	switch feature {
-	case hotkey.Translate:
-		f = &s.Features.Translate.Feature
-	case hotkey.Rewrite:
-		f = &s.Features.Rewrite.Feature
-	}
+	f := featureSettings(s, feature)
 	if kind == local.ASR {
 		f.ASR = id
 	} else {
