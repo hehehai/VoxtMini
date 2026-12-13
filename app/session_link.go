@@ -11,10 +11,10 @@ package main
 // answer records the next instruction for it.
 //
 // The manager runs sessions on goroutines; its snapshots come back
-// through a.post (sessionChanged), newest revision wins. Starting a
-// session checks on the main thread what can be checked without I/O (the
-// helper, a speech model), so that a missing model shows a notice
-// instead of switching the microphone on.
+// through postSession, newest revision wins. Starting a session checks
+// on the main thread what can be checked without I/O (the helper, a
+// speech model), so that a missing model shows a notice instead of
+// switching the microphone on.
 
 import (
 	"context"
@@ -154,7 +154,7 @@ func (a *app) openSessions() {
 		Scene:    a.sceneConfig(), // appenhance.go
 		Self:     os.Getpid(),
 		Activate: func(pid int) bool { ok, _ := activateTarget(pid); return ok },
-		OnChange: func(s session.Snapshot) { a.post(func() { a.sessionChanged(s) }) },
+		OnChange: a.postSession,
 		Log: func(level, msg string) {
 			logs.Append(core.LogEntry{Time: time.Now(), Level: core.Severity(level), Source: sessionSource, Message: msg})
 		},
@@ -230,13 +230,17 @@ func (m modelClient) Prefill(ctx context.Context, req llm.Request) error {
 	return nil
 }
 
+func (a *app) postSession(s session.Snapshot) {
+	a.dispatch(func() { a.sessionChanged(s) })
+}
+
 // sessionChanged takes a session's snapshot (the newest wins) and
 // updates the overlay, the shortcuts and the menu bar.
 func (a *app) sessionChanged(s session.Snapshot) {
 	if s.Rev <= a.sess.Rev {
 		return
 	}
-	was := a.sess
+	was, mic := a.sess, a.perms.mic
 	a.sess = s
 	if a.triggerSvc != nil {
 		a.triggerSvc.Notify(s)
@@ -256,7 +260,11 @@ func (a *app) sessionChanged(s session.Snapshot) {
 	for _, fn := range a.afterSession { // events.go: the menu bar, the overlay
 		fn(was, s)
 	}
-	a.bump()
+	// Only Try shows levels and streaming text in the main window. Other
+	// sessions affect it on transitions or a permission change (micHeard).
+	if s.Try || was.Try || s.ID != was.ID || s.Kind != was.Kind || s.State != was.State || mic != a.perms.mic {
+		a.bump()
+	}
 }
 
 // sessionEnded opens the answer card or shows a notice, and refreshes the

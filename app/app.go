@@ -8,7 +8,7 @@ import (
 // app is VoxtMini's UI state: the view state of every page, and handles
 // to the domain (the library, the helper). Every field is read and
 // written on the main thread: work on other goroutines reaches it through
-// post.
+// post or dispatch.
 //
 // Each area keeps its fields in a struct of its own, embedded here, in the
 // file of its area (docs/architecture.md):
@@ -174,27 +174,35 @@ func bindSig[T comparable](a *app, ptr *T) *ui.Signal[T] {
 	return sig
 }
 
+// dispatch runs fn on the main thread without bumping either view.
+// Use post unless fn handles its own redraws.
+func (a *app) dispatch(fn func()) {
+	switch {
+	case a.win != nil:
+		a.win.Update(fn)
+	case a.postQueue != nil:
+		a.postQueue(fn)
+	default:
+		fn()
+	}
+}
+
 // post runs fn on the main thread and redraws; directly in tests.
 func (a *app) post(fn func()) {
-	run := func() {
-		fn()
-		a.bump()
-	}
-	if a.win == nil {
-		if a.postQueue != nil {
-			a.postQueue(run)
-			return
-		}
-		fn()
-		if a.uiCtx != nil {
-			a.uiCtx.Post(a.bump)
-		}
-		if a.ovCtx != nil {
-			a.ovCtx.Post(a.bumpOverlay)
-		}
+	if a.win != nil || a.postQueue != nil {
+		a.dispatch(func() {
+			fn()
+			a.bump()
+		})
 		return
 	}
-	a.win.Update(run)
+	fn()
+	if a.uiCtx != nil {
+		a.uiCtx.Post(a.bump)
+	}
+	if a.ovCtx != nil {
+		a.ovCtx.Post(a.bumpOverlay)
+	}
 }
 
 // async runs fn on a goroutine; in tests (no window) at once, so that
