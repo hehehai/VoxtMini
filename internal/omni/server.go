@@ -181,6 +181,12 @@ func (s *server) unlease(p *process) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.leases = max(s.leases-1, 0)
+	// The failed request and watch can both wake on p.exited. If the
+	// request wins the lock, leave the unload to watch; an exited model
+	// must not become idle or get another timer.
+	if s.loaded == p && !p.alive() {
+		return
+	}
 	s.report()
 	if s.leases > 0 || s.proc != p {
 		return
