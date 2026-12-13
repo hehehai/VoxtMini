@@ -3,9 +3,7 @@ package helper
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"log"
-	"os/exec"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -57,13 +55,10 @@ type supervisor struct {
 
 // proc is one helper process.
 type proc struct {
-	s      *supervisor
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	tail   *procio.Tail
+	s *supervisor
+	procio.Process
 	exited chan struct{}
 
-	writeMu sync.Mutex
 	mu      sync.Mutex
 	pending map[string]*call
 	closed  bool
@@ -174,7 +169,7 @@ func (s *supervisor) Restart() error {
 	s.mu.Unlock()
 	if p != nil {
 		p.intentional.Store(true)
-		p.kill()
+		p.Kill()
 		<-p.exited
 	}
 	s.spawn(false)
@@ -204,11 +199,11 @@ func (s *supervisor) Stop() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		p.call(ctx, "", proto.MethodShutdown, nil, nil, &Trace{Start: time.Now()})
 		cancel()
-		p.stdin.Close()
+		p.CloseInput()
 		select {
 		case <-p.exited:
 		case <-time.After(3 * time.Second):
-			p.kill()
+			p.Kill()
 			<-p.exited
 		}
 	}

@@ -1,35 +1,25 @@
 package llmrt
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/llmrt/wire"
-	"github.com/hehehai/VoxtMini/internal/logs"
 	"github.com/hehehai/VoxtMini/internal/procio"
 )
 
 // proc is one voxtmini-llm process.
 type proc struct {
-	rt     *Runtime
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	tail   *procio.Tail
+	rt *Runtime
+	procio.Process
 	exited chan struct{}
 	ids    atomic.Int64
 
-	writeMu sync.Mutex
 	mu      sync.Mutex
 	pending map[string]*call
 	closed  bool
@@ -56,79 +46,25 @@ func (c *call) result() (json.RawMessage, error) {
 	return c.resp.Result, nil
 }
 
-// startProc spawns the process and its readers; onExit runs once it has
-// ended and its calls have failed.
+// startProc spawns the process and its readers; end handles its exit.
 func (r *Runtime) startProc() (*proc, error) {
-	cmd := exec.Command(r.cfg.Bin)
-	cmd.Dir = filepath.Dir(r.cfg.Bin)
-	cmd.Env = append(os.Environ(), r.cfg.Env...)
-	stdin, err := cmd.StdinPipe()
+	p := &proc{rt: r, exited: make(chan struct{}), pending: map[string]*call{}}
+	err := p.Start(procio.Config{
+		Bin: r.cfg.Bin, Env: r.cfg.Env, LogDir: r.cfg.LogDir,
+		Source: LogSource, Log: r.cfg.Log, MaxLine: wire.MaxLine,
+	}, p.handle, p.end)
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("starting %s: %w", r.cfg.Bin, err)
-	}
-	p := &proc{rt: r, cmd: cmd, stdin: stdin, tail: procio.NewTail(40), exited: make(chan struct{}), pending: map[string]*call{}}
-	var logFile *logs.CappedFile
-	if r.cfg.LogDir != "" {
-		logFile = logs.OpenCapped(filepath.Join(r.cfg.LogDir, "llm.log"), 0)
-	}
-	stderrDone := make(chan struct{})
-	go func() {
-		defer close(stderrDone)
-		sc := bufio.NewScanner(stderr)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		for sc.Scan() {
-			line := sc.Text()
-			p.tail.Add(line)
-			logFile.Println(logs.Redact(line)) // nil: no log file; redacted as the log ring does
-			if strings.TrimSpace(line) != "" {
-				r.log(procio.StderrLevel(line), line)
-			}
-		}
-	}()
-	go func() {
-		p.read(stdout)
-		<-stderrDone
-		err := cmd.Wait()
-		logFile.Close()
-		p.end(err)
-	}()
 	return p, nil
 }
 
-// read routes stdout: responses to their calls, a job's notifications to
+// handle routes stdout: responses to their calls, a job's notifications to
 // its call, log lines to the log.
-func (p *proc) read(stdout io.Reader) {
-	br := bufio.NewReaderSize(stdout, 64*1024)
-	for {
-		line, err := procio.ReadLine(br, wire.MaxLine)
-		if len(line) > 0 {
-			p.handle(line)
-		}
-		if err != nil {
-			if err != io.EOF {
-				p.tail.Add("stdout: " + err.Error())
-			}
-			io.Copy(io.Discard, br)
-			return
-		}
-	}
-}
-
 func (p *proc) handle(line []byte) {
 	m, err := wire.Decode(line)
 	if err != nil {
-		p.tail.Add("stdout: " + string(line))
+		p.Tail.Add("stdout: " + string(line))
 		return
 	}
 	switch m.Kind() {
@@ -196,9 +132,7 @@ func (p *proc) kill(reason string) {
 		p.killReason = reason
 	}
 	p.mu.Unlock()
-	if p.cmd.Process != nil {
-		p.cmd.Process.Kill()
-	}
+	p.Kill()
 }
 
 func (p *proc) write(m wire.Message) error {
@@ -209,9 +143,7 @@ func (p *proc) write(m wire.Message) error {
 	if len(line) > wire.MaxLine {
 		return fmt.Errorf("request of %d bytes is over the protocol's limit: %w", len(line), core.ErrInvalid)
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
-	if _, err := p.stdin.Write(line); err != nil {
+	if err := p.WriteLine(line); err != nil {
 		return fmt.Errorf("writing to voxtmini-llm: %v: %w", err, ErrExited)
 	}
 	return nil

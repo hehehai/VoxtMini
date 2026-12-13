@@ -1,17 +1,14 @@
 package helper
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"sort"
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
-	"github.com/hehehai/VoxtMini/internal/procio"
 )
 
 func isClosed(ch chan struct{}) bool {
@@ -23,31 +20,14 @@ func isClosed(ch chan struct{}) bool {
 	}
 }
 
-// read routes the helper's stdout: responses to their calls, a job's
+// handleLine routes the helper's stdout: responses to their calls, a job's
 // notifications to its call's notify, others to OnNotify, log lines to
 // the log.
-func (p *proc) read(stdout io.Reader) {
-	r := bufio.NewReaderSize(stdout, 64*1024)
-	for {
-		line, err := procio.ReadLine(r, proto.MaxLine)
-		if len(line) > 0 {
-			p.handleLine(line, time.Now())
-		}
-		if err != nil {
-			if err != io.EOF {
-				p.tail.Add("stdout: " + err.Error())
-			}
-			io.Copy(io.Discard, r) // drain, so the process is not blocked writing
-			return
-		}
-	}
-}
-
-// handleLine routes one line, read at at.
-func (p *proc) handleLine(line []byte, at time.Time) {
+func (p *proc) handleLine(line []byte) {
+	at := time.Now()
 	m, err := proto.Decode(line)
 	if err != nil {
-		p.tail.Add("stdout: " + string(line))
+		p.Tail.Add("stdout: " + string(line))
 		return
 	}
 	switch m.Kind() {
@@ -137,13 +117,7 @@ func (p *proc) killFor(reason FailReason, msg string, noRestart bool) {
 		p.failReason, p.failErr, p.noRestart = reason, msg, noRestart
 	}
 	p.mu.Unlock()
-	p.kill()
-}
-
-func (p *proc) kill() {
-	if p.cmd.Process != nil {
-		p.cmd.Process.Kill()
-	}
+	p.Kill()
 }
 
 func (p *proc) write(m proto.Message) error {
@@ -154,9 +128,7 @@ func (p *proc) write(m proto.Message) error {
 	if len(line) > proto.MaxLine {
 		return fmt.Errorf("request of %d bytes is over the protocol's limit", len(line))
 	}
-	p.writeMu.Lock()
-	defer p.writeMu.Unlock()
-	if _, err := p.stdin.Write(line); err != nil {
+	if err := p.WriteLine(line); err != nil {
 		return fmt.Errorf("writing to the helper: %v: %w", err, ErrExited)
 	}
 	return nil

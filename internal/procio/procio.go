@@ -13,13 +13,17 @@ import (
 )
 
 // ReadLine reads one line of at most max bytes; a longer one is skipped
-// (an empty line comes back in its place).
+// (an empty line comes back in its place). As with bufio.Reader.ReadLine,
+// the bytes are valid only until the next read.
 func ReadLine(r *bufio.Reader, max int) ([]byte, error) {
 	var buf []byte
 	skip := false
 	for {
 		chunk, isPrefix, err := r.ReadLine()
 		if !skip && len(buf)+len(chunk) <= max {
+			if buf == nil && !isPrefix && len(chunk) != 0 {
+				return chunk, err
+			}
 			buf = append(buf, chunk...)
 		} else {
 			buf, skip = nil, true

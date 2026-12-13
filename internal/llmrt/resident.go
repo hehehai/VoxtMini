@@ -53,8 +53,8 @@ func (r *Runtime) report() {
 	id, pid := r.held, 0
 	if r.proc == nil {
 		id = ""
-	} else if r.proc.cmd.Process != nil {
-		pid = r.proc.cmd.Process.Pid
+	} else {
+		pid = r.proc.PID()
 	}
 	r.tracker.Set(r.events, id, pid, r.work > 0, r.heldBytes)
 }

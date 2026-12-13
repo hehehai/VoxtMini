@@ -198,7 +198,7 @@ func (r *Runtime) start() error {
 	}
 	r.mu.Lock()
 	r.proc = p
-	r.status.State, r.status.PID, r.status.Since, r.status.Err = Starting, p.cmd.Process.Pid, time.Now(), ""
+	r.status.State, r.status.PID, r.status.Since, r.status.Err = Starting, p.PID(), time.Now(), ""
 	r.status.Hello, r.status.Model = nil, nil
 	r.status.Starts++
 	r.mu.Unlock()
@@ -262,7 +262,7 @@ func (r *Runtime) exited(p *proc, msg string) {
 		r.mu.Unlock()
 		return
 	}
-	if tail := p.tail.String(); tail != "" {
+	if tail := p.Tail.String(); tail != "" {
 		msg += "\n" + tail
 	}
 	r.status.State, r.status.Err = Failed, msg
@@ -277,7 +277,7 @@ func (r *Runtime) shutdown(p *proc, state State, msg string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	p.call(ctx, wire.MethodShutdown, nil, nil)
 	cancel()
-	p.stdin.Close()
+	p.CloseInput()
 	select {
 	case <-p.exited:
 	case <-time.After(3 * time.Second):
