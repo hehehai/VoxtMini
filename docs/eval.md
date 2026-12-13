@@ -2,6 +2,29 @@
 
 VoxtMini ships a few curated models with parameters we tune, so their quality is measured, not assumed. This page has the eval set, how to run it, the numbers from mac-air, and the decisions they led to. The models and their settings are in [llm-models.md](llm-models.md) and `internal/omni/models.go`; how VoxtMini differs from Voxt is in [behavior.md](behavior.md).
 
+## Headless local preview latency
+
+On an Apple silicon Mac with the Omni runtime and a downloaded Qwen3-ASR 0.6B
+snapshot, run from the repository root:
+
+```sh
+VOXTMINI_OMNI_RUNTIME="$HOME/voxtmini-runtime/omni" \
+VOXTMINI_EVAL_ASR_FAST_DIR="/absolute/path/to/the/model/snapshot" \
+CGO_ENABLED=0 go test -count=1 -timeout 4m -v -run '^TestLocalPreviewLatency$' ./internal/session
+```
+
+This feeds `zh-plain-1.wav` to Transcribe in 100 ms frames, once on a new
+server and twice on the same server. It measures session start to the first
+nonempty preview and the end of input to the result. The OS file and Metal
+caches may already be warm. It does not measure microphone startup, window
+painting, language model cleanup or insertion, and does not use the clipboard.
+
+`go test -run '^$' -bench '^BenchmarkLiveAudio$' -benchmem ./internal/omni`
+measures just the client audio and preview encoding path. It assumes the
+writer keeps up and pieces complete successfully. `PCM-cap` is retained
+buffer capacity before Finish, not peak process memory or the session's
+separate copy of the recording.
+
 ## The eval set
 
 `testdata/eval/`: 29 short clips (169 s, 5.3 MB of 16 kHz mono WAV) and two long ones joined from them.
