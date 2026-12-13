@@ -8,7 +8,6 @@ import (
 
 	"github.com/hehehai/VoxtMini/internal/asr"
 	"github.com/hehehai/VoxtMini/internal/dsp"
-	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/vad"
 )
 
@@ -27,59 +26,6 @@ func (r *run) streamer() (asr.Streamer, bool) {
 // (internal/omni: Qwen3-ASR takes it when it knows the language).
 func (r *run) speechLang() string {
 	return MainLanguage(r.settings, r.m.cfg.Locale())
-}
-
-// onAudio handles the recording's events (on the helper's reader
-// goroutine: it must not block).
-func (r *run) onAudio(ev AudioEvent) {
-	switch {
-	case ev.PCM != nil:
-		r.pcm.append(ev.PCM.Data)
-		if r.endw != nil {
-			r.endw.audio(ev.PCM.Data)
-		}
-	case ev.Started != nil:
-		st, at := ev.Started, r.now()
-		if r.req.DeviceOverride != nil && r.req.DeviceOverride.FailMode() && st.FellBack {
-			reason := st.FallbackReason
-			if reason == "" {
-				reason = "fell back to another microphone"
-			}
-			r.setFallbackErr(&proto.Error{
-				Code:    proto.CodeDeviceUnavailable,
-				Message: fmt.Sprintf("microphone %q unavailable: %s", r.req.DeviceOverride.Query, reason),
-			})
-			r.m.update(r, func(s *Snapshot) {
-				s.DeviceID, s.Device, s.FellBack = st.Device, st.DeviceName, st.FellBack
-			})
-			if r.capCancel != nil {
-				r.capCancel()
-			}
-			return
-		}
-		r.m.update(r, func(s *Snapshot) {
-			s.HeardAt, s.DeviceID, s.Device, s.FellBack = at, st.Device, st.DeviceName, st.FellBack
-			s.Waiting = r.waitOf(s)
-		})
-		r.heardAudio()
-		r.logf("debug", "the microphone (%s) gave its first audio %v after the start (helper: %.0f ms)", st.DeviceName,
-			at.Sub(r.m.Current().StartedAt).Round(time.Millisecond), st.StartMS)
-		if st.FellBack {
-			r.logf("warning", "recording from %s: %s", st.DeviceName, st.FallbackReason)
-		}
-	case ev.Level != nil:
-		v := Level(ev.Level.RMS)
-		r.m.update(r, func(s *Snapshot) {
-			if len(s.Levels) == Bars {
-				copy(s.Levels, s.Levels[1:])
-				s.Levels[Bars-1] = v
-			} else {
-				s.Levels = append(s.Levels, v)
-			}
-		})
-	case ev.Restarted != nil:
-		r.logf("warning", "the input restarted (%s, attempt %d)", ev.Restarted.Reason, ev.Restarted.Attempt)
-	}
 }
 
 // feed sends the recording to st as it grows, then Finish; its partials

@@ -117,7 +117,9 @@ func (m *Manager) Start(req StartRequest) (string, error) {
 		ID: r.id, Kind: req.Kind, State: r.firstState(), Try: req.Try, HoldBinding: req.HoldBinding,
 		Target: req.Target, StartedAt: at,
 	}
-	m.snap.Waiting = r.waitOf(&m.snap)
+	if req.MicPrompt && m.snap.State == Recording {
+		m.snap.Waiting = WaitPermission
+	}
 	if req.Kind == store.KindTranslate {
 		r.target = TranslateTarget(r.settings, m.cfg.Locale(), req.TargetLanguage)
 		m.snap.TargetLanguage = r.target

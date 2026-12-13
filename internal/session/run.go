@@ -15,7 +15,6 @@ import (
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/dict"
-	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
@@ -40,25 +39,17 @@ type run struct {
 	// changes are what the dictionary replaced in the session's text
 	// (spoken), for the history.
 	changes []dict.Change
-	// svcDone gets the services, resolved meanwhile; resolved once r.svc
-	// holds them.
-	svcDone  chan svcResult
-	resolved bool
-	sc       sceneState // app enhancement (scene.go)
+	sc      sceneState // app enhancement (scene.go)
 	// target is Translate's target language (a code).
 	target string
-	// asrLimit is recognition's limit after Stop (Config.asrLimit).
-	asrLimit time.Duration
+	// audioLen sets recognition's limit after Stop and on Retry (Config.asrLimit).
+	audioLen time.Duration
 	// recognitionFailed: the Final failed or found no text; the history
 	// entry keeps the recording for a while (keep), for Retry.
 	recognitionFailed bool
 	// asrDegraded: the Final failed and the session goes on with the
 	// text the stream had (listen); its notice wins over a clean-up's.
 	asrDegraded *Problem
-	// opening: the speech model is still starting (wait.go); micWaitDue
-	// and modelWaitDue: Config.WaitNote has passed while waiting for the
-	// microphone's first audio, or for the speech model after it.
-	opening, micWaitDue, modelWaitDue atomic.Bool
 	// micOn: the microphone gave its first audio (capture.started);
 	// heardCh closes then.
 	micOn   atomic.Bool
@@ -70,41 +61,6 @@ type run struct {
 	// endw watches the recording for the voice end command (endcmd.go);
 	// nil when it is off. Set before the recording starts.
 	endw *endWatch
-	// capCancel cancels the capture job; fallbackMu/fallbackErr record an
-	// abort when DeviceOverride is in fail mode and capture fell back.
-	capCancel   context.CancelFunc
-	fallbackMu  sync.Mutex
-	fallbackErr error
-}
-
-func (r *run) setFallbackErr(err error) {
-	r.fallbackMu.Lock()
-	if r.fallbackErr == nil {
-		r.fallbackErr = err
-	}
-	r.fallbackMu.Unlock()
-}
-
-func (r *run) getFallbackErr() error {
-	r.fallbackMu.Lock()
-	defer r.fallbackMu.Unlock()
-	return r.fallbackErr
-}
-
-type capResult struct {
-	res proto.CaptureResult
-	err error
-}
-
-type svcResult struct {
-	svc   Services
-	terms []store.Term
-	err   error
-}
-
-type openResult struct {
-	st  asr.Stream
-	err error
 }
 
 // streamEnd is a stream's last event: its final result or its error;
@@ -167,7 +123,6 @@ func (r *run) main() {
 	r.logf("info", "start %s in %s", kind, r.req.Target.BundleID)
 
 	if t := r.req.Text; t != nil {
-		r.startServices()
 		if r.awaitServices() {
 			r.write(r.spoken(strings.TrimSpace(t.Raw)), t.Selection)
 		}
@@ -182,13 +137,17 @@ func (r *run) main() {
 			return
 		}
 		if sel != "" {
-			r.startServices()
 			if r.awaitServices() {
 				r.write("", sel)
 			}
 			return
 		}
-		r.m.update(r, func(s *Snapshot) { s.State = Recording })
+		r.m.update(r, func(s *Snapshot) {
+			s.State = Recording
+			if r.req.MicPrompt {
+				s.Waiting = WaitPermission
+			}
+		})
 	case kind == store.KindRewrite && r.canSelect():
 		selDone = make(chan string, 1)
 		go func() { selDone <- r.readSelection() }()
@@ -339,13 +298,9 @@ func (r *run) asrProblem(err error) *Problem {
 
 func (r *run) ctxErr(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return &asr.Error{Kind: asr.KindTimeout, Detail: fmt.Sprintf("no result within %v (%v of audio)", r.asrLimit, asr.Duration(r.pcm.bytes(), asr.SampleRate).Round(time.Second)), Retryable: true}
+		return &asr.Error{Kind: asr.KindTimeout, Detail: fmt.Sprintf("no result within %v (%v of audio)", r.m.cfg.asrLimit(r.audioLen), r.audioLen.Round(time.Second)), Retryable: true}
 	}
 	return &asr.Error{Kind: asr.KindCancelled, Detail: "cancelled"}
-}
-
-func (r *run) timeoutProblem(ctx context.Context) *Problem {
-	return &Problem{Code: ProblemASR, Err: r.ctxErr(ctx)}
 }
 
 // keep writes the history entry of an ended session (and its recording),

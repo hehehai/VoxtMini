@@ -145,10 +145,6 @@ func (r *run) ask(in compose.Input) (compose.Answer, string, error) {
 	if err != nil {
 		return compose.Answer{}, "", err
 	}
-	msgs := make([]llm.Message, 0, len(out.History)+2)
-	for _, m := range out.Messages() {
-		msgs = append(msgs, llm.Message{Role: llm.Role(m.Role), Content: m.Content})
-	}
 	skill := llm.SkillTranslateText
 	if in.Task == compose.Rewrite {
 		skill = llm.SkillRewrite
@@ -171,7 +167,7 @@ func (r *run) ask(in compose.Input) (compose.Answer, string, error) {
 		r.m.update(r, func(s *Snapshot) { s.Draft, s.Title = content, title })
 	}
 	req := llm.Request{
-		Messages: msgs, Skill: skill,
+		Messages: llmMessages(out), Skill: skill,
 		OnDelta: func(d string) {
 			buf.WriteString(d)
 			publish(false)

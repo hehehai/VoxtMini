@@ -57,15 +57,14 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	r := &run{m: m, id: e.ID, req: StartRequest{Kind: e.Kind}, settings: cfg.Settings(), ctx: ctx, cancel: cancel,
-		stop: make(chan struct{}), pcm: newPCMBuffer(), target: e.TargetLang}
-	r.pcm.append(pcm)
+		audioLen: asr.Duration(pcm, asr.SampleRate), target: e.TargetLang}
 	r.retryScene(e)
 	stage := func(st State) {
 		if req.OnStage != nil {
 			req.OnStage(st)
 		}
 	}
-	r.logf("info", "retry of a %s entry: %v of audio", e.Kind, asr.Duration(pcm, asr.SampleRate).Round(time.Millisecond))
+	r.logf("info", "retry of a %s entry: %v of audio", e.Kind, r.audioLen.Round(time.Millisecond))
 	start := r.now()
 	out, err := r.retry(e, pcm, stage)
 	out.TotalMS = r.now().Sub(start).Milliseconds()
@@ -122,14 +121,12 @@ func (r *run) retryScene(e store.Entry) {
 // first error (e as far as it got).
 func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, error) {
 	cfg := r.m.cfg
-	svc, err := cfg.Resolve(r.ctx, e.Kind, r.settings)
-	if err != nil {
-		return e, err
+	s := r.resolveServices()
+	if s.err != nil {
+		return e, s.err
 	}
-	r.svc = svc
-	if r.settings.Dictionary.Enabled && cfg.Glossary != nil {
-		r.terms, _ = cfg.Glossary(r.ctx)
-	}
+	svc := s.svc
+	r.svc, r.terms = svc, s.terms
 	if p := r.lacks(); p != nil {
 		return e, p.Err
 	}
@@ -149,12 +146,8 @@ func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, 
 		return e, errors.New("no speech was heard in the recording")
 	}
 	e.SentMS = asr.Duration(upload, asr.SampleRate).Milliseconds()
-	r.asrLimit = cfg.asrLimit(asr.Duration(pcm, asr.SampleRate))
-	actx, acancel := context.WithTimeout(r.ctx, r.asrLimit)
-	res, err := ft.Transcribe(actx, asr.FileRequest{Audio: upload, Format: "pcm", SampleRate: asr.SampleRate, Lang: r.speechLang(), Others: r.settings.General.OtherLanguages, Hints: r.hints()})
-	if err != nil && actx.Err() != nil {
-		err = r.ctxErr(actx)
-	}
+	actx, acancel := context.WithTimeout(r.ctx, cfg.asrLimit(r.audioLen))
+	res, err := r.transcribeFile(actx, ft, upload)
 	acancel()
 	e.ASRMS = r.now().Sub(asrStart).Milliseconds()
 	if err != nil {
