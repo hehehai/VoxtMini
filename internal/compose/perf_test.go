@@ -2,6 +2,7 @@ package compose
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,21 @@ func BenchmarkBuildDictation(b *testing.B) {
 				if _, err := Build(in); err != nil {
 					b.Fatal(err)
 				}
+			}
+		})
+	}
+}
+
+func BenchmarkPartialAnswer(b *testing.B) {
+	for _, tc := range []struct{ name, line string }{
+		{"plain", `VoxtMini 0.1 ships on Friday. 请大家提前试用。`},
+		{"escaped", `VoxtMini \"0.1\" ships on Friday. 请大家提前试用。\n`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			draft := `{"title":"周五发布","content":"` + strings.Repeat(tc.line, 80)
+			b.ReportAllocs()
+			for b.Loop() {
+				PartialAnswer(draft)
 			}
 		})
 	}
