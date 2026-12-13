@@ -292,6 +292,16 @@ func TestAccept(t *testing.T) {
 	if s := e.m.Status("llm"); !s.Installed || s.Revision != old.Ref.Revision || e.m.Dir("llm") != fammodels.SnapshotDir(e.fx.Hub, old.Ref) {
 		t.Fatalf("%+v %s", s, e.m.Dir("llm"))
 	}
+	// Both installed: offer only the pinned one, with its own users.
+	e.claim(t, dicta, old)
+	e.fx.Install(repoLLM)
+	e.m.Refresh()
+	if s := e.m.Status("llm"); !s.Installed || s.Revision != repoLLM.Ref.Revision || len(s.Users) != 0 {
+		t.Errorf("pinned: %+v", s)
+	}
+	if got := e.m.Survey("llm"); len(got) != 1 || got[0].Bytes != repoLLM.Size() || len(got[0].By) != 0 {
+		t.Errorf("survey: %+v", got)
+	}
 }
 
 // TestBorrowed: another app's model is on offer while on disk, VoxtMini's

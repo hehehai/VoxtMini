@@ -133,7 +133,7 @@ func (m *Manager) claim(ctx context.Context, origin string, ids []string) error 
 		if !ok {
 			continue
 		}
-		if rev, _ := find(m.store.Hub, mod); rev != "" {
+		if rev := find(m.store.Hub, mod); rev != "" {
 			claims = append(claims, mod.Claim(rev, origin))
 			claims = append(claims, mod.AuxClaims(origin)...)
 		}
@@ -159,36 +159,59 @@ func (m *Manager) EnsureClaimed(ctx context.Context, id string) error {
 // Found is a model of the catalogue already on this Mac, for the setup
 // guide's reuse card: who installed it (other apps' names, "" none).
 type Found struct {
-	ID    string
-	Bytes int64
-	By    []string
+	ID       string
+	Bytes    int64
+	By       []string
+	revision string // the snapshot the survey found (Refresh)
 }
 
 // Survey lists which of ids are on disk, and which other apps claim them
 // (family spec §7.10.1). Off the main thread.
 func (m *Manager) Survey(ids ...string) []Found {
-	var want []fammodels.Claim
-	byRef := map[fammodels.Ref]string{}
+	var list []Model
 	for _, id := range ids {
-		mod, ok := m.Lookup(id)
-		if !ok {
-			continue
-		}
-		if rev, _ := find(m.store.Hub, mod); rev != "" {
-			c := mod.Claim(rev, "")
-			want = append(want, c)
-			byRef[c.Ref()] = id
+		if mod, ok := m.Lookup(id); ok {
+			list = append(list, mod)
 		}
 	}
+	survey := m.survey(list)
 	var out []Found
+	for _, id := range ids {
+		if f, ok := survey[id]; ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// survey uses the family's disk check for both discovery and Refresh. Survey
+// returns installed snapshots in request order: pinned first, then accepted,
+// just as FindInstalled would, without a second scan of every snapshot.
+func (m *Manager) survey(list []Model) map[string]Found {
+	want := make([]fammodels.Claim, 0, len(list))
+	for _, mod := range list {
+		want = append(want, mod.Claim("", ""))
+		for _, rev := range mod.Accept {
+			want = append(want, mod.Claim(rev, ""))
+		}
+	}
+	found := map[string]Found{}
 	for _, f := range m.store.Survey(want...) {
-		x := Found{ID: byRef[f.Want.Ref()], Bytes: f.Status.Bytes}
+		id := f.Want.Model
+		if _, ok := found[id]; ok {
+			continue
+		}
+		mod, _ := m.Lookup(id)
+		if !auxInstalled(m.store.Hub, mod) {
+			continue
+		}
+		x := Found{ID: id, revision: f.Want.Revision, Bytes: f.Status.Bytes}
 		for _, u := range f.By {
 			x.By = append(x.By, u.Name)
 		}
-		out = append(out, x)
+		found[id] = x
 	}
-	return out
+	return found
 }
 
 // Usage is the disk space of VoxtMini's claimed models: only VoxtMini's,
