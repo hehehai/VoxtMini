@@ -50,12 +50,8 @@ func (a *app) generalSettings() {
 
 	sectionTitle(i18n.T("Output"))
 	settingRow("keep-result", i18n.T("Keep the result on the clipboard"), i18n.T("Off: the clipboard gets back what it held before."), func() {
-		sig := bindSig(a, &a.settingsForm.keepResult)
-		ui.Switch(sig, "").Key("keep-result-switch").Label(i18n.T("Keep the result on the clipboard")).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.keepResult = on
-			a.updateSettings(func(s *settings.Settings) { s.General.RestoreClipboard = !on })
-		})
+		a.settingSwitch(&a.settingsForm.keepResult, func(s *settings.Settings, on bool) { s.General.RestoreClipboard = !on }).
+			Key("keep-result-switch").Label(i18n.T("Keep the result on the clipboard"))
 	})
 
 	sectionTitle(i18n.T("Menu bar, Dock and login"))
@@ -70,36 +66,20 @@ func (a *app) generalSettings() {
 		dockNote = i18n.T("Required while the menu bar icon is off.")
 	}
 	settingRowNote("menu-bar", i18n.T("Show in the menu bar"), menuNote, func() {
-		sig := bindSig(a, &a.settingsForm.menuBar)
-		ui.Switch(sig, "").Key("menu-bar-switch").Label(i18n.T("Show in the menu bar")).Disabled(!g.ShowInDock).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.menuBar = on
-			a.updateSettings(func(s *settings.Settings) { s.General.MenuBar = on })
-		})
+		a.settingSwitch(&a.settingsForm.menuBar, func(s *settings.Settings, on bool) { s.General.MenuBar = on }).
+			Key("menu-bar-switch").Label(i18n.T("Show in the menu bar")).Disabled(!g.ShowInDock)
 	})
 	settingRow("close-to-tray", i18n.T("Keep running when the window closes"), "", func() {
-		sig := bindSig(a, &a.settingsForm.closeToTray)
-		ui.Switch(sig, "").Key("close-to-tray-switch").Label(i18n.T("Keep running when the window closes")).Disabled(!g.MenuBar && !g.ShowInDock).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.closeToTray = on
-			a.updateSettings(func(s *settings.Settings) { s.General.CloseToTray = on })
-		})
+		a.settingSwitch(&a.settingsForm.closeToTray, func(s *settings.Settings, on bool) { s.General.CloseToTray = on }).
+			Key("close-to-tray-switch").Label(i18n.T("Keep running when the window closes")).Disabled(!g.MenuBar && !g.ShowInDock)
 	})
 	settingRowNoteTip("show-in-dock", i18n.T("Show icon in Dock"), i18n.T("Off: the icon shows only while the window is open."), dockNote, func() {
-		sig := bindSig(a, &a.settingsForm.showInDock)
-		ui.Switch(sig, "").Key("show-in-dock-switch").Label(i18n.T("Show icon in Dock")).Disabled(!g.MenuBar).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.showInDock = on
-			a.updateSettings(func(s *settings.Settings) { s.General.ShowInDock = on })
-		})
+		a.settingSwitch(&a.settingsForm.showInDock, func(s *settings.Settings, on bool) { s.General.ShowInDock = on }).
+			Key("show-in-dock-switch").Label(i18n.T("Show icon in Dock")).Disabled(!g.MenuBar)
 	})
 	settingRow("open-at-login", i18n.T("Open at login"), "", func() {
-		sig := bindSig(a, &a.settingsForm.openAtLogin)
-		ui.Switch(sig, "").Key("open-at-login-switch").Label(i18n.T("Open at login")).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.openAtLogin = on
-			a.updateSettings(func(s *settings.Settings) { s.General.LaunchAtLogin = on })
-		})
+		a.settingSwitch(&a.settingsForm.openAtLogin, func(s *settings.Settings, on bool) { s.General.LaunchAtLogin = on }).
+			Key("open-at-login-switch").Label(i18n.T("Open at login"))
 	})
 
 	sectionTitle(i18n.T("Getting started"))

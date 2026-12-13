@@ -32,25 +32,16 @@ func (a *app) privacySettings() {
 
 	sectionTitle(i18n.T("Kept on this Mac"))
 	settingRow("priv-history", i18n.T("Keep a history"), "", func() {
-		sig := bindSig(a, &a.settingsForm.keepHistory)
-		ui.Switch(sig, "").Key("priv-history").Label(i18n.T("Save each result")).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.keepHistory = on
-			a.updateSettings(func(s *settings.Settings) {
-				s.Privacy.KeepHistory = on
-				if !on {
-					s.Privacy.KeepAudio = false
-				}
-			})
-		})
+		a.settingSwitch(&a.settingsForm.keepHistory, func(s *settings.Settings, on bool) {
+			s.Privacy.KeepHistory = on
+			if !on {
+				s.Privacy.KeepAudio = false
+			}
+		}).Key("priv-history").Label(i18n.T("Save each result"))
 	})
 	settingRow("priv-audio", i18n.T("Keep the recordings"), i18n.T("Off: only failed recordings are kept, for 7 days, to retry."), func() {
-		sig := bindSig(a, &a.settingsForm.keepAudio)
-		ui.Switch(sig, "").Key("priv-audio").Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.keepAudio = on
-			a.updateSettings(func(s *settings.Settings) { s.Privacy.KeepAudio = on })
-		})
+		a.settingSwitch(&a.settingsForm.keepAudio, func(s *settings.Settings, on bool) { s.Privacy.KeepAudio = on }).
+			Key("priv-audio").Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory)
 	})
 	settingRow("priv-hist-settings", i18n.T("History settings"), "", func() {
 		ui.Button(i18n.T("Open")).Key("priv-hist-settings").OnClick(func() {
@@ -66,12 +57,8 @@ func (a *app) privacySettings() {
 
 	sectionTitle(i18n.T("Logs"))
 	settingRow("priv-log-text", i18n.T("Write text to the log"), i18n.T("Your words go into the log. Turn it on only to report a problem."), func() {
-		sig := bindSig(a, &a.settingsForm.logText)
-		ui.Switch(sig, "").Key("priv-log-text").Label(i18n.T("Log what was said")).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.logText = on
-			a.updateSettings(func(s *settings.Settings) { s.Privacy.LogText = on })
-		})
+		a.settingSwitch(&a.settingsForm.logText, func(s *settings.Settings, on bool) { s.Privacy.LogText = on }).
+			Key("priv-log-text").Label(i18n.T("Log what was said"))
 	})
 	a.clearHistoryDialog()
 }

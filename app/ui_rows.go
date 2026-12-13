@@ -8,12 +8,24 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/icons"
+	"github.com/hehehai/VoxtMini/internal/settings"
 )
 
 // settingRow is a setting: its name, a ⓘ telling what it does (desc, ""
 // for none) and its control on the right (formRow in ui_layout.go).
 func settingRow(key, title, desc string, control func()) {
 	formRow(key, title, desc, control)
+}
+
+// settingSwitch updates the form immediately. Keep set free of UI state:
+// updateSettings also runs it in the background with the captured value.
+func (a *app) settingSwitch(field *bool, set func(*settings.Settings, bool)) ui.Element {
+	sig := bindSig(a, field)
+	return ui.Switch(sig, "").OnChange(func() {
+		on := sig.Peek()
+		*field = on
+		a.updateSettings(func(s *settings.Settings) { set(s, on) })
+	})
 }
 
 // settingRowNote is a setting whose description is a state to read at

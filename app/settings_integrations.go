@@ -43,25 +43,15 @@ func (a *app) integrationsTriggerTab() {
 	settingRow("integ-trig-on", i18n.T("Allow external apps to trigger"),
 		i18n.T("Let companion apps, Shortcuts or scripts start Transcribe, Translate or Rewrite with a chosen microphone."),
 		func() {
-			sig := bindSig(a, &a.settingsForm.triggerEnabled)
-			ui.Switch(sig, "").Key("integ-trig-on").Label(i18n.T("Allow external apps to trigger")).OnChange(func() {
-				on := sig.Peek()
-				a.settingsForm.triggerEnabled = on
-				a.updateSettings(func(s *settings.Settings) { s.Trigger.Enabled = on })
-			})
+			a.settingSwitch(&a.settingsForm.triggerEnabled, func(s *settings.Settings, on bool) { s.Trigger.Enabled = on }).
+				Key("integ-trig-on").Label(i18n.T("Allow external apps to trigger"))
 		})
 
 	settingRow("integ-trig-url", i18n.T("Allow URL triggers"),
 		i18n.T("Accept voxtmini://trigger links from other apps."),
 		func() {
-			sig := bindSig(a, &a.settingsForm.triggerAllowURL)
-			ui.Switch(sig, "").Key("integ-trig-url").
-				Label(i18n.T("Allow URL triggers")).
-				Disabled(!a.prefs.Trigger.Enabled).OnChange(func() {
-				on := sig.Peek()
-				a.settingsForm.triggerAllowURL = on
-				a.updateSettings(func(s *settings.Settings) { s.Trigger.AllowURL = &on })
-			})
+			a.settingSwitch(&a.settingsForm.triggerAllowURL, func(s *settings.Settings, on bool) { s.Trigger.AllowURL = &on }).
+				Key("integ-trig-url").Label(i18n.T("Allow URL triggers")).Disabled(!a.prefs.Trigger.Enabled)
 		})
 
 	sectionTitle(i18n.T("Quick reference"))

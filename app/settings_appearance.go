@@ -65,12 +65,8 @@ func (a *app) appearanceSettings() {
 	advanced(bindSig(a, &f.appearanceAdvanced), sum, func() {
 		a.sidebarRow() // settings_appearance.go
 		settingRow("motion", i18n.T("Reduce motion"), i18n.T("Also on while the system's Reduce motion is on."), func() {
-			sig := bindSig(a, &a.reduceMotion)
-			ui.Switch(sig, "").Key("motion-switch").Label(i18n.T("Reduce motion")).OnChange(func() {
-				on := sig.Peek()
-				a.reduceMotion = on
-				a.updateSettings(func(s *settings.Settings) { s.Appearance.ReduceMotion = on })
-			})
+			a.settingSwitch(&a.reduceMotion, func(s *settings.Settings, on bool) { s.Appearance.ReduceMotion = on }).
+				Key("motion-switch").Label(i18n.T("Reduce motion"))
 		})
 	}).Key("appearance-advanced")
 }
