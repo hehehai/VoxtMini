@@ -46,8 +46,8 @@ type dictView struct {
 	read    bool
 	seq     int
 	loading bool
-	err   string
-	total int // terms in the dictionary (the last read without a search)
+	err     string
+	total   int // terms in the dictionary (the last read without a search)
 	// byUse sorts each category's terms by use (the sort menu's "Most
 	// used"); collapsed are the categories closed (by id, "" the
 	// default one). Both for this run only.

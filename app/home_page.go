@@ -319,7 +319,7 @@ func (a *app) homeRecentList() {
 					ui.Text(title).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 					ui.Text(uitext.EntryMeta(e)).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text3), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 				})
-				iconButton(icons.Copy, i18n.T("Copy")).Key("copy-"+e.ID).Label(i18n.T("Copy: %s", title)).OnClick(func() {
+				iconButton(icons.Copy, i18n.T("Copy")).Key("copy-" + e.ID).Label(i18n.T("Copy: %s", title)).OnClick(func() {
 					c.WriteClipboard(deliver.Sanitize(e.Result))
 					a.toast(i18n.T("Copied"))
 				})

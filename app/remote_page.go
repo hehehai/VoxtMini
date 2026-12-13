@@ -205,7 +205,7 @@ func (a *app) providerCard(kind providers.Kind, pr providers.Preset, w float32) 
 	if hidden {
 		attrs = append(attrs, style.Opacity(0.6))
 	}
-	b := ui.ButtonBase().Key("rm-card-"+acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).
+	b := ui.ButtonBase().Key("rm-card-" + acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).
 		ContextMenu(func(m *ui.Menu) { a.providerMenu(m, kind, pr.ID, p, configured, missing, hideKey, name) })
 	b.Children(func() {
 		ui.Column().Style(style.Gap(px(t, 6)), style.Grow(1), style.MinWidth(0)).Children(func() {

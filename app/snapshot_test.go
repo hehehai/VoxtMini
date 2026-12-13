@@ -164,7 +164,7 @@ func snapshotsMain(t *testing.T, out string) {
 			}
 			if s.id == "overlay" { // its preview, under the controls
 				w, h := snapshotSize()
-				tt.Scroll(ui.Point{X: float32(w)*0.7, Y: float32(h)*0.6}, 0, 600)
+				tt.Scroll(ui.Point{X: float32(w) * 0.7, Y: float32(h) * 0.6}, 0, 600)
 				save("settings-overlay-preview")
 			}
 		}
@@ -237,7 +237,7 @@ func scrollToText(tt *ui.Tester, s string) {
 	frames(tt)
 	if r, ok := tt.Find(s); ok {
 		w, h := snapshotSize()
-		tt.Scroll(ui.Point{X: float32(w)*0.6, Y: float32(h)*0.5}, 0, r.Y-float32(h)*0.2)
+		tt.Scroll(ui.Point{X: float32(w) * 0.6, Y: float32(h) * 0.5}, 0, r.Y-float32(h)*0.2)
 	}
 }
 

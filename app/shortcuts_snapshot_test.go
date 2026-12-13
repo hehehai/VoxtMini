@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"fmt"
+	"github.com/egoist/mygo/ui"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -72,7 +72,7 @@ func snapshotsShortcuts(t *testing.T, out string) {
 				a.aePage.sel = g.id
 				frames(tt)
 				if r, ok := tt.Find(i18n.T("Apps")); ok {
-					tt.Scroll(ui.Point{X: float32(size[0])*0.6, Y: float32(size[1])*0.5}, 0, r.Y-float32(size[1])*0.3)
+					tt.Scroll(ui.Point{X: float32(size[0]) * 0.6, Y: float32(size[1]) * 0.5}, 0, r.Y-float32(size[1])*0.3)
 				}
 				save(g.name)
 			}

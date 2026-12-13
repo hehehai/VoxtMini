@@ -59,8 +59,8 @@ type historyView struct {
 	seq     int
 	loading bool
 	stale   bool   // an entry changed while the page was not shown
-	err    string // the last read's error
-	sel    string // the entry in the details panel
+	err     string // the last read's error
+	sel     string // the entry in the details panel
 	// The Delete dialog: open, and the entry it deletes.
 	delAsk bool
 	delID  string

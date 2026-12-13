@@ -21,10 +21,10 @@ const railWidth = 52
 
 // navState is the sidebar's view state.
 type navState struct {
-	navOpen     map[string]*ui.Signal[bool] // sections: open or closed
-	sideW       float32                     // the sidebar's width, DIPs at the theme's scale
-	sideWScale  float32                     // the px factor sideW was computed at
-	sideWSave   func()                      // cancels a pending sidebar width save
+	navOpen    map[string]*ui.Signal[bool] // sections: open or closed
+	sideW      float32                     // the sidebar's width, DIPs at the theme's scale
+	sideWScale float32                     // the px factor sideW was computed at
+	sideWSave  func()                      // cancels a pending sidebar width save
 	// narrowWindow: the window was narrower than autoRailWidth at the
 	// last build (railMode).
 	narrowWindow bool
