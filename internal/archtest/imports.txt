@@ -23,6 +23,7 @@ dict store
 dsp vad
 helper core
 helper helper/proto
+helper/proto envelope
 helper/helpertest helper/proto
 helper/helpertest/cmd/fakehelper helper/helpertest
 hotkey helper/proto
@@ -37,6 +38,7 @@ llmrt llmrt/wire
 llmrt local
 llmrt macx
 llmrt/llmrttest llmrt/wire
+llmrt/wire envelope
 local asr
 local llm
 local vad
