@@ -260,7 +260,7 @@ Rewrite:   textio.selection while recording; the instruction (+ the selection) �
    Translate: compose.Untranslated? ─▶ once more with the Strict layer
    fails ─▶ failed, in the card with Try again (retryAnswer: StartRequest.Text)
    history entry (+ audio/<id>.wav) ─▶ the end snapshot
-snapshots ─▶ a.post ─▶ sessionChanged ─▶ (events.go, in order) the setup guide, the start and stop sounds;
+snapshots ─▶ a.dispatch ─▶ sessionChanged ─▶ (events.go, in order) the setup guide, the start and stop sounds;
                                          hotkey.configure {active}; the menu bar (its menu and recording icon), the overlay;
                                          at the end: Home, the card or a notice (then the memory notice), then onHistory (Home, the menu bar, History)
 ```
@@ -270,7 +270,7 @@ While a session is live (or the answer card shows) the bindings go to the helper
 ## 3. Threading and state rules
 
 1. **The build pass does no I/O.** A view reads only `app` fields, snapshots and memory-only getters (`settings.Service.Get`, `i18n.T`). Store, model runtime and helper calls happen in handlers that start a goroutine (`a.async`, `helperCall`).
-2. **`app` is main-thread only.** Goroutines reach it through `a.post(fn)` (`Window.Update`). In tests `post` runs fn at once, or queues it (`postQueue`) in tests that run real goroutines (the supervisor against the fake helper process).
+2. **`app` is main-thread only.** Goroutines reach it through `a.post(fn)` (`Window.Update`). `a.dispatch(fn)` uses the same queue for work that controls its own redraw. Session updates still reach observers in order; only Try shows streaming text and levels in the main window. Overlay measurement, reveal and settling need no main-window rebuild. In tests `post` runs fn at once, or queues it (`postQueue`) in tests that run real goroutines (the supervisor against the fake helper process).
 3. **Bus subscriptions are set up once, in wiring code** (`openShell`, `connectHelper`), never in a build pass. Handlers must not block. Publishers publish after their change is durable, never while holding a lock.
 4. **Domain packages are goroutine-safe**, take a `context.Context` when they may block, return copies, and wrap `core.Err*` sentinels.
 5. **MyGo lifetime rules hold** (`.agents/skills/mygo-maintenance`): keys before stateful widgets; never store elements; dialogs on goroutines; persistent callbacks capture `c.Services()`, not the `Context`.

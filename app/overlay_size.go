@@ -156,7 +156,7 @@ func (a *app) overlayMeasure() {
 	if len(keys) == 0 {
 		return
 	}
-	a.post(func() {
+	a.dispatch(func() {
 		if a.ov.textW == nil || len(a.ov.textW) > 256 {
 			a.ov.textW = map[ovSized]ovMeasured{}
 		}

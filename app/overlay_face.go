@@ -38,7 +38,7 @@ func (a *app) overlayView() {
 		if a.ov.reveal {
 			// This frame draws the new face: opaque from the next one.
 			a.ov.reveal = false
-			a.post(a.revealOverlay)
+			a.dispatch(a.revealOverlay)
 		}
 		motion := a.overlayMotion()
 		if !motion {
