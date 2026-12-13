@@ -101,3 +101,12 @@ type Error struct {
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data,omitempty"`
 }
+
+// Payload pairs a request's params and result types in one method table.
+// Only allocate the side being decoded.
+func Payload[P, R any](result bool) any {
+	if result {
+		return new(R)
+	}
+	return new(P)
+}
