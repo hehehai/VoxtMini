@@ -230,8 +230,11 @@ func Build(in Input) (Output, error) {
 		"SIMPLIFIED": on(in.Task != Translate && lang.Canonical(in.MainLanguage) != lang.Japanese),
 	}
 	render := func(name string, extra map[string]string) string {
-		x := maps.Clone(flags)
-		maps.Copy(x, extra)
+		x := flags
+		if len(extra) > 0 {
+			x = maps.Clone(flags)
+			maps.Copy(x, extra)
+		}
 		return Render(template(set, name), vars, x)
 	}
 
@@ -280,8 +283,9 @@ func Build(in Input) (Output, error) {
 		add("scene", render("scene", map[string]string{"SCENE_PROMPT": Render(strings.TrimSpace(s.Prompt), vars, nil)}))
 	}
 	out := Output{Language: set}
-	g := Glossary(in.Glossary, in.Instruction+"\n"+in.Text, set)
-	if len(distinctTerms(in.Glossary)) <= GlossaryAllUpTo {
+	terms := distinctTerms(in.Glossary)
+	if len(terms) <= GlossaryAllUpTo {
+		g := glossary(terms, "", set)
 		if g != "" {
 			add("glossary", render("glossary", map[string]string{"GLOSSARY": g}))
 		}
@@ -289,6 +293,7 @@ func Build(in Input) (Output, error) {
 		// The rule is the same for every dictation; the terms, which the
 		// text picks, open the user message.
 		add("glossary", render("glossary-user", nil))
+		g := glossary(terms, in.Instruction+"\n"+in.Text, set)
 		if g != "" {
 			out.Glossary = wrap("glossary", g)
 		}

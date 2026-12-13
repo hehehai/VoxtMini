@@ -80,6 +80,7 @@ func TaskVariables(task Task) []string {
 	return out
 }
 
+var variable = regexp.MustCompile(`\{\{[^{}]*\}\}`)
 var ifBlock = regexp.MustCompile(`(?s)\{\{#if ([A-Z_]+)\}\}(.*?)\{\{/if\}\}`)
 
 // Render fills a template: "{{#if NAME}}…{{/if}}" blocks, then
@@ -93,23 +94,26 @@ func Render(tpl string, vars, extra map[string]string) string {
 		v, ok := vars[k]
 		return v, ok
 	}
-	tpl = ifBlock.ReplaceAllStringFunc(tpl, func(m string) string {
-		sub := ifBlock.FindStringSubmatch(m)
-		if v, _ := get(sub[1]); strings.TrimSpace(v) != "" {
-			return sub[2]
+	if strings.Contains(tpl, "{{#if ") {
+		tpl = ifBlock.ReplaceAllStringFunc(tpl, func(m string) string {
+			sub := ifBlock.FindStringSubmatch(m)
+			if v, _ := get(sub[1]); strings.TrimSpace(v) != "" {
+				return sub[2]
+			}
+			return ""
+		})
+	}
+	if !strings.Contains(tpl, "{{") {
+		return tpl
+	}
+	// Only inspect placeholders actually used by this layer. Values are
+	// literal, including dollar signs and any placeholders within them.
+	return variable.ReplaceAllStringFunc(tpl, func(token string) string {
+		if v, ok := get(token[2 : len(token)-2]); ok {
+			return v
 		}
-		return ""
+		return token
 	})
-	var pairs []string
-	for k, v := range vars {
-		if _, over := extra[k]; !over {
-			pairs = append(pairs, "{{"+k+"}}", v)
-		}
-	}
-	for k, v := range extra {
-		pairs = append(pairs, "{{"+k+"}}", v)
-	}
-	return strings.NewReplacer(pairs...).Replace(tpl)
 }
 
 // Clean tidies a model's answer to input: without the <input> tags a
