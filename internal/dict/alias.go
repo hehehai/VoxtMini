@@ -2,7 +2,6 @@ package dict
 
 import (
 	"iter"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -64,6 +63,7 @@ func ReplaceChanges(text string, terms []store.Term) (string, []Change) {
 		return text, nil
 	}
 	var changes []Change
+	seen := make(map[store.Correction]bool)
 	var b strings.Builder
 	written, skip := 0, 0
 	for i := range text {
@@ -78,12 +78,17 @@ func ReplaceChanges(text string, terms []store.Term) (string, []Change) {
 		if m.term == "" {
 			continue
 		}
+		if written == 0 {
+			b.Grow(len(text))
+			changes = make([]Change, 0, min(len(best), len(terms)))
+		}
 		b.WriteString(text[written:i])
 		b.WriteString(m.term)
 		written = m.end
-		c := Change{TermID: m.id, From: text[i:m.end], To: m.term}
-		if !slices.Contains(changes, c) {
-			changes = append(changes, c)
+		pair := store.Correction{From: text[i:m.end], To: m.term}
+		if !seen[pair] {
+			seen[pair] = true
+			changes = append(changes, Change{TermID: m.id, From: pair.From, To: pair.To})
 		}
 	}
 	if written == 0 {

@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/appctx"
+	"github.com/hehehai/VoxtMini/internal/dict"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
@@ -74,9 +76,7 @@ func TestDictionaryScopeUsesCorrections(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("uses %q", got)
 		}
-		ids := slices.Clone(got[0])
-		slices.Sort(ids)
-		if ids = slices.Compact(ids); !slices.Equal(ids, []string{"t1", "t2", "t4", "t5"}) {
+		if ids := got[0]; !slices.Equal(ids, []string{"t1", "t2", "t4", "t5"}) {
 			t.Errorf("used %q", ids)
 		}
 		es := h.hist.all()
@@ -84,6 +84,66 @@ func TestDictionaryScopeUsesCorrections(t *testing.T) {
 		if len(es) != 1 || !reflect.DeepEqual(es[0].Corrections, want) {
 			t.Errorf("corrections %+v", es)
 		}
+	}
+}
+
+// A translation may omit a corrected term. Count it once, after the
+// terms in the result, but keep each distinct spelling in the history.
+func TestDictionaryAliasOnlyUses(t *testing.T) {
+	r := run{m: &Manager{}, terms: []store.Term{
+		{ID: "a", Term: "Auralink", Aliases: []string{"Or Link"}, Enabled: true},
+		{ID: "v", Term: "VoxtMini", Aliases: []string{"Vox"}, Enabled: true},
+		{ID: "b", Term: "Other", Aliases: []string{"Or Link"}, Enabled: true},
+	}}
+	r.settings.Dictionary.Enabled = true
+	r.m.cfg.Now = time.Now
+	var used []string
+	r.m.cfg.RecordUses = func(_ context.Context, ids []string, _ time.Time) error {
+		used = ids
+		return nil
+	}
+	r.startScene()
+	_, r.changes = dict.ReplaceChanges("Or Link, Vox, Or  Link, Or Link", r.sceneTerms())
+	r.recordUses("VoxtMini")
+	if !slices.Equal(used, []string{"v", "a"}) {
+		t.Errorf("used %q", used)
+	}
+	want := []store.Correction{{From: "Or Link", To: "Auralink"}, {From: "Vox", To: "VoxtMini"}, {From: "Or  Link", To: "Auralink"}}
+	if got := corrections(r.changes); !slices.Equal(got, want) {
+		t.Errorf("corrections %+v", got)
+	}
+}
+
+// BenchmarkDictionaryChanges measures two ordinary replacements and a
+// long transcript where every alias is different.
+func BenchmarkDictionaryChanges(b *testing.B) {
+	for _, n := range []int{2, 4096} {
+		r := run{m: &Manager{}, terms: make([]store.Term, n)}
+		r.m.cfg.Now = time.Now
+		r.m.cfg.RecordUses = func(context.Context, []string, time.Time) error { return nil }
+		r.settings.Dictionary.Enabled = true
+		r.startScene()
+		aliases := make([]string, n)
+		for i := range r.terms {
+			id := fmt.Sprintf("%03x", i)
+			aliases[i] = id + " Cloud"
+			r.terms[i] = store.Term{ID: id, Term: id + "Cloud", Aliases: []string{aliases[i]}, Enabled: true}
+		}
+		text := strings.Join(aliases, ", ")
+		_, changes := dict.ReplaceChanges(text, r.terms)
+		b.Run(fmt.Sprintf("%d/History", n), func(b *testing.B) {
+			for b.Loop() {
+				corrections(changes)
+			}
+		})
+		b.Run(fmt.Sprintf("%d/All", n), func(b *testing.B) {
+			for b.Loop() {
+				result, changes := dict.ReplaceChanges(text, r.terms)
+				r.changes = changes
+				r.recordUses(result)
+				corrections(changes)
+			}
+		})
 	}
 }
 

@@ -7,7 +7,6 @@ package session
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/dict"
@@ -63,8 +62,19 @@ func (r *run) recordUses(result string) {
 		return
 	}
 	ids := dict.Used(result, r.sceneTerms())
-	for _, c := range r.changes {
-		ids = append(ids, c.TermID)
+	if len(r.changes) != 0 {
+		// Used already visits each term once. Count a replaced term even
+		// if clean-up removed it, but not again for each spelling.
+		seen := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			seen[id] = true
+		}
+		for _, c := range r.changes {
+			if !seen[c.TermID] {
+				seen[c.TermID] = true
+				ids = append(ids, c.TermID)
+			}
+		}
 	}
 	if len(ids) == 0 {
 		return
@@ -76,14 +86,14 @@ func (r *run) recordUses(result string) {
 	}
 }
 
-// corrections are the history's record of the dictionary's changes.
+// ReplaceChanges already gives us each exact (From, To) pair once, in order.
 func corrections(cs []dict.Change) []store.Correction {
-	var out []store.Correction
-	for _, c := range cs {
-		sc := store.Correction{From: c.From, To: c.To}
-		if !slices.Contains(out, sc) {
-			out = append(out, sc)
-		}
+	if len(cs) == 0 {
+		return nil
+	}
+	out := make([]store.Correction, len(cs))
+	for i, c := range cs {
+		out[i] = store.Correction{From: c.From, To: c.To}
 	}
 	return out
 }
