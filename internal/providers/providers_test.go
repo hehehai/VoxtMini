@@ -355,3 +355,23 @@ func TestReadyCustomOrder(t *testing.T) {
 		t.Fatalf("ready %v", got)
 	}
 }
+
+func TestLookupOnlyChecksChosenSetup(t *testing.T) {
+	p, ok := Lookup(setupSettings(), LLM, "deepseek", func(account string) bool {
+		if account != "llm.deepseek" {
+			t.Errorf("checked unrelated account %q", account)
+		}
+		return true
+	})
+	if !ok || p.ID != "deepseek" {
+		t.Fatal("missing chosen setup")
+	}
+}
+
+func BenchmarkLookupLLM(b *testing.B) {
+	s := setupSettings()
+	has := keys("llm.deepseek", "llm.dashscope")
+	for b.Loop() {
+		Lookup(s, LLM, "deepseek", has)
+	}
+}

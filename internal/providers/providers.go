@@ -14,7 +14,6 @@
 package providers
 
 import (
-	"cmp"
 	"slices"
 	"sync"
 
@@ -148,18 +147,19 @@ func LookupPreset(kind Kind, id string) (Preset, bool) {
 func Account(kind Kind, id string) string { return string(kind) + "." + id }
 
 // list is s's setups of kind.
-func list(s settings.Settings, kind Kind) []settings.Provider {
+func list(s *settings.Settings, kind Kind) *[]settings.Provider {
 	if kind == ASR {
-		return s.Providers.ASR
+		return &s.Providers.ASR
 	}
-	return s.Providers.LLM
+	return &s.Providers.LLM
 }
 
 // Setup is the user's setup of provider id, and whether there is one.
 func Setup(s settings.Settings, kind Kind, id string) (settings.Provider, bool) {
-	for _, p := range list(s, kind) {
-		if p.ID == id {
-			return p, true
+	setups := *list(&s, kind)
+	for i := range setups {
+		if setups[i].ID == id {
+			return setups[i], true
 		}
 	}
 	return settings.Provider{ID: id}, false
@@ -167,16 +167,13 @@ func Setup(s settings.Settings, kind Kind, id string) (settings.Provider, bool) 
 
 // PresetOf is the preset of a setup (its Preset, else its ID).
 func PresetOf(kind Kind, p settings.Provider) (Preset, bool) {
-	return LookupPreset(kind, cmp.Or(p.Preset, p.ID))
+	return LookupPreset(kind, p.PresetID())
 }
 
 // Put sets p in s's kind list, replacing the setup with its ID or
 // appending it.
 func Put(s *settings.Settings, kind Kind, p settings.Provider) {
-	l := &s.Providers.LLM
-	if kind == ASR {
-		l = &s.Providers.ASR
-	}
+	l := list(s, kind)
 	if i := slices.IndexFunc(*l, func(x settings.Provider) bool { return x.ID == p.ID }); i >= 0 {
 		(*l)[i] = p
 		return
@@ -200,10 +197,8 @@ func Model(kind Kind, p settings.Provider) string {
 	if p.Model != "" {
 		return p.Model
 	}
-	if pr, ok := PresetOf(kind, p); ok {
-		return pr.Model
-	}
-	return ""
+	pr, _ := PresetOf(kind, p)
+	return pr.Model
 }
 
 // Missing says what a setup lacks before it can be used: "" when it is
@@ -211,9 +206,14 @@ func Model(kind Kind, p settings.Provider) string {
 // MissingEndpoint.
 func Missing(kind Kind, p settings.Provider, configured, hasKey bool) string {
 	pr, ok := PresetOf(kind, p)
-	switch {
-	case !configured || !ok:
+	if !configured || !ok {
 		return MissingSetup
+	}
+	return pr.missing(&p, hasKey)
+}
+
+func (pr *Preset) missing(p *settings.Provider, hasKey bool) string {
+	switch {
 	case !p.Enabled:
 		return MissingOff
 	case pr.Custom && p.Endpoint == "":
@@ -236,7 +236,7 @@ const (
 // the presets' order, then custom setups in the order they were added.
 func Ready(s settings.Settings, kind Kind, hasKey func(account string) bool) []settings.Provider {
 	var out []settings.Provider
-	setups := list(s, kind)
+	setups := *list(&s, kind)
 	if len(setups) == 0 {
 		return nil
 	}
@@ -245,7 +245,7 @@ func Ready(s settings.Settings, kind Kind, hasKey func(account string) bool) []s
 	for _, pr := range presets(kind) {
 		for i := range setups {
 			p := &setups[i]
-			if cmp.Or(p.Preset, p.ID) == pr.ID && Missing(kind, *p, true, hasKey(Account(kind, p.ID))) == "" {
+			if p.PresetID() == pr.ID && pr.missing(p, hasKey(Account(kind, p.ID))) == "" {
 				out = append(out, *p)
 			}
 		}
@@ -256,10 +256,9 @@ func Ready(s settings.Settings, kind Kind, hasKey func(account string) bool) []s
 // Lookup is the setup id of kind when it is ready (Missing is ""):
 // the remote service a feature chose, settings.IsRemote.
 func Lookup(s settings.Settings, kind Kind, id string, hasKey func(account string) bool) (settings.Provider, bool) {
-	for _, p := range Ready(s, kind, hasKey) {
-		if p.ID == id {
-			return p, true
-		}
+	p, ok := Setup(s, kind, id)
+	if ok && Missing(kind, p, true, hasKey(Account(kind, id))) == "" {
+		return p, true
 	}
 	return settings.Provider{}, false
 }
