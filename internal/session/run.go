@@ -347,16 +347,16 @@ func (r *run) keep(s Snapshot, status store.Status) {
 	if s.Problem != nil && s.Problem.Err != nil {
 		e.Error = s.Problem.Err.Error()
 	}
-	var saved string
+	var temporary string
 	if s.Recording {
 		name := r.id + ".wav"
 		dir := cfg.History.AudioDir()
 		if err := r.pcm.save(dir, name); err != nil {
 			r.logf("warning", "keeping the recording: %v", err)
 		} else {
-			saved = filepath.Join(dir, name)
 			e.Audio = name
 			if !r.settings.Privacy.KeepAudio {
+				temporary = filepath.Join(dir, name)
 				e.AudioUntil = r.now().Add(cfg.AudioRetention)
 				r.logf("info", "recognition failed: the recording is kept until %s, for Retry", e.AudioUntil.Format(time.DateTime))
 			}
@@ -366,8 +366,10 @@ func (r *run) keep(s Snapshot, status store.Status) {
 	defer cancel()
 	if err := cfg.History.Put(ctx, e); err != nil {
 		r.logf("error", "history: %v", err)
-		if saved != "" {
-			if err := os.Remove(saved); err != nil {
+		// A retry copy with no history row would never expire. Leave a
+		// recording the user explicitly chose to keep recoverable on disk.
+		if temporary != "" {
+			if err := os.Remove(temporary); err != nil {
 				r.logf("warning", "removing the untracked recording: %v", err)
 			}
 		}

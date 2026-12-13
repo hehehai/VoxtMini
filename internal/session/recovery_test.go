@@ -221,3 +221,26 @@ func TestRetry(t *testing.T) {
 func containsText(req llm.Request, text string) bool {
 	return len(req.Messages) > 0 && strings.Contains(req.Messages[len(req.Messages)-1].Content, text)
 }
+
+type unavailableHistory struct{ store.History }
+
+func (unavailableHistory) Put(context.Context, store.Entry) error {
+	return errors.New("history unavailable")
+}
+
+func TestRecordingWhenHistoryWriteFails(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		h := newHarness(t, &fakeFile{err: &asr.Error{Kind: asr.KindServer}}, nil, func(c *Config, s *settings.Settings) {
+			c.History = unavailableHistory{c.History}
+			s.Privacy.KeepAudio = keep
+		})
+		id := h.start()
+		h.speak(id, 5)
+		if end := h.rec.wait(t); end.State != Failed || !end.Recording {
+			t.Fatalf("expected a failed transcription with audio: %+v", end)
+		}
+		if exists := writeFileForTest(t, h.hist.dir, id+".wav"); exists != keep {
+			t.Fatalf("KeepAudio=%v: file exists=%v", keep, exists)
+		}
+	}
+}
