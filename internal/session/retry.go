@@ -121,7 +121,7 @@ func (r *run) retryScene(e store.Entry) {
 // first error (e as far as it got).
 func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, error) {
 	cfg := r.m.cfg
-	s := r.resolveServices()
+	s := r.resolveServices(ModelNeeds{Kind: e.Kind, Speech: true})
 	if s.err != nil {
 		return e, s.err
 	}

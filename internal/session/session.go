@@ -276,10 +276,17 @@ type Services struct {
 	VAD vad.Model
 }
 
-// Resolver opens the models a session of kind uses with settings s; it
+// ModelNeeds distinguishes a recording (including a retry from audio)
+// from text already in hand (a selection to translate or a card retry).
+type ModelNeeds struct {
+	Kind   Kind
+	Speech bool // open speech recognition and its VAD
+}
+
+// Resolver opens only the models needed with settings s; it
 // may block (it may start a runtime). A model that is not ready is nil
 // in Services (an error wrapping ErrNoASR works too).
-type Resolver func(ctx context.Context, kind Kind, s settings.Settings) (Services, error)
+type Resolver func(ctx context.Context, needs ModelNeeds, s settings.Settings) (Services, error)
 
 // ErrNoASR: no speech model is ready.
 var ErrNoASR = errors.New("session: no speech model is ready")

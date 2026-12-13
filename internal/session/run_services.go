@@ -19,9 +19,9 @@ type svcResult struct {
 	err   error
 }
 
-func (r *run) resolveServices() svcResult {
+func (r *run) resolveServices(needs ModelNeeds) svcResult {
 	cfg := r.m.cfg
-	svc, err := cfg.Resolve(r.ctx, r.req.Kind, r.settings)
+	svc, err := cfg.Resolve(r.ctx, needs, r.settings)
 	var terms []store.Term
 	if err == nil && r.settings.Dictionary.Enabled && cfg.Glossary != nil {
 		terms, _ = cfg.Glossary(r.ctx)
@@ -31,16 +31,16 @@ func (r *run) resolveServices() svcResult {
 
 // startServices resolves the models and loads the dictionary off the
 // session loop so Stop and Cancel still work while a runtime starts.
-func (r *run) startServices() <-chan svcResult {
+func (r *run) startServices(needs ModelNeeds) <-chan svcResult {
 	done := make(chan svcResult, 1)
-	go func() { done <- r.resolveServices() }()
+	go func() { done <- r.resolveServices(needs) }()
 	return done
 }
 
 // Non-recording sessions need not wait for the microphone.
 func (r *run) awaitServices() bool {
 	select {
-	case s := <-r.startServices():
+	case s := <-r.startServices(ModelNeeds{Kind: r.req.Kind}):
 		return r.useServices(s)
 	case <-r.ctx.Done():
 		r.endCancelled(nil)

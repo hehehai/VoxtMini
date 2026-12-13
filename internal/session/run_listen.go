@@ -50,7 +50,7 @@ func (r *run) listen() (string, bool) {
 	// drop the user's opening words.
 	startModels := func() {
 		heard, micLimit, micNote = nil, nil, nil
-		svcDone = r.startServices()
+		svcDone = r.startServices(ModelNeeds{Kind: r.req.Kind, Speech: true})
 		modelNote = time.After(cfg.WaitNote)
 	}
 	modelReady := func() {

@@ -109,7 +109,7 @@ func newTestService(t *testing.T, s *settings.Settings) (*Service, *stubAudio, *
 	mgr := session.New(session.Config{
 		Audio: audio,
 		Text:  stubText{},
-		Resolve: func(context.Context, session.Kind, settings.Settings) (session.Services, error) {
+		Resolve: func(context.Context, session.ModelNeeds, settings.Settings) (session.Services, error) {
 			return session.Services{ASR: stubASR{text: "hello from trigger"}}, nil
 		},
 		Settings: func() settings.Settings { return *s },

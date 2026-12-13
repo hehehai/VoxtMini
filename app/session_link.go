@@ -164,24 +164,26 @@ func (a *app) openSessions() {
 	a.sess = a.mgr.Current()
 }
 
-// resolver opens a session's local models (off the main thread: opening
-// one may start its runtime). A model that is not installed stays nil:
-// the session says what it lacks when it needs it (a selection to
-// translate needs no speech model).
+// resolver opens a session's models off the main thread. Text in hand
+// needs no ASR: don't start the speech servers or read a remote speech
+// service's key. A missing model stays nil; the session reports it.
 func resolver(lm local.Services) session.Resolver {
-	return func(ctx context.Context, kind session.Kind, s settings.Settings) (session.Services, error) {
+	return func(ctx context.Context, needs session.ModelNeeds, s settings.Settings) (session.Services, error) {
+		kind := needs.Kind
 		f := featureOf(s, string(kind))
 		var svc session.Services
-		p, m, err := lm.ASR(ctx, f.ASR)
-		switch {
-		case err == nil:
+		if needs.Speech {
+			p, m, err := lm.ASR(ctx, f.ASR)
+			if errors.Is(err, local.ErrNotInstalled) {
+				return svc, nil // no speech model: fail before warming the LLM
+			}
+			if err != nil {
+				return svc, err
+			}
 			svc.ASR, svc.ASRInfo = p, sessionModel(m)
-		case !errors.Is(err, local.ErrNotInstalled):
-			return svc, err
-		}
-		if va, ok := svc.ASR.(local.VoiceActivity); ok {
-			// No model: speech is found by energy.
-			svc.VAD = va.VAD()
+			if va, ok := p.(local.VoiceActivity); ok {
+				svc.VAD = va.VAD()
+			}
 		}
 		if kind == store.KindTranscribe && !s.Features.Transcribe.Enhance {
 			return svc, nil

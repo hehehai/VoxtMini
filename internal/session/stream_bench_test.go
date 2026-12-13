@@ -33,7 +33,7 @@ func BenchmarkLongRecording(b *testing.B) {
 			Audio:    src,
 			History:  history,
 			Settings: func() settings.Settings { return prefs },
-			Resolve:  func(context.Context, store.Kind, settings.Settings) (Services, error) { return Services{ASR: src}, nil },
+			Resolve:  func(context.Context, ModelNeeds, settings.Settings) (Services, error) { return Services{ASR: src}, nil },
 			Copy:     func(string) error { return nil },
 			OnChange: func(s Snapshot) {
 				if s.State.Ended() {

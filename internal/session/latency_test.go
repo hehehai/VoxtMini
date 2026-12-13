@@ -74,7 +74,7 @@ func TestLocalPreviewLatency(t *testing.T) {
 		m := New(Config{
 			Audio:    pacedClip(pcm),
 			Settings: func() settings.Settings { return prefs },
-			Resolve:  func(context.Context, store.Kind, settings.Settings) (Services, error) { return Services{ASR: a}, nil },
+			Resolve:  func(context.Context, ModelNeeds, settings.Settings) (Services, error) { return Services{ASR: a}, nil },
 			OnChange: func(s Snapshot) {
 				if first.IsZero() && strings.TrimSpace(s.Partial) != "" {
 					first = time.Now()

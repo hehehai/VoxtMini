@@ -8,11 +8,13 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/hehehai/VoxtMini/internal/apple"
+	"github.com/hehehai/VoxtMini/internal/asr"
 	"github.com/hehehai/VoxtMini/internal/knobs"
 	"github.com/hehehai/VoxtMini/internal/llmrt"
 	"github.com/hehehai/VoxtMini/internal/local"
 	"github.com/hehehai/VoxtMini/internal/models"
 	"github.com/hehehai/VoxtMini/internal/omni"
+	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
@@ -172,9 +174,43 @@ func TestModelThinks(t *testing.T) {
 	s.Models = m
 	s.Features.Rewrite.LLM = fakeLLMModel.ID
 	lm := readyLocal()
-	svc, err := resolver(lm)(context.Background(), store.KindRewrite, s)
+	svc, err := resolver(lm)(context.Background(), session.ModelNeeds{Kind: store.KindRewrite, Speech: true}, s)
 	if err != nil || !svc.LLMInfo.Thinks { // fakeLLMModel is the balanced model, Thinking on
 		t.Errorf("resolved %+v %v", svc.LLMInfo, err)
+	}
+}
+
+// Count at the outer Services boundary, before the configured ASR can
+// touch the Keychain, Apple Speech or the local runtime.
+type speechProbe struct {
+	*fakeLocal
+	opened []string
+}
+
+func (p *speechProbe) ASR(ctx context.Context, id string) (asr.Provider, local.Model, error) {
+	p.opened = append(p.opened, id)
+	return p.fakeLocal.ASR(ctx, id)
+}
+
+func TestResolverSpeechNeeds(t *testing.T) {
+	for _, id := range []string{settings.RemoteID("openai"), apple.SpeechID} {
+		s := settings.Defaults()
+		s.Features.Translate.ASR = id
+		p := &speechProbe{fakeLocal: readyLocal()}
+		p.ASRP = nil // the selected service is unavailable
+		resolve := resolver(p)
+		needs := session.ModelNeeds{Kind: store.KindTranslate}
+		svc, err := resolve(context.Background(), needs, s)
+		if err != nil || len(p.opened) != 0 || svc.LLM == nil || svc.ASR != nil || svc.VAD != nil {
+			t.Fatalf("text with %s: opened %q, services %+v, error %v", id, p.opened, svc, err)
+		}
+		// No selection: ask for speech, but don't warm the LLM when
+		// recognition is impossible (the session reports ProblemNoASR).
+		needs.Speech = true
+		svc, err = resolve(context.Background(), needs, s)
+		if err != nil || len(p.opened) != 1 || p.opened[0] != id || svc.ASR != nil || svc.LLM != nil {
+			t.Fatalf("audio with %s: opened %q, services %+v, error %v", id, p.opened, svc, err)
+		}
 	}
 }
 

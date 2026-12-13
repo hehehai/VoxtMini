@@ -20,6 +20,7 @@ import (
 	"github.com/hehehai/VoxtMini/internal/privnet"
 	"github.com/hehehai/VoxtMini/internal/providers"
 	"github.com/hehehai/VoxtMini/internal/remote"
+	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
@@ -188,7 +189,7 @@ func TestRemoteSession(t *testing.T) {
 	if err := a.rkeys.Load([]string{"asr.openai", "llm.deepseek"}); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := resolver(a.local)(context.Background(), store.KindTranscribe, a.lib.settings.Get())
+	svc, err := resolver(a.local)(context.Background(), session.ModelNeeds{Kind: store.KindTranscribe, Speech: true}, a.lib.settings.Get())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestRemoteSession(t *testing.T) {
 
 	// Automatic never sends anything away: the local fakes.
 	a.updateSettings(func(s *settings.Settings) { s.Features.Transcribe.ASR, s.Features.Transcribe.LLM = "", "" })
-	svc, err = resolver(a.local)(context.Background(), store.KindTranscribe, a.lib.settings.Get())
+	svc, err = resolver(a.local)(context.Background(), session.ModelNeeds{Kind: store.KindTranscribe, Speech: true}, a.lib.settings.Get())
 	if err != nil || svc.ASRInfo.ID != fakeASRModel.ID || svc.LLMInfo.ID != fakeLLMModel.ID {
 		t.Errorf("automatic %+v %+v %v", svc.ASRInfo, svc.LLMInfo, err)
 	}

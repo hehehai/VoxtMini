@@ -96,7 +96,7 @@ func TestDeviceOverrideModes(t *testing.T) {
 			Audio:   spy,
 			Devices: devs,
 			Text:    &fakeText{},
-			Resolve: func(context.Context, Kind, settings.Settings) (Services, error) {
+			Resolve: func(context.Context, ModelNeeds, settings.Settings) (Services, error) {
 				return Services{ASR: &fakeFile{text: "hello world"}}, nil
 			},
 			Settings:   func() settings.Settings { return s },
@@ -251,7 +251,7 @@ func TestDeviceOverrideModes(t *testing.T) {
 			Audio: spy,
 			Text:  &fakeText{},
 			Copy:  func(text string) error { copied = text; return nil },
-			Resolve: func(context.Context, Kind, settings.Settings) (Services, error) {
+			Resolve: func(context.Context, ModelNeeds, settings.Settings) (Services, error) {
 				return Services{ASR: &fakeFile{text: "copied text"}}, nil
 			},
 			Settings: func() settings.Settings { return s },
