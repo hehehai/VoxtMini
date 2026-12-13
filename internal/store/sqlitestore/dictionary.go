@@ -28,7 +28,7 @@ func (r *dictionaryRepo) Put(ctx context.Context, t store.Term) error {
 	if t.Term == "" {
 		return fmt.Errorf("term %s: empty: %w", t.ID, core.ErrInvalid)
 	}
-	var aliases []string
+	aliases := []string{}
 	for _, a := range t.Aliases {
 		if a = strings.TrimSpace(a); a != "" && !slices.Contains(aliases, a) {
 			aliases = append(aliases, a)
@@ -38,25 +38,18 @@ func (r *dictionaryRepo) Put(ctx context.Context, t store.Term) error {
 	if err != nil {
 		return err
 	}
-	if aliases == nil {
-		data = []byte("[]")
-	}
 	if t.CreatedAt.IsZero() {
 		t.CreatedAt = time.Now()
 	}
 	if t.UpdatedAt.IsZero() {
 		t.UpdatedAt = t.CreatedAt
 	}
-	enabled := 0
-	if t.Enabled {
-		enabled = 1
-	}
 	// A stored term keeps its uses: only RecordUses counts them.
 	_, err = r.db.Execute(ctx, `INSERT INTO dictionary_terms (`+termColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET term = excluded.term, aliases = excluded.aliases, note = excluded.note,
   enabled = excluded.enabled, created_at = excluded.created_at, updated_at = excluded.updated_at,
   category = excluded.category, group_id = excluded.group_id`,
-		t.ID, t.Term, string(data), t.Note, enabled, t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(),
+		t.ID, t.Term, string(data), t.Note, t.Enabled, t.CreatedAt.UnixMilli(), t.UpdatedAt.UnixMilli(),
 		t.Category, t.Group, max(t.Uses, 0), untilMS(t.LastUsed))
 	return wrap("term "+t.Term, err)
 }
@@ -65,9 +58,12 @@ func scanTerm(row []any) store.Term {
 	t := store.Term{ID: asString(row[0]), Term: asString(row[1]), Note: asString(row[3]), Enabled: asInt(row[4]) != 0,
 		CreatedAt: fromMS(row[5]), UpdatedAt: fromMS(row[6]),
 		Category: asString(row[7]), Group: asString(row[8]), Uses: int(asInt(row[9])), LastUsed: untilTime(row[10])}
-	json.Unmarshal(asBytes(row[2]), &t.Aliases)
-	if len(t.Aliases) == 0 {
-		t.Aliases = nil
+	if row[2] != "[]" {
+		var aliases []string
+		_ = json.Unmarshal(asBytes(row[2]), &aliases)
+		if len(aliases) > 0 {
+			t.Aliases = aliases
+		}
 	}
 	return t
 }
@@ -90,15 +86,7 @@ func (r *dictionaryRepo) List(ctx context.Context, search string) ([]store.Term,
 		sql += ` WHERE term LIKE ? ESCAPE '\' OR aliases LIKE ? ESCAPE '\' OR note LIKE ? ESCAPE '\'`
 		args = []any{p, p, p}
 	}
-	rows, err := r.db.Query(ctx, sql+` ORDER BY term COLLATE NOCASE, id`, args...)
-	if err != nil {
-		return nil, wrap("terms", err)
-	}
-	out := make([]store.Term, 0, len(rows.Values))
-	for _, row := range rows.Values {
-		out = append(out, scanTerm(row))
-	}
-	return out, nil
+	return queryList(ctx, r.db, "terms", scanTerm, sql+` ORDER BY term COLLATE NOCASE, id`, args...)
 }
 
 func (r *dictionaryRepo) Delete(ctx context.Context, id string) error {
@@ -131,15 +119,10 @@ func (r *dictionaryRepo) RecordUses(ctx context.Context, ids []string, at time.T
 }
 
 func (r *dictionaryRepo) Categories(ctx context.Context) ([]store.Category, error) {
-	rows, err := r.db.Query(ctx, `SELECT id, name, created_at FROM dictionary_categories ORDER BY name COLLATE NOCASE, id`)
-	if err != nil {
-		return nil, wrap("categories", err)
-	}
-	out := make([]store.Category, 0, len(rows.Values))
-	for _, row := range rows.Values {
-		out = append(out, store.Category{ID: asString(row[0]), Name: asString(row[1]), CreatedAt: fromMS(row[2])})
-	}
-	return out, nil
+	const sql = `SELECT id, name, created_at FROM dictionary_categories ORDER BY name COLLATE NOCASE, id`
+	return queryList(ctx, r.db, "categories", func(row []any) store.Category {
+		return store.Category{ID: asString(row[0]), Name: asString(row[1]), CreatedAt: fromMS(row[2])}
+	}, sql)
 }
 
 func (r *dictionaryRepo) PutCategory(ctx context.Context, c store.Category) error {

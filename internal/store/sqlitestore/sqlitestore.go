@@ -358,6 +358,19 @@ func ftsPhrase(s string) string {
 // shorter ones use LIKE on the column itself.
 func useFTS(s string) bool { return len([]rune(s)) >= 3 }
 
+// queryList returns a non-nil slice even for an empty result.
+func queryList[T any](ctx context.Context, db *sqlite.DB, what string, scan func([]any) T, sql string, args ...any) ([]T, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, wrap(what, err)
+	}
+	out := make([]T, len(rows.Values))
+	for i, row := range rows.Values {
+		out[i] = scan(row)
+	}
+	return out, nil
+}
+
 // page adds LIMIT and OFFSET to a query when asked for.
 func page(sql string, args []any, limit, offset int) (string, []any) {
 	if limit <= 0 && offset <= 0 {
