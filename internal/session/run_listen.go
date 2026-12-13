@@ -165,7 +165,8 @@ func (r *run) recognize(ctx context.Context, asrStart time.Time, stream asr.Stre
 		}
 		stream.Close()
 	} else if ft, ok := r.svc.ASR.(asr.FileTranscriber); ok {
-		upload, speech := r.prepare(r.pcm.bytes())
+		pcm, _ := r.pcm.read(0)
+		upload, speech := r.prepare(pcm)
 		if speech {
 			sent := asr.Duration(upload, asr.SampleRate)
 			r.m.update(r, func(s *Snapshot) { s.Timings.Sent = sent })

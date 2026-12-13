@@ -143,14 +143,14 @@ func (r *run) recorded(captured capResult, stopped bool, stream asr.Stream) bool
 		r.endFailed(ProblemOf(captured.err), stream)
 		return false
 	}
-	pcm := r.pcm.bytes()
-	if len(pcm) == 0 && !r.micOn.Load() {
+	size := r.pcm.size()
+	if size == 0 && !r.micOn.Load() {
 		p := r.micProblem(stopped)
 		r.logf("info", "recorded nothing (capture: %q, %d frames, %d restarts)", captured.res.Reason, captured.res.Frames, captured.res.Restarts)
 		r.endFailed(p, stream)
 		return false
 	}
-	r.audioLen = asr.Duration(pcm, asr.SampleRate)
+	r.audioLen = pcmDuration(size)
 	r.m.update(r, func(s *Snapshot) {
 		s.State = Recognizing
 		if s.StoppedAt.IsZero() {

@@ -2,17 +2,26 @@ package session
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 
 	"github.com/hehehai/VoxtMini/internal/asr"
 )
 
-// pcmBuffer is a session's recording: PCM appended as the helper sends
-// it, read by the stream feeder as it grows, and whole at the end.
+// A whole number of 100 ms helper frames, so a feeder keeping up with
+// capture can always read a frame in place.
+const pcmBlockSize = 3 * asr.BytesPerSecond
+
+// pcmBuffer is a session's recording. Append never moves earlier audio
+// on the helper's reader goroutine. Block headers and the first n bytes
+// are immutable, so readers can join or write a snapshot without the lock.
 type pcmBuffer struct {
 	mu     sync.Mutex
-	data   []byte
+	blocks [][]byte
+	n      int
 	closed bool
 	signal chan struct{} // one pending wake-up for the single feeder
 }
@@ -27,14 +36,15 @@ func (b *pcmBuffer) append(p []byte) {
 	if b.closed || len(p) == 0 {
 		return
 	}
-	// Start at a second, then double. Ordinary append grows large buffers
-	// by only 25%, copying the recording repeatedly on the helper reader.
-	if n := len(b.data) + len(p); n > cap(b.data) {
-		buf := make([]byte, len(b.data), max(asr.BytesPerSecond, 2*cap(b.data), n))
-		copy(buf, b.data)
-		b.data = buf
+	for len(p) > 0 {
+		at := b.n % pcmBlockSize
+		if at == 0 {
+			b.blocks = append(b.blocks, make([]byte, pcmBlockSize))
+		}
+		wrote := copy(b.blocks[len(b.blocks)-1][at:], p)
+		b.n += wrote
+		p = p[wrote:]
 	}
-	b.data = append(b.data, p...)
 	select {
 	case b.signal <- struct{}{}:
 	default:
@@ -51,22 +61,43 @@ func (b *pcmBuffer) close() {
 	}
 }
 
-// bytes is the recording so far (shared: do not modify).
-func (b *pcmBuffer) bytes() []byte {
+func (b *pcmBuffer) snapshot() (blocks [][]byte, n int, closed bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return slices.Clip(b.data)
+	return b.blocks, b.n, b.closed
+}
+
+func (b *pcmBuffer) size() int {
+	_, n, _ := b.snapshot()
+	return n
+}
+
+// read returns all available audio from off, read-only. Only a backlog
+// spanning blocks (or a whole file for recognition) needs a copy.
+func (b *pcmBuffer) read(off int) ([]byte, bool) {
+	blocks, n, closed := b.snapshot()
+	if off >= n {
+		return nil, closed
+	}
+	blocks = blocks[off/pcmBlockSize:]
+	first := blocks[0][off%pcmBlockSize:]
+	if size := n - off; size <= len(first) {
+		return first[:size:size], closed
+	}
+	data := make([]byte, n-off)
+	at := copy(data, first)
+	for _, block := range blocks[1:] {
+		at += copy(data[at:], block)
+	}
+	return data, closed
 }
 
 // next waits until there is audio after off, or the end, and returns it
 // with whether the recording ended (then the audio is all there is).
 func (b *pcmBuffer) next(ctx context.Context, off int) ([]byte, bool, error) {
 	for {
-		b.mu.Lock()
-		data, closed := slices.Clip(b.data), b.closed
-		b.mu.Unlock()
-		if off < len(data) || closed {
-			return data[min(off, len(data)):], closed, nil
+		if data, closed := b.read(off); len(data) > 0 || closed {
+			return data, closed, nil
 		}
 		select {
 		case <-b.signal:
@@ -74,4 +105,27 @@ func (b *pcmBuffer) next(ctx context.Context, off int) ([]byte, bool, error) {
 			return nil, false, ctx.Err()
 		}
 	}
+}
+
+// save writes only a new recording. A failed write or close must not
+// leave a partial WAV behind, or disturb an existing recording.
+func (b *pcmBuffer) save(dir, name string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, name)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	blocks, n, _ := b.snapshot()
+	if tail := n % pcmBlockSize; tail != 0 {
+		blocks = slices.Clone(blocks) // clip the last header, not the shared one
+		last := len(blocks) - 1
+		blocks[last] = blocks[last][:tail:tail]
+	}
+	if err := errors.Join(asr.WriteWAV(f, blocks, asr.SampleRate), f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
+	return nil
 }

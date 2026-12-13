@@ -263,7 +263,7 @@ func (r *run) endFailed(p *Problem, stream asr.Stream, more ...func(*Snapshot)) 
 	r.cancel()
 	r.logf("warning", "failed: %s: %v", p.Code, p.Err)
 	total := r.now().Sub(r.m.Current().StartedAt)
-	audio := asr.Duration(r.pcm.bytes(), asr.SampleRate)
+	audio := pcmDuration(r.pcm.size())
 	r.m.end(r, Failed, func(s *Snapshot) {
 		s.Problem = p
 		s.Timings.Total = total
@@ -347,18 +347,18 @@ func (r *run) keep(s Snapshot, status store.Status) {
 	if s.Problem != nil && s.Problem.Err != nil {
 		e.Error = s.Problem.Err.Error()
 	}
+	var saved string
 	if s.Recording {
 		name := r.id + ".wav"
 		dir := cfg.History.AudioDir()
-		if err := os.MkdirAll(dir, 0o755); err == nil {
-			if err := os.WriteFile(filepath.Join(dir, name), asr.WAV(r.pcm.bytes(), asr.SampleRate), 0o644); err == nil {
-				e.Audio = name
-				if !r.settings.Privacy.KeepAudio {
-					e.AudioUntil = r.now().Add(cfg.AudioRetention)
-					r.logf("info", "recognition failed: the recording is kept until %s, for Retry", e.AudioUntil.Format(time.DateTime))
-				}
-			} else {
-				r.logf("warning", "keeping the recording: %v", err)
+		if err := r.pcm.save(dir, name); err != nil {
+			r.logf("warning", "keeping the recording: %v", err)
+		} else {
+			saved = filepath.Join(dir, name)
+			e.Audio = name
+			if !r.settings.Privacy.KeepAudio {
+				e.AudioUntil = r.now().Add(cfg.AudioRetention)
+				r.logf("info", "recognition failed: the recording is kept until %s, for Retry", e.AudioUntil.Format(time.DateTime))
 			}
 		}
 	}
@@ -366,6 +366,11 @@ func (r *run) keep(s Snapshot, status store.Status) {
 	defer cancel()
 	if err := cfg.History.Put(ctx, e); err != nil {
 		r.logf("error", "history: %v", err)
+		if saved != "" {
+			if err := os.Remove(saved); err != nil {
+				r.logf("warning", "removing the untracked recording: %v", err)
+			}
+		}
 	}
 }
 
@@ -374,7 +379,7 @@ func (r *run) keep(s Snapshot, status store.Status) {
 // a while: Config.AudioRetention). Not for tries.
 func (r *run) keepsRecording() bool {
 	cfg := r.m.cfg
-	if r.req.Try || r.pcm == nil || cfg.History == nil || !r.settings.Privacy.KeepHistory || len(r.pcm.bytes()) == 0 {
+	if r.req.Try || r.pcm == nil || cfg.History == nil || !r.settings.Privacy.KeepHistory || r.pcm.size() == 0 {
 		return false
 	}
 	return r.settings.Privacy.KeepAudio || r.recognitionFailed

@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"mime/multipart"
 	"net/textproto"
 	"time"
@@ -35,6 +37,35 @@ func WAV(pcm []byte, rate int) []byte {
 	wavHeader(b, len(pcm), rate)
 	copy(b[wavHeaderSize:], pcm)
 	return b
+}
+
+// WriteWAV writes PCM16 mono blocks as one WAV without joining them.
+func WriteWAV(w io.Writer, blocks [][]byte, rate int) error {
+	var size int
+	for _, block := range blocks {
+		size += len(block)
+		if uint64(size) > math.MaxUint32-36 {
+			return errors.New("audio too large for WAV")
+		}
+	}
+	write := func(p []byte) error {
+		n, err := w.Write(p)
+		if err == nil && n != len(p) {
+			return io.ErrShortWrite
+		}
+		return err
+	}
+	var header [wavHeaderSize]byte
+	wavHeader(header[:], size, rate)
+	if err := write(header[:]); err != nil {
+		return err
+	}
+	for _, block := range blocks {
+		if err := write(block); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func wavHeader(b []byte, size, rate int) {
