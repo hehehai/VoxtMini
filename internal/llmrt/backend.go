@@ -73,37 +73,21 @@ func (b *Backend) Chat(ctx context.Context, req llm.Request) (llm.Response, erro
 	}
 	start := time.Now()
 	system, _ := readSystemMemory()
-	pump := &deltaPump{signal: make(chan struct{}, 1), start: start}
-	type result struct {
-		raw json.RawMessage
-		err error
-	}
-	done := make(chan result, 1)
-	go func() {
-		raw, err := b.rt.modelCall(ctx, b.model, wire.MethodChat, params, pump.push)
-		done <- result{raw, err}
-	}()
-	var res result
-	for waiting := true; waiting; {
-		select {
-		case <-pump.signal:
-			pump.deliver(req.OnDelta)
-		case res = <-done:
-			waiting = false
-		}
-	}
-	pump.deliver(req.OnDelta)
-	if res.err != nil {
+	stats := streamStats{start: start}
+	raw, err := llm.StreamDeltas(req.OnDelta, stats.delta, func(notify func(wire.Message)) (json.RawMessage, error) {
+		return b.rt.modelCall(ctx, b.model, wire.MethodChat, params, notify)
+	})
+	if err != nil {
 		if stopped(ctx) {
-			stats := pump.stats()
+			stats.elapsed = time.Since(start)
 			now, nowErr := readSystemMemory()
 			b.rt.log(core.SeverityWarning, b.stoppedLine(req.Skill, stats, system, now, nowErr))
 			b.rt.notePace(stoppedPace(b.profile.ID, req.Skill, stats), now)
 		}
-		return llm.Response{}, b.chatErr(ctx, res.err)
+		return llm.Response{}, b.chatErr(ctx, err)
 	}
 	var out wire.ChatResult
-	if err := json.Unmarshal(res.raw, &out); err != nil {
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return llm.Response{}, &llm.Error{Code: llm.CodeBadResponse, Params: map[string]string{"provider": b.profile.ID, "detail": err.Error()}, Err: err}
 	}
 	b.rt.noteModel(&b.model, out.Memory)
@@ -111,7 +95,7 @@ func (b *Backend) Chat(ctx context.Context, req llm.Request) (llm.Response, erro
 	pace := resultPace(b.profile.ID, req.Skill, out)
 	now, nowErr := readSystemMemory()
 	if pace.Slow() {
-		line += "; slow: " + systemLine(system, now, nowErr, pump.stats().longestGap)
+		line += "; slow: " + systemLine(system, now, nowErr, stats.longestGap)
 	}
 	b.rt.log(core.SeverityInfo, line)
 	b.rt.notePace(pace, now)
