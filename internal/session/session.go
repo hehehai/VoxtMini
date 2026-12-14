@@ -198,6 +198,7 @@ type Snapshot struct {
 	// (Delivery says why it was not inserted). While the model writes,
 	// Card says the answer streams into the card.
 	Inserted bool
+	Copied   bool // an explicit clipboard-only request succeeded
 	Card     bool
 	Delivery deliver.Reason
 	// InsertedInto is the app the result was pasted into: Target, or the
@@ -328,8 +329,8 @@ type Config struct {
 	Self     int
 	Activate func(pid int) bool
 	// OnChange gets every snapshot, on the session's goroutines; it must
-	// not block (post it to the UI). Snapshots may arrive out of order:
-	// keep the highest Rev.
+	// not block (post it to the UI). Calls are serialized in revision order;
+	// do not start another session synchronously from this callback.
 	OnChange func(Snapshot)
 	// Log writes a line about a session: never its text unless the
 	// settings allow it (Privacy.LogText).

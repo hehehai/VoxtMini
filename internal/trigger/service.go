@@ -384,7 +384,7 @@ func resultFromEnded(sn session.Snapshot) Result {
 		Feature:   string(sn.Kind),
 		State:     string(sn.State),
 		Text:      resultText(sn),
-		Delivered: sn.Inserted || (sn.State == session.Done && sn.Result != "" && !sn.Card),
+		Delivered: sn.Inserted || sn.Copied,
 		Device:    deviceFromSnap(sn),
 	}
 	if sn.Problem != nil && sn.State != session.Done {

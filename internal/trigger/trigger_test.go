@@ -354,3 +354,12 @@ func TestSocketServerEndToEnd(t *testing.T) {
 		t.Fatalf("unknown device fallback=fail: resp=%+v err=%v", fresp, err)
 	}
 }
+
+func TestDeliveryRequiresConfirmedOutput(t *testing.T) {
+	for _, s := range []session.Snapshot{{}, {Inserted: true}, {Copied: true}, {Card: true}, {Try: true}} {
+		s.State, s.Result = session.Done, "hello"
+		if res := resultFromEnded(s); !res.OK || res.Text != s.Result || res.Delivered != (s.Inserted || s.Copied) {
+			t.Errorf("snapshot %+v: result %+v", s, res)
+		}
+	}
+}

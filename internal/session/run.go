@@ -215,20 +215,24 @@ func (r *run) finish(problem *Problem, result string, o finishOpts) {
 		o.card = deliver.ReasonCard
 	}
 	var dres deliver.Result
+	var copied bool
 	switch {
 	case result == "" || r.req.Try:
 	case r.req.Clipboard:
-		if cfg.Copy != nil {
-			text := deliver.Sanitize(result)
+		if text := deliver.Sanitize(result); cfg.Copy != nil && text != "" {
 			if !r.commitDelivery() {
 				r.endCancelled(nil)
 				return
 			}
 			if err := cfg.Copy(text); err != nil {
 				r.logf("warning", "copy to clipboard: %v", err)
+			} else {
+				copied = true
 			}
 		}
-		dres.Reason = deliver.ReasonNone
+		if !copied {
+			dres.Reason = deliver.ReasonFailed
+		}
 	case o.card != "":
 		dres.Reason = o.card
 		r.m.update(r, func(s *Snapshot) { s.Result, s.Card = result, true })
@@ -270,7 +274,7 @@ func (r *run) finish(problem *Problem, result string, o finishOpts) {
 	r.m.end(r, Done, func(s *Snapshot) {
 		s.Result, s.Problem = result, problem
 		s.Recording = r.keepsRecording()
-		s.Inserted = dres.Inserted
+		s.Inserted, s.Copied = dres.Inserted, copied
 		if dres.Inserted {
 			s.InsertedInto = dres.To
 		}
@@ -371,7 +375,7 @@ func (r *run) keep(s Snapshot, status store.Status) {
 		if to := s.InsertedInto; to.PID != 0 && to.PID != s.Target.PID {
 			e.InsertedBundle, e.InsertedName = to.BundleID, to.Name // where it went; the app and the rule stay the start app's
 		}
-	case r.req.Clipboard:
+	case s.Copied:
 		e.Delivery = "copy"
 	case s.Card:
 		e.Delivery = "card"
