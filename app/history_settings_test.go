@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -191,6 +192,80 @@ func TestHistoryCleanupDaily(t *testing.T) {
 	a.sweep(pruneSweeps)
 	if got := entryIDs(t, a); !slices.Equal(got, []string{"aged-1"}) {
 		t.Errorf("the day's sweep: %v", got)
+	}
+}
+
+// Move and Export both report 0 through total. Two bursts of tiny files
+// separated by one slow copy should still show intermediate progress.
+func TestHistoryWorkProgress(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const total = 10_000
+		var queue []func()
+		a := &app{postQueue: func(fn func()) { queue = append(queue, fn) }}
+		_, progress := a.startWork("move")
+		defer a.endWork()
+		for i := 0; i <= total; i++ {
+			if i == total/2 {
+				time.Sleep(100 * time.Millisecond)
+			}
+			progress(i, total)
+		}
+		progress(total, total)
+		t.Logf("%d recordings: %d progress posts", total, len(queue))
+		want := []int{0, total / 2, total}
+		if len(queue) != len(want) {
+			t.Fatalf("want %d posts, got %d", len(want), len(queue))
+		}
+		for i, fn := range queue {
+			fn()
+			if a.histSet.done != want[i] || a.histSet.total != total {
+				t.Errorf("post %d: got %d/%d, want %d/%d", i, a.histSet.done, a.histSet.total, want[i], total)
+			}
+		}
+	})
+}
+
+// A second picker result must not replace a running job. After Cancel,
+// even an update already on the main queue can't redraw the next job.
+func TestHistoryWorkCancel(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	openHistSettings(t, a, tt)
+	ctx, progress := a.startWork("export")
+	progress(0, 10)
+	frames(tt)
+	if !has(tt, "Exporting the recordings… 0 of 10") {
+		t.Fatalf("missing progress: %q", firstTexts(tt))
+	}
+	a.moveRecordings(t.TempDir())
+	a.exportRecordings(t.TempDir(), false)
+	if a.histSet.busy != "export" || ctx.Err() != nil {
+		t.Fatal("a second job displaced the export")
+	}
+	var queue []func()
+	a.postQueue = func(fn func()) { queue = append(queue, fn) }
+	progress(10, 10)
+	click(t, tt, "Cancel")
+	if ctx.Err() != context.Canceled {
+		t.Fatal("Cancel did not stop the export")
+	}
+	a.endWork()
+	_, next := a.startWork("move")
+	defer a.endWork()
+	next(0, 5)
+	if len(queue) != 2 {
+		t.Fatalf("got %d posts, want 2", len(queue))
+	}
+	a.postQueue = nil
+	queue[1]()
+	rev := a.rev.Peek()
+	queue[0]()
+	if a.histSet.done != 0 || a.histSet.total != 5 || a.rev.Peek() != rev {
+		t.Errorf("late export progress changed or redrew the move: %d/%d", a.histSet.done, a.histSet.total)
+	}
+	a.histSet.open = false
+	next(5, 5)
+	if a.histSet.done != 5 || a.rev.Peek() != rev {
+		t.Error("hidden progress should advance without a redraw")
 	}
 }
 

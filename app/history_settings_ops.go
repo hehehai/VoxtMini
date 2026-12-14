@@ -181,13 +181,25 @@ func (a *app) startWork(what string) (context.Context, func(done, total int)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	hs := &a.histSet
 	hs.busy, hs.done, hs.total, hs.cancel = what, 0, 0, cancel
+	// Move and Export call back serially for every file. Send the first
+	// and last counts immediately, sampling the rest at most ten times/s.
 	last := -1
+	var next time.Time
 	return ctx, func(done, total int) {
-		if done == last {
+		now := time.Now()
+		if done == last || (done < total && now.Before(next)) || ctx.Err() != nil {
 			return
 		}
-		last = done
-		a.post(func() { a.histSet.done, a.histSet.total = done, total })
+		last, next = done, now.Add(100*time.Millisecond)
+		a.dispatch(func() {
+			if ctx.Err() != nil { // Cancel or endWork ran while queued.
+				return
+			}
+			hs.done, hs.total = done, total
+			if hs.open { // Done can close the dialog while the job runs.
+				a.bump()
+			}
+		})
 	}
 }
 
@@ -204,6 +216,9 @@ func (a *app) endWork() {
 
 // moveRecordings moves the recordings to dir ("" = the default folder).
 func (a *app) moveRecordings(dir string) {
+	if a.histSet.busy != "" { // A folder picker can return after another job started.
+		return
+	}
 	h := a.lib.store.History()
 	def := h.DefaultAudioDir()
 	if dir == "" {
@@ -257,6 +272,9 @@ func (a *app) moveRecordings(dir string) {
 // exportRecordings exports into dir the recordings of every entry, or of
 // those the History page shows (its tab and search).
 func (a *app) exportRecordings(dir string, shown bool) {
+	if a.histSet.busy != "" {
+		return
+	}
 	h := a.lib.store.History()
 	q := store.HistoryQuery{WithAudio: true}
 	if shown {
