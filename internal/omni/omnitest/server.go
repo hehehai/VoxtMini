@@ -33,21 +33,27 @@ const speechRMS = 0.02
 func Main() {
 	o := opts()
 	args := os.Args[1:]
-	// The flag checks come first and record nothing, as the real server's
-	// argument parsing fails before it serves (Runtime's probe).
+	// The runtime probes without a model. The native parser stops at an
+	// unknown cache flag before reading the probe's invalid descriptor.
+	if arg(args, "--model-directory") == os.DevNull {
+		record(o, Record{Event: "probe", Args: args})
+		if o.Mode == ModeProbeFail && arg(args, "--auth-token-fd") != "" {
+			os.Exit(1)
+		}
+	}
 	if limit := arg(args, "--cache-limit-mb"); limit != "" {
-		if mb, err := strconv.Atoi(limit); o.Older || err != nil || mb < -1 {
-			if o.Older {
-				fmt.Fprintln(os.Stderr, "unknown argument --cache-limit-mb")
-			} else {
-				fmt.Fprintln(os.Stderr, "--cache-limit-mb must be 0 to 1073741824, or -1 for MLX's limit")
-			}
+		if o.Older || o.NoCache {
+			fmt.Fprintf(os.Stderr, "%s: unknown argument --cache-limit-mb\n", os.Args[0])
+			os.Exit(2)
+		}
+		if mb, err := strconv.Atoi(limit); err != nil || mb < -1 {
+			fmt.Fprintln(os.Stderr, "--cache-limit-mb must be 0 to 1073741824, or -1 for MLX's limit")
 			os.Exit(2)
 		}
 	}
 	fd := arg(args, "--auth-token-fd")
 	if fd != "" && (o.Older || o.NoToken) {
-		fmt.Fprintln(os.Stderr, "unknown argument --auth-token-fd")
+		fmt.Fprintf(os.Stderr, "%s: unknown argument --auth-token-fd\n", os.Args[0])
 		os.Exit(2)
 	}
 	if fd != "" && fd != "0" {

@@ -115,10 +115,8 @@ type Runtime struct {
 	draining []*server
 	closed   bool
 
-	cacheLimitOnce  sync.Once
-	cacheLimitKnown bool // the binary knows --cache-limit-mb (knowsCacheLimit)
-	tokenOnce       sync.Once
-	tokenKnown      bool // the binary knows --auth-token-fd (knowsToken)
+	flagsOnce, cacheWarning   sync.Once
+	cacheLimitKnown, useToken bool
 }
 
 // NewRuntime is a runtime that starts no server until one is used.
@@ -140,32 +138,22 @@ func NewRuntime(cfg Config) *Runtime {
 	return rt
 }
 
-// cacheLimit reports whether spec's server gets --cache-limit-mb: the
-// binary is asked once, as the app may run an older runtime without it.
-func (rt *Runtime) cacheLimit(spec Spec) bool {
-	if spec.ASR == nil || spec.ASR.CacheMB <= 0 {
-		return false
-	}
-	rt.cacheLimitOnce.Do(func() {
-		rt.cacheLimitKnown = knowsCacheLimit(rt.cfg)
-		if !rt.cacheLimitKnown {
-			rt.logf("warning", "%s does not know --cache-limit-mb (an older runtime): MLX's cache stays unbounded", rt.cfg.Binary)
-		}
-	})
-	return rt.cacheLimitKnown
-}
-
-// auth reports whether the servers get a token: the binary is asked once.
-// An older runtime without --auth-token-fd still runs, unguarded, with a
-// warning (docs/behavior.md 3.5b).
-func (rt *Runtime) auth() bool {
-	rt.tokenOnce.Do(func() {
-		rt.tokenKnown = knowsToken(rt.cfg)
-		if !rt.tokenKnown {
+// launchFlags asks qwen3_asr_server once, even if Silero starts first.
+// All servers share its auth protocol; warn about an unbounded cache only
+// when starting a model that would have used the limit.
+func (rt *Runtime) launchFlags(spec Spec) (cacheLimit, auth bool) {
+	rt.flagsOnce.Do(func() {
+		rt.cacheLimitKnown, rt.useToken = probeFlags(rt.cfg)
+		if !rt.useToken {
 			rt.logf("warning", "%s does not know --auth-token-fd (an older runtime): its servers take requests without a token", rt.cfg.Binary)
 		}
 	})
-	return rt.tokenKnown
+	if !rt.cacheLimitKnown && spec.ASR != nil && spec.ASR.CacheMB > 0 {
+		rt.cacheWarning.Do(func() {
+			rt.logf("warning", "%s does not know --cache-limit-mb (an older runtime): MLX's cache stays unbounded", rt.cfg.Binary)
+		})
+	}
+	return rt.cacheLimitKnown, rt.useToken
 }
 
 // IdleTimeout is how long an unused server stays (< 0: until Close).

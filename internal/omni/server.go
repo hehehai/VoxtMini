@@ -115,7 +115,8 @@ func (s *server) launch(op *startOp) {
 		cancel()
 	}
 	started := time.Now()
-	p, ready, err := spawn(s.rt.cfg, s.rt.binary(s.spec), s.spec, s.dir, s.rt.cacheLimit(s.spec), s.rt.auth())
+	cacheLimit, auth := s.rt.launchFlags(s.spec)
+	p, ready, err := spawn(s.rt.cfg, s.rt.binary(s.spec), s.spec, s.dir, cacheLimit, auth)
 	if err == nil {
 		s.mu.Lock()
 		s.spawned = p
