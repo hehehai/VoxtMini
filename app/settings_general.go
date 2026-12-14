@@ -128,6 +128,7 @@ func (a *app) otherLanguagesRow() {
 			return
 		}
 		dropButton(icons.Add, i18n.T("Add a language")).Style(style.NoShrink(true)).Menu(func(m *ui.Menu) {
+			m.Style(a.popupMotion())
 			for _, code := range left {
 				m.Item(uitext.LangLabel(code)).OnClick(func() {
 					a.updateSettings(func(s *settings.Settings) {

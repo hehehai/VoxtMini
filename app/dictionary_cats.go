@@ -67,7 +67,7 @@ func (a *app) catHeader(it dictItem) {
 		if cat.ID == "" {
 			return
 		}
-		moreMenu(i18n.T("Actions of %s", cat.Name), func(m *ui.Menu) {
+		a.moreMenu(i18n.T("Actions of %s", cat.Name), func(m *ui.Menu) {
 			m.Item(i18n.T("Rename")).OnClick(func() {
 				a.openCategory(cat)
 			})

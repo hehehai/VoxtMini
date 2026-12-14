@@ -157,7 +157,7 @@ func (a *app) dictionaryPage() {
 		}
 		a.pageHeaderSwitch("dict-on", i18n.T("Use the dictionary"), &a.prefs.Dictionary.Enabled,
 			func(s *settings.Settings, on bool) { s.Dictionary.Enabled = on })
-		moreMenu("", func(m *ui.Menu) {
+		a.moreMenu("", func(m *ui.Menu) {
 			m.Item(i18n.T("New category")).OnClick(func() {
 				a.openCategory(store.Category{})
 			})

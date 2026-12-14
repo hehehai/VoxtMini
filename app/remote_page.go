@@ -225,7 +225,7 @@ func (a *app) providerCard(kind providers.Kind, pr providers.Preset, w float32) 
 		}
 		a.hideMenu(m, hideKey, name)
 	}
-	b := ui.ButtonBase().Key("rm-card-" + acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).ContextMenu(menu)
+	b := ui.ButtonBase().Key("rm-card-" + acc).Style(attrs...).Label(name).Tooltip(i18n.T("Set up %s", name)).ContextMenu(a.popupMenu(menu))
 	b.Children(func() {
 		ui.Column().Style(style.Gap(px(t, 6)), style.Grow(1), style.MinWidth(0)).Children(func() {
 			// The name on one line (all of it in the tooltip), then ⋯.
@@ -235,7 +235,7 @@ func (a *app) providerCard(kind providers.Kind, pr providers.Preset, w float32) 
 				if hidden {
 					tagChip(i18n.T("Hidden"))
 				}
-				moreMenu(i18n.T("More actions for %s", name), menu).Key("rm-more-" + acc)
+				a.moreMenu(i18n.T("More actions for %s", name), menu).Key("rm-more-" + acc)
 			})
 			model := providers.Model(kind, p)
 			if model == "" {

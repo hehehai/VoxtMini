@@ -310,7 +310,7 @@ func (a *app) soundsRow() {
 					st = &soundPickerState{}
 					a.sounds.pickers[ev.ID] = st
 				}
-				soundPicker(soundPickerSpec{
+				a.soundPicker(soundPickerSpec{
 					Name:      name,
 					Event:     ev,
 					Choice:    choice,

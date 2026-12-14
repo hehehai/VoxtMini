@@ -43,7 +43,7 @@ func (a *app) modelCard(id string) {
 		el.Style(s.Opacity(0.6))
 	}
 	menu := func(mn *ui.Menu) { a.modelMenu(mn, m, st) }
-	el.ContextMenu(menu)
+	el.ContextMenu(a.popupMenu(menu))
 	el.Children(func() {
 		ui.Row().Style(s.Gap(px(t, sp3)), s.Align(s.Start)).Children(func() {
 			ui.Icon(ic.Linear).Style(s.Width(px(t, 20)), s.Height(px(t, 20)), s.TextColor(k.Text2), s.NoShrink(true), s.Margin(px(t, 1), 0, 0, 0))
@@ -73,7 +73,7 @@ func (a *app) modelCard(id string) {
 			})
 			ui.Row().Key("actions").Style(s.Gap(px(t, sp2)), s.NoShrink(true), s.Align(s.Center)).Children(func() {
 				a.modelActions(m, st, name)
-				moreMenu(i18n.T("More actions for %s", name), menu).Key("more")
+				a.moreMenu(i18n.T("More actions for %s", name), menu).Key("more")
 			})
 		})
 		if st.Downloading {

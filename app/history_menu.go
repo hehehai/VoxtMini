@@ -42,6 +42,7 @@ func entryRawCopy(e store.Entry) string {
 func (a *app) entryMenu(row ui.Element, e store.Entry, keys bool, details func()) {
 	text, raw := entryCopyText(e), entryRawCopy(e)
 	row.ContextMenu(func(m *ui.Menu) {
+		m.Style(a.popupMotion())
 		cp := m.Item(i18n.T("Copy")).Disabled(text == "")
 		if keys {
 			cp.Shortcut(ui.Cmd, ui.KeyC)

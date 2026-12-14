@@ -58,7 +58,7 @@ func (a *app) aeDetail(g appctx.Group) {
 				v := onSig.Peek()
 				a.updateGroup(g.ID, func(g *appctx.Group) { g.Enabled = v })
 			})
-			moreMenu("", func(m *ui.Menu) {
+			a.moreMenu("", func(m *ui.Menu) {
 				m.Item(i18n.T("Delete the group")).OnClick(func() {
 					p.delAsk = true
 					a.bump()

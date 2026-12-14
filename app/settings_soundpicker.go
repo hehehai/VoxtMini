@@ -45,7 +45,8 @@ type soundPickerSpec struct {
 	SetVolume func(percent int)
 	// State holds the panel's open, filter and search signals across
 	// parent rebuilds (nil: made per component).
-	State *soundPickerState
+	State      *soundPickerState
+	menuMotion style.Attr
 }
 
 // soundPickerState is a picker's panel: open, the type (pickSuggested,
@@ -85,7 +86,7 @@ const (
 )
 
 // soundPicker is the button and its panel.
-func soundPicker(sp soundPickerSpec) {
+func (a *app) soundPicker(sp soundPickerSpec) {
 	c := ui.Current()
 	t := curTheme(c)
 	k := tok(t)
@@ -99,6 +100,7 @@ func soundPicker(sp soundPickerSpec) {
 		st = &soundPickerState{}
 	}
 	st.init()
+	sp.menuMotion = a.popupMotion()
 	b := ui.ButtonBase().Key("btn").Style(
 		style.Width(px(t, w)), style.Height(px(t, 26)),
 		style.Padding(0, px(t, 8)), style.Gap(px(t, 6)),
@@ -122,6 +124,7 @@ func soundPicker(sp soundPickerSpec) {
 	// Its rows sit sp2 in: radiusDialog keeps them concentric (ui_tokens.go).
 	ui.PopoverBase(b, st.open, func(panel ui.Element) {
 		panel.Key("panel").Style(
+			a.panelMotion(st.open),
 			style.Width(px(t, soundPanelW)),
 			style.Padding(px(t, sp2)),
 			style.Radius(px(t, radiusDialog)),
@@ -260,6 +263,7 @@ func soundTypeMenu(sp soundPickerSpec, st *soundPickerState, lang string) {
 		ui.Icon(icons.AltArrowDown.Linear).Style(style.Width(px(t, 12)), style.Height(px(t, 12)), style.TextColor(k.Text2))
 	})
 	b.Menu(func(m *ui.Menu) {
+		m.Style(sp.menuMotion)
 		var views []string
 		if sp.Catalog != nil {
 			views = append(views, pickAll, pickSuggested)
@@ -302,6 +306,7 @@ func soundVolumeMenu(sp soundPickerSpec) {
 		ui.Icon(ic.Linear).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(k.Text2))
 	})
 	b.Menu(func(m *ui.Menu) {
+		m.Style(sp.menuMotion)
 		for i := len(sounds.VolumeSteps) - 1; i >= 0; i-- {
 			v := sounds.VolumeSteps[i]
 			label := fmt.Sprintf("%d%%", v)
