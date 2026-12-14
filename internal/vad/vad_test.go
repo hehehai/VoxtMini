@@ -358,6 +358,53 @@ func TestLongPauseInsideSpeech(t *testing.T) {
 	}
 }
 
+func TestCompactInPlace(t *testing.T) {
+	// At 1 kHz the segment offsets are also milliseconds.
+	for _, tc := range []struct {
+		name     string
+		samples  int
+		segments []Segment
+		p        Params
+		changed  bool
+	}{
+		{"no speech", 2000, nil, Params{}, false},
+		{"below minimum saving", 1000, []Segment{{450, 550}}, Params{}, false},
+		{"long overlapping copy", 60000, []Segment{{301, 58000}}, Params{}, true},
+		{"short fades", 2000, []Segment{{800, 802}}, Params{LeadMS: 1, TailMS: 1}, true},
+		{"short and long gaps", 8000, []Segment{{0, 500}, {800, 1000}, {3000, 4400}, {7000, 9000}}, Params{}, true},
+		{"invalid padding and gap", 4000, []Segment{{0, 500}, {701, 1100}}, Params{TailMS: -1, LongGapMS: 200, GapKeepMS: 800}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pcm := make([]byte, tc.samples*2)
+			for i := range tc.samples {
+				binary.LittleEndian.PutUint16(pcm[i*2:], uint16(i+1))
+			}
+			owned := bytes.Clone(pcm)
+			a := Analysis{Segments: tc.segments, Speech: len(tc.segments) != 0, Samples: tc.samples}
+			want := Compact(pcm, 1000, a, tc.p)
+			if !bytes.Equal(pcm, owned) || (want.Changed && &want.PCM[0] == &pcm[0]) {
+				t.Fatal("Compact modified or reused its input for trimmed audio")
+			}
+			got := CompactInPlace(owned, 1000, a, tc.p)
+			if got.Changed != tc.changed || got.Changed != want.Changed || got.Original != want.Original ||
+				got.Kept != want.Kept || !slices.Equal(got.Spans, want.Spans) {
+				t.Fatalf("changed %v, spans %v, kept %v; Compact gave %v, %v, %v", got.Changed, got.Spans, got.Kept, want.Changed, want.Spans, want.Kept)
+			}
+			if !bytes.Equal(got.PCM, want.PCM) {
+				t.Fatal("audio differs from Compact")
+			}
+			if &got.PCM[0] != &owned[0] {
+				t.Error("CompactInPlace did not reuse its input")
+			}
+			for i := 1; i < len(got.Spans); i++ {
+				if got.Spans[i].Start < got.Spans[i-1].End {
+					t.Fatalf("overlapping spans: %v", got.Spans)
+				}
+			}
+		})
+	}
+}
+
 func TestDetectorChunking(t *testing.T) {
 	s := loadSample(t)
 	v := makeVariant(s, white, 5)
