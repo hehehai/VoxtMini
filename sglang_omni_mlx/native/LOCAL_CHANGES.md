@@ -117,6 +117,15 @@ chunked-and-length check was about.
 - `--cache-limit-mb` (`qwen3_asr_server`): MLX's buffer cache limit within a
   request (VoxtMini's docs/behavior.md 3.5a).
 
+## Startup notifications
+
+`asr_service::Serve` waits on the same condition variable for model load
+and stop, rather than polling every 20 ms. The first stop wins, including
+before the loader finishes. The detached listeners share ownership of the
+state in case `Serve` returns on a bind failure. Run
+`python3 ci/check_startup.py "$out/bin/qwen3_asr_server"` to check shutdown
+and EOF with the loader blocked on a FIFO instead of a real checkpoint.
+
 ## Added-token lookup
 
 The tokenizer indexes added tokens by their first raw byte. Stable longest-first
