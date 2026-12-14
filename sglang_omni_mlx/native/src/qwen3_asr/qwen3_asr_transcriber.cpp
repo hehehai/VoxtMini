@@ -254,11 +254,9 @@ Qwen3ASRTranscriber::Transcribe(const std::vector<float> &samples,
   const mx::array mel = LogMel(samples, options.layout);
   const int audio_token_count = TokenCount(mel.shape(-1), options.layout);
   const std::vector<int> prompt_ids = PromptIds(audio_token_count, options);
-  // Don't publish a lazy graph left by a failed or cancelled decode.
-  AudioWindowCache windows;
-  if (options.windows) {
-    windows.swap(*options.windows);
-  }
+  // Keep the previous completed batch if a refresh is cancelled at Stop.
+  // Copy only MLX array handles. Publish no unfinished graph on failure.
+  AudioWindowCache windows = options.windows ? *options.windows : std::nullopt;
   const mx::array audio_features = model_.EncodeAudio(
       mel, options.layout, options.windows ? &windows : nullptr);
   const mx::array input_ids(

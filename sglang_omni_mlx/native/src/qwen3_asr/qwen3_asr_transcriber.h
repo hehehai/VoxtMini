@@ -32,7 +32,7 @@ struct TranscriptionOptions {
   // Realtime refreshes continue from text already shown, as ids and text.
   std::vector<int> prefix_token_ids;
   std::string prefix_text;
-  // Realtime only; keeps the segment's encoder batch alive through this job.
+  // Retains a segment's encoder batch through a refresh or its HTTP Final.
   std::shared_ptr<AudioWindowCache> windows;
 };
 
