@@ -13,11 +13,31 @@ VOXTMINI_EVAL_ASR_FAST_DIR="/absolute/path/to/the/model/snapshot" \
 CGO_ENABLED=0 go test -count=1 -timeout 4m -v -run '^TestLocalPreviewLatency$' ./internal/session
 ```
 
-This feeds `zh-plain-1.wav` to Transcribe in 100 ms frames, once on a new
-server and twice on the same server. It measures session start to the first
-nonempty preview and the end of input to the result. The OS file and Metal
-caches may already be warm. It does not measure microphone startup, window
-painting, language model cleanup or insertion, and does not use the clipboard.
+This feeds the synthetic `zh-plain-1.wav` to Transcribe in 100 ms frames,
+once on a new server and twice on the same server. The OS file and Metal
+caches may already be warm. For a 21 s run, add `VOXTMINI_EVAL_LATENCY_21S=1`:
+it joins `zh-plain-1`, `zh-filler-4` and `zh-filler-5` in that order and pads
+the last 267 ms with silence. Set `VOXTMINI_EVAL_WHISPER_DIR` instead of or
+alongside `VOXTMINI_EVAL_ASR_FAST_DIR` to run Whisper large-v3-turbo on the
+same input. It needs `bin/whisper_server` and one model folder containing both
+the MLX checkpoint and the OpenAI tokenizer files.
+
+- From session start: `first-audio` (the synthetic first tick), `resolve`
+  (the test resolver starts warming the model), `ready` (the runtime's model
+  loaded notification, or `warm` if already loaded), `open` (realtime session
+  accepted), `first-preview` (nonempty text while recording), `stop` (the
+  session observes end of input). Whisper is file-only: no Open or preview.
+- `after-end` is Stop to the session's final result. `audio` and `sent` are
+  PCM durations before and after session processing. `edits` compares the
+  recognized text with the synthetic reference (see Scores below). A salvaged
+  preview, missing live preview on Qwen, incomplete recording or error rate
+  over 25% fails the probe.
+
+Like [Voxt's replay harness](https://github.com/sgl-project/sglang-omni/pull/4671),
+this pairs a wait after Stop with a check of the text. It does **not** measure
+insertion at the cursor. It uses the session's Try mode with default settings,
+Chinese as the main language, energy VAD and no cleanup. No microphone, UI,
+shortcut, clipboard, history or personal input is involved.
 
 `go test -run '^$' -bench '^BenchmarkLiveAudio$' -benchmem ./internal/omni`
 measures just the client audio and preview encoding path. It assumes the

@@ -6,12 +6,15 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/asr"
+	"github.com/hehehai/VoxtMini/internal/eval"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/omni"
+	"github.com/hehehai/VoxtMini/internal/resident"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
@@ -42,26 +45,70 @@ func (pcm pacedClip) Record(ctx context.Context, id string, _ proto.CaptureParam
 
 func (pacedClip) Stop(context.Context, string) error { return nil }
 
+func latencyClip(t *testing.T, long bool) eval.Clip {
+	t.Helper()
+	set, err := eval.Load("../../testdata/eval", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !long {
+		clip, ok := set.Clip("zh-plain-1")
+		if !ok {
+			t.Fatal("missing zh-plain-1")
+		}
+		return clip
+	}
+	// Keep all three sentences intact. Pad only the end, never cut speech.
+	clip := set.Join(eval.Long{ID: "zh-21s", Of: []string{"zh-plain-1", "zh-filler-4", "zh-filler-5"}})
+	pad := 21*asr.BytesPerSecond - len(clip.PCM)
+	if pad < 0 || pad > asr.BytesPerSecond {
+		t.Fatalf("unexpected duration before padding: %v", clip.Duration())
+	}
+	clip.PCM = append(clip.PCM, make([]byte, pad)...)
+	return clip
+}
+
 func TestLocalPreviewLatency(t *testing.T) {
-	dir := os.Getenv("VOXTMINI_EVAL_ASR_FAST_DIR")
-	if dir == "" {
-		t.Skip("set VOXTMINI_EVAL_ASR_FAST_DIR to a local Qwen3-ASR 0.6B snapshot")
+	fast, whisper := os.Getenv("VOXTMINI_EVAL_ASR_FAST_DIR"), os.Getenv("VOXTMINI_EVAL_WHISPER_DIR")
+	if fast == "" && whisper == "" {
+		t.Skip("set VOXTMINI_EVAL_ASR_FAST_DIR or VOXTMINI_EVAL_WHISPER_DIR to a local model folder")
 	}
 	bin, err := omni.Locate("", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wav, err := os.ReadFile("../../testdata/eval/zh-plain-1.wav")
-	if err != nil {
-		t.Fatal(err)
+	clip := latencyClip(t, os.Getenv("VOXTMINI_EVAL_LATENCY_21S") == "1")
+	if fast != "" {
+		t.Run(omni.ASRFast, func(t *testing.T) { replayLatency(t, bin, omni.ASRFast, fast, clip) })
 	}
-	pcm, rate, ch, err := asr.ReadWAV(wav)
-	if err != nil || ch != 1 || rate != asr.SampleRate {
-		t.Fatalf("clip: %d Hz %d channels: %v", rate, ch, err)
+	if whisper != "" {
+		t.Run(omni.ASRWhisperTurbo, func(t *testing.T) { replayLatency(t, bin, omni.ASRWhisperTurbo, whisper, clip) })
 	}
-	rt := omni.NewRuntime(omni.Config{Binary: bin})
+}
+
+// Open returns when the server accepts the realtime session, not when
+// it first loads the model. File-only Whisper has no Open or preview.
+type timedASR struct {
+	*omni.ASR
+	opened time.Time
+}
+
+func (a *timedASR) Open(ctx context.Context, req asr.StreamRequest) (asr.Stream, error) {
+	stream, err := a.ASR.Open(ctx, req)
+	a.opened = time.Now()
+	return stream, err
+}
+
+func replayLatency(t *testing.T, bin, model, dir string, clip eval.Clip) {
+	var loaded atomic.Pointer[time.Time]
+	rt := omni.NewRuntime(omni.Config{Binary: bin, OnModel: func(e resident.Event) {
+		if e.Kind == resident.Loaded {
+			now := time.Now()
+			loaded.Store(&now)
+		}
+	}})
 	defer rt.Close()
-	a, err := omni.NewASR(rt, omni.ASRFast, dir)
+	a, err := omni.NewASR(rt, model, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,17 +116,24 @@ func TestLocalPreviewLatency(t *testing.T) {
 	prefs.General.MainLanguage = "zh"
 	prefs.Features.Transcribe.Enhance = false
 	for _, run := range []string{"first", "warm-1", "warm-2"} {
-		var first time.Time
+		provider := &timedASR{ASR: a}
+		var resolve, first, end time.Time
 		done := make(chan Snapshot, 1)
 		m := New(Config{
-			Audio:    pacedClip(pcm),
+			Audio:    pacedClip(clip.PCM),
 			Settings: func() settings.Settings { return prefs },
-			Resolve:  func(context.Context, ModelNeeds, settings.Settings) (Services, error) { return Services{ASR: a}, nil },
+			Resolve: func(context.Context, ModelNeeds, settings.Settings) (Services, error) {
+				resolve = time.Now()
+				a.Warm() // as in the app: overlap model loading with speech
+				return Services{ASR: provider}, nil
+			},
 			OnChange: func(s Snapshot) {
-				if first.IsZero() && strings.TrimSpace(s.Partial) != "" {
+				// The Final also sets Partial. Count only a real live preview.
+				if s.State == Recording && first.IsZero() && strings.TrimSpace(s.Partial) != "" {
 					first = time.Now()
 				}
 				if s.State.Ended() {
+					end = time.Now()
 					done <- s
 				}
 			},
@@ -88,15 +142,38 @@ func TestLocalPreviewLatency(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var s Snapshot
 		select {
-		case s := <-done:
-			if s.State != Done || s.Result == "" || first.IsZero() {
-				t.Fatalf("%s: %s, first=%v, problem=%v", run, s.State, first, s.Problem)
-			}
-			t.Logf("%s: audio=%v first-preview=%v after-end=%v result=%q", run, s.Timings.Audio, first.Sub(s.StartedAt).Round(time.Millisecond), time.Since(s.StoppedAt).Round(time.Millisecond), s.Result)
+		case s = <-done:
 		case <-time.After(90 * time.Second):
 			m.Cancel(id)
 			t.Fatal("session timeout")
+		}
+		// A failed Final can still end in Done with salvaged preview text.
+		if s.State != Done || s.Problem != nil || s.Raw == "" || s.Result != s.Raw || s.Timings.Audio != clip.Duration() {
+			t.Fatalf("%s: %s, problem=%v audio=%v raw=%q result=%q", run, s.State, s.Problem, s.Timings.Audio, s.Raw, s.Result)
+		}
+		sinceStart := func(at time.Time) string {
+			if at.IsZero() {
+				return "n/a"
+			}
+			return at.Sub(s.StartedAt).Round(time.Millisecond).String()
+		}
+		ready := "warm"
+		if at := loaded.Load(); at == nil {
+			t.Fatal("missing model ready event")
+		} else if !at.Before(s.StartedAt) {
+			ready = sinceStart(*at)
+		}
+		score := eval.Compare(clip.Text, s.Raw)
+		t.Logf("%s: clip=%s audio=%v sent=%v first-audio=%s resolve=%s ready=%s open=%s first-preview=%s stop=%s after-end=%v edits=%d/%d result=%q",
+			run, clip.ID, s.Timings.Audio, s.Timings.Sent, sinceStart(s.HeardAt), sinceStart(resolve), ready,
+			sinceStart(provider.opened), sinceStart(first), sinceStart(s.StoppedAt), end.Sub(s.StoppedAt).Round(time.Millisecond), score.Edits(), score.N, s.Result)
+		if a.Caps().Stream && first.IsZero() {
+			t.Fatal("no live preview before Stop")
+		}
+		if score.Rate() > 0.25 {
+			t.Fatalf("transcript differs too much from synthetic reference %q", clip.Text)
 		}
 	}
 }
