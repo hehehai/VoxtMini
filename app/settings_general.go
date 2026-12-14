@@ -53,27 +53,15 @@ func (a *app) generalSettings() {
 		&a.settingsForm.keepResult, func(s *settings.Settings, on bool) { s.General.RestoreClipboard = !on })
 
 	sectionTitle(i18n.T("Menu bar, Dock and login"))
-	g := a.prefs.General
-	// One of the two icons stays on (settings.normalize): the other's
-	// switch is locked on, with a note saying why.
-	menuNote, dockNote := "", ""
-	if !g.ShowInDock {
-		menuNote = i18n.T("Required while the Dock icon is off.")
-	}
-	if !g.MenuBar {
-		dockNote = i18n.T("Required while the menu bar icon is off.")
-	}
-	settingRowNote("menu-bar", i18n.T("Show in the menu bar"), menuNote, func() {
-		a.settingSwitch(&a.settingsForm.menuBar, func(s *settings.Settings, on bool) { s.General.MenuBar = on }).
-			Key("menu-bar-switch").Label(i18n.T("Show in the menu bar")).Disabled(!g.ShowInDock)
-	})
+	a.switchRow("menu-bar", i18n.T("Show in the menu bar"), "",
+		&a.settingsForm.menuBar, func(s *settings.Settings, on bool) { s.General.MenuBar = on })
+	a.switchRow("show-in-dock", i18n.T("Show icon in Dock"), i18n.T("Off: VoxtMini also stays out of ⌘Tab."),
+		&a.settingsForm.showInDock, func(s *settings.Settings, on bool) { s.General.ShowInDock = on })
 	a.switchRow("close-to-tray", i18n.T("Keep running when the window closes"), "",
-		&a.settingsForm.closeToTray, func(s *settings.Settings, on bool) { s.General.CloseToTray = on }).
-		Disabled(!g.MenuBar && !g.ShowInDock)
-	settingRowNoteTip("show-in-dock", i18n.T("Show icon in Dock"), i18n.T("Off: the icon shows only while the window is open."), dockNote, func() {
-		a.settingSwitch(&a.settingsForm.showInDock, func(s *settings.Settings, on bool) { s.General.ShowInDock = on }).
-			Key("show-in-dock-switch").Label(i18n.T("Show icon in Dock")).Disabled(!g.MenuBar)
-	})
+		&a.settingsForm.closeToTray, func(s *settings.Settings, on bool) { s.General.CloseToTray = on })
+	if g := a.prefs.General; !g.MenuBar && !g.ShowInDock && g.CloseToTray {
+		caption(i18n.T("Reopen VoxtMini from Finder or Spotlight."))
+	}
 	a.switchRow("open-at-login", i18n.T("Open at login"), "",
 		&a.settingsForm.openAtLogin, func(s *settings.Settings, on bool) { s.General.LaunchAtLogin = on })
 

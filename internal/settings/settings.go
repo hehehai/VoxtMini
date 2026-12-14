@@ -64,12 +64,11 @@ type General struct {
 	OtherLanguages []string `json:"otherLanguages,omitempty"`
 	// LaunchAtLogin opens VoxtMini when the user logs in.
 	LaunchAtLogin bool `json:"launchAtLogin,omitempty"`
-	// MenuBar shows the menu bar icon; CloseToTray keeps VoxtMini running
-	// there when its window closes, so the shortcuts keep working.
+	// The icons and running in the background are independent. With both
+	// icons off, opening VoxtMini again shows its window.
 	MenuBar     bool `json:"menuBar"`
 	CloseToTray bool `json:"closeToTray"`
-	// ShowInDock makes VoxtMini a regular app, with its icon in the Dock
-	// and in ⌘Tab; off (the default), it is in the menu bar only.
+	// ShowInDock also controls whether VoxtMini appears in ⌘Tab.
 	ShowInDock bool `json:"showInDock,omitempty"`
 	// RestoreClipboard puts the clipboard's earlier content back after a
 	// result is pasted. Off (the default), the result stays on the

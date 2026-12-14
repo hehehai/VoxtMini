@@ -220,15 +220,14 @@ func section(path string) string {
 	return path
 }
 
-// openWindow opens the main window; it runs in App.WhenReady. Opened
-// at login, with the menu bar icon and "Keep running when the window
-// closes" on, VoxtMini starts in the menu bar: the window waits hidden.
+// openWindow opens the main window; it runs in App.WhenReady.
 func (a *app) openWindow() {
 	a.version = mygo.App.Version()
 	a.systemLocale = systemLanguage() // settings_locale.go
 	a.hasMenu = true
 	a.applyLocale() // also builds the native menu for the first time
-	a.winAway = startHidden(mygo.App.WasOpenedAtLogin(), a.prefs.General)
+	atLogin := mygo.App.WasOpenedAtLogin()
+	a.winAway = startHidden(atLogin, a.prefs.General)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:          "VoxtMini",
 		Width:          windowWidth,
@@ -241,14 +240,17 @@ func (a *app) openWindow() {
 		Content:        ui.View(a.view),
 		Hidden:         a.winAway,
 	})
+	if !atLogin {
+		focusOnLaunch() // dock.go: an agent bundle starts inactive
+	}
 	a.maybeOnboard()    // onboarding.go: the setup guide, on the first start
 	a.syncOpenAtLogin() // shell_settings.go
 }
 
-// startHidden says whether the window waits hidden at start: opened at
-// login, when VoxtMini stays in the menu bar or the Dock.
+// At login, start as if the user had closed the window. An explicit
+// launch always shows it, even when both icons are off.
 func startHidden(atLogin bool, g settings.General) bool {
-	return atLogin && (g.MenuBar || g.ShowInDock) && g.CloseToTray
+	return atLogin && g.CloseToTray
 }
 
 func (a *app) view() {

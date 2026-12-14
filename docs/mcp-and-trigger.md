@@ -43,7 +43,7 @@ VoxtMini.app/Contents/Helpers/voxtmini-mcp   ← 独立轻量二进制（约 3�
 - Inboxly 在实测中发现，ChatGPT/Codex 每个对话会同时拉起约 10 个 MCP 桥进程；如果桥是主程序本身，每个进程会占用完整的 Go + UI 运行时内存，而独立的 `voxtmini-mcp` 只导入极少依赖，体积仅几 MB，内存开销极低。
 - 放在 `Contents/Helpers/voxtmini-mcp`，随主 App 一同签名公证，不需要额外沙盒权限。
 - **不开 TCP 端口、不需要 Bearer 令牌**：通过 Unix 套接字文件权限（0600 / 目录 0700）和内核对端进程校验（`LOCAL_PEERPID` / 签名 Team ID）识别连接来源。
-- **自动拉起 App**：客户端连进来时，桥先读数据目录的 `run/mcp.json`（无需开 SQLite）。若开关已开启但 VoxtMini 未运行，则 `open -g -b dev.hehehai.voxtmini` 后台拉起并等待套接字就绪（最多 45 秒）；若开关关闭，桥直接返回清晰的 JSON-RPC 错误，提示用户去设置页开启。
+- **自动拉起 App**：客户端连进来时，桥先读数据目录的 `run/mcp.json`（无需开 SQLite）。若开关已开启但 VoxtMini 未运行，则 `open -g --env VOXTMINI_BACKGROUND=1 -b dev.hehehai.voxtmini` 后台拉起并等待套接字就绪（最多 45 秒）；若开关关闭，桥直接返回清晰的 JSON-RPC 错误，提示用户去设置页开启。
 - **协议兼容**：使用 `github.com/modelcontextprotocol/go-sdk`，同时兼容 MCP 2026-07-28（无状态 `server/discover`）与 2025-11-25（`initialize` 握手）。
 
 ---

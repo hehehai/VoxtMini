@@ -115,6 +115,13 @@ func (a *app) runCommand(cmd command) {
 // what the native menu's items also open, so a key that reaches both
 // does the same thing once.
 func (a *app) shortcuts() {
+	// An accessory has no visible application menu. Keep Quit available
+	// even when there is no menu bar icon either.
+	ui.Shortcut(ui.Cmd, ui.KeyQ, func() {
+		if a.win != nil {
+			mygo.App.Quit()
+		}
+	})
 	ui.Shortcut(ui.Cmd, ui.KeyK, a.openPalette)
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.navigate("/settings") })
 	for i, path := range shortcutPages {

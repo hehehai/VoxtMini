@@ -89,7 +89,7 @@ type settingsSection struct {
 
 func settingsSections() []settingsSection {
 	return []settingsSection{
-		{"general", i18n.T("General"), "General language menu bar login", icons.Settings, (*app).generalSettings},
+		{"general", i18n.T("General"), "General language menu bar Dock login", icons.Settings, (*app).generalSettings},
 		{"permissions", i18n.T("Permissions"), "Permissions microphone accessibility privacy", permissionsIcon, (*app).permissionsSettings},
 		{"audio", i18n.T("Audio"), "Audio microphone input device sounds silence", icons.MicrophoneLarge, (*app).audioSettings},
 		{"overlay", i18n.T("Overlay style"), "Overlay style position opacity corners recording pill", icons.Monitor, (*app).overlaySettings},

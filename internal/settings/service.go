@@ -165,11 +165,6 @@ func normalize(s Settings) Settings {
 		ap.SidebarWidth = min(max(ap.SidebarWidth, MinSidebarWidth), MaxSidebarWidth)
 	}
 	ap.ClosedSections = uniq(ap.ClosedSections)
-	// One of the menu bar icon and the Dock icon stays on: without both,
-	// VoxtMini could not be found once its window closes.
-	if !s.General.MenuBar && !s.General.ShowInDock {
-		s.General.MenuBar = true
-	}
 	s.General.MainLanguage = strings.TrimSpace(s.General.MainLanguage)
 	s.Features.EndCommand.Word = strings.Join(strings.Fields(s.Features.EndCommand.Word), " ")
 	s.General.OtherLanguages = uniq(s.General.OtherLanguages)

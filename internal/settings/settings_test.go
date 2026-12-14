@@ -38,6 +38,18 @@ func TestMigrate(t *testing.T) {
 	}
 }
 
+func TestMigrateIcons(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":1,"general":{"menuBar":false}}`,
+		`{"version":4,"general":{"menuBar":false,"showInDock":false}}`,
+	} {
+		s, err := Migrate([]byte(doc))
+		if err != nil || s.General.MenuBar || s.General.ShowInDock || !s.General.CloseToTray {
+			t.Errorf("%s: %+v, %v", doc, s.General, err)
+		}
+	}
+}
+
 // docs is a Documents in memory that can fail.
 type docs struct {
 	data []byte

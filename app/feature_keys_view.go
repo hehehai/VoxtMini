@@ -33,7 +33,7 @@ func (a *app) featureShortcuts(feature string) {
 	card().Key(p + "-keys-card").Style(style.Gap(px(t, sp2))).Children(func() {
 		hs := hotkey.HotkeysOf(a.prefs.Features, feature)
 		if len(hs) == 0 {
-			if feature == hotkey.Transcribe {
+			if feature == hotkey.Transcribe && a.prefs.General.MenuBar {
 				caption(i18n.T("No shortcut: start from the menu bar, or add one."))
 			} else {
 				caption(i18n.T("No shortcut: add one to use this feature."))
