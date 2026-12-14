@@ -20,7 +20,8 @@ it joins `zh-plain-1`, `zh-filler-4` and `zh-filler-5` in that order and pads
 the last 267 ms with silence. Set `VOXTMINI_EVAL_WHISPER_DIR` instead of or
 alongside `VOXTMINI_EVAL_ASR_FAST_DIR` to run Whisper large-v3-turbo on the
 same input. It needs `bin/whisper_server` and one model folder containing both
-the MLX checkpoint and the OpenAI tokenizer files.
+the supported FP16 MLX checkpoint and the OpenAI tokenizer files. A 4-bit
+Whisper snapshot is not compatible with the pinned Whisper server.
 
 - From session start: `first-audio` (the synthetic first tick), `resolve`
   (the test resolver starts warming the model), `ready` (the runtime's model
@@ -44,6 +45,32 @@ measures just the client audio and preview encoding path. It assumes the
 writer keeps up and pieces complete successfully. `PCM-cap` is retained
 buffer capacity before Finish, not peak process memory or the session's
 separate copy of the recording.
+
+## Long-recording memory and native preview checks
+
+For peak RSS, use a fresh process per duration. On macOS run:
+
+```sh
+scratch=$(mktemp -d)
+CGO_ENABLED=0 GOMAXPROCS=2 go test -p 2 -c -o "$scratch/session.test" ./internal/session
+for bench in '^BenchmarkLongRecording$' '^BenchmarkExtendedRecording$/30min$' '^BenchmarkExtendedRecording$/60min$'; do
+  GOMAXPROCS=2 /usr/bin/time -l "$scratch/session.test" -test.run '^$' -test.bench "$bench" -test.benchtime=1x -test.benchmem
+done
+rm "$scratch/session.test" && rmdir "$scratch"
+```
+
+The test feeds synthetic frames faster than real time, with DSP and a
+mock streaming recognizer, and verifies the saved WAV size. It does not
+raise the product's recording limit. Compare `maximum resident set size`
+(bytes on macOS; on Linux use `/usr/bin/time -f '%M'` for KiB), not total
+allocations. Disk use grows with duration: 16 kHz mono PCM16 is 32,000 B/s.
+An unlinked file is temporary storage, not an assurance of secure erasure.
+File-only ASR, Retry, model processes, and an I/O backlog are separate costs.
+
+For the native encoder, follow [the window cache check](../sglang_omni_mlx/native/LOCAL_CHANGES.md#qwen3-asr-realtime-encoder-reuse).
+Measure replay separately: encoding a hit is not a measurement of the
+whole preview or Stop latency. In particular, the HTTP Final does not
+reuse this cache.
 
 ## The eval set
 
