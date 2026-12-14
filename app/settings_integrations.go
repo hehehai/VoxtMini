@@ -26,7 +26,7 @@ func (a *app) integrationsSettings() {
 		a.integTab = tabSig.Peek()
 		a.bump()
 	})
-	ui.Column().Key("integ-body").Style(style.Gap(px(t, sp4))).Children(func() {
+	ui.Column().Key("integ-body").Style(style.Gap(px(t, sp4)), a.fades.settingsTab.show(itoa(a.integTab))).Children(func() {
 		if a.integTab == 0 {
 			a.integrationsMCPTab()
 		} else {

@@ -18,6 +18,7 @@ import (
 func (a *app) onboarding() {
 	c := ui.Current()
 	if !a.ob.open {
+		a.fades.setup.reset()
 		return
 	}
 	t := c.Theme()
@@ -42,7 +43,7 @@ func (a *app) onboarding() {
 		).Label(i18n.T("Set up VoxtMini"))
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			a.obHeader()
-			ui.ScrollView().Key("ob-scroll-"+itoa(a.ob.step)).TrackScroll(a.scrollOf("ob/"+itoa(a.ob.step))).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			ui.ScrollView().Key("ob-scroll-"+itoa(a.ob.step)).TrackScroll(a.scrollOf("ob/"+itoa(a.ob.step))).Style(style.Grow(1), style.MinHeight(0), a.fades.setup.show(itoa(a.ob.step))).Children(func() {
 				ui.Column().Style(style.Padding(px(t, sp2), px(t, obPadX), px(t, sp5)), style.Gap(px(t, sp3))).Children(func() {
 					a.obTitle()
 					switch a.ob.step {

@@ -129,7 +129,7 @@ func (a *app) appEnhancementPage() {
 	})
 	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		p.list.view("ae-groups", i18n.T("Groups"), inline, shown, true, px(t, aeListW), a.scrollOf("page/ae-groups"), func() { a.aeGroupList(match.GroupID()) })
-		ui.ScrollView().Key("ae-main").TrackScroll(a.scrollOf("page/ae-main")).Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.ScrollView().Key("ae-main").TrackScroll(a.scrollOf("page/ae-main")).Style(style.Grow(1), style.MinWidth(0), a.fades.pageTab.show("group/"+g.ID)).Children(func() {
 			ui.Column().Style(style.Padding(0, px(t, sp6), px(t, sp6)), style.Gap(px(t, sp3)), style.MaxWidth(px(t, 760))).Children(func() {
 				a.aePreviewCard(g, match)
 				if !a.prefs.AppEnhancement.Enabled {

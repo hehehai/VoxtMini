@@ -62,7 +62,9 @@ func px(t *ui.Theme, n float32) float32 { return n * t.FontSize / baseFontSize }
 
 // shellState is the shell's view state and the services it owns.
 type shellState struct {
-	router *ui.Router
+	router         *ui.Router
+	fades          pageFades
+	animateInTests bool // allow tests of motion to advance the window clock
 	// nav is the sidebar's choice; navShown the router path it was last
 	// synced from (see syncNav).
 	nav, navShown string
@@ -130,7 +132,7 @@ const logsRedraw = 100 * time.Millisecond
 // and warnings there too (document "notifications").
 func (a *app) openShell(lib *library, logDir string) {
 	a.bus = lib.bus
-	a.router.Transition = ui.PageFade
+	a.router.Transition, a.setRouter.Transition = ui.PageNone, ui.PageNone // shell_motion.go
 	a.settings = lib.settings
 	a.prefs = lib.settings.Get()
 	notes, err := notify.Open(context.Background(), lib.store.Documents(), a.bus)
@@ -257,6 +259,7 @@ func startHidden(atLogin bool, g settings.General) bool {
 func (a *app) view() {
 	c := ui.Current()
 	a.uiCtx = c
+	a.fades.mount()
 	a.shortcuts()
 	a.toastsView()  // registered once on the window; renders above dialogs
 	a.minuteTicks() // live.go: the history's relative times
@@ -349,7 +352,7 @@ func (a *app) building(c *ui.Context, fn func()) {
 	was := a.inView
 	a.inView = true
 	defer func() { a.inView = was }()
-	if a.win == nil || a.prefs.Appearance.ReduceMotion {
+	if a.win == nil && !a.animateInTests || a.prefs.Appearance.ReduceMotion {
 		c.DisableAnimations()
 	}
 	fn()

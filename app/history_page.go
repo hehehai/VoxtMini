@@ -188,7 +188,11 @@ func (a *app) historyPage() {
 	w := px(t, historyPanelW)
 	inline := a.pageFits(w + px(t, historyListMinW))
 	ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+		body := ui.Column().Style(s.Grow(1), s.MinWidth(0))
+		if h.read { // fade the new results, not the wait for a slow read
+			body.Style(a.fades.pageTab.show(itoa(h.tab)))
+		}
+		body.Children(func() {
 			switch {
 			case !h.read:
 				// The first read is on its way: no empty state yet.

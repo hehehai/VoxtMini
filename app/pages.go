@@ -17,6 +17,7 @@ import (
 // pages builds the page the router shows.
 func (a *app) pages() {
 	a.router.View(func(r *ui.Route) {
+		a.fades.page.route(r, &a.fades.pageTab)
 		for _, p := range pages {
 			if r.Match(p.path) {
 				r.Title(pageTitle(p.path))

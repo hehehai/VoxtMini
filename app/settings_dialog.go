@@ -14,6 +14,8 @@ import (
 func (a *app) settingsDialog() {
 	c := ui.Current()
 	if !a.settingsOpen {
+		a.fades.settings.reset()
+		a.fades.settingsTab.reset()
 		return
 	}
 	sections := settingsSections()
@@ -85,6 +87,7 @@ func (a *app) settingsDialog() {
 			ui.Box().Style(style.Width(1), style.Background(k.Line))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				a.setRouter.View(func(r *ui.Route) {
+					a.fades.settings.route(r, &a.fades.settingsTab)
 					var section settingsSection
 					for _, s := range sections {
 						if r.Match("/" + s.id) {

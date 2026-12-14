@@ -126,33 +126,39 @@ func (a *app) modelsPage() {
 		ui.Column().Style(s.Padding(0, px(t, sp6), px(t, sp6)), s.Gap(px(t, sp3)), s.MaxWidth(px(t, 880))).Children(func() {
 			l := a.listModels()
 			a.modelsToolbar(l)
-			if len(l.rec)+len(l.apples)+len(l.more)+len(l.mine)+len(l.rest) == 0 {
-				emptyState(icons.EyeClosed, i18n.T("Every model here is hidden"), i18n.T("Show the hidden models to bring one back."), nil)
+			key := itoa(a.mdTab) + "/" + itoa(a.mdFilter)
+			if a.mdShowHidden {
+				key += "/hidden"
 			}
-			if len(l.rec) > 0 {
-				sectionTitleTip(i18n.T("Recommended"), a.modelsTip())
-				for _, id := range l.rec {
-					a.modelCard(id)
+			ui.Column().Style(s.Gap(px(t, sp3)), a.fades.pageTab.show(key)).Children(func() {
+				if len(l.rec)+len(l.apples)+len(l.more)+len(l.mine)+len(l.rest) == 0 {
+					emptyState(icons.EyeClosed, i18n.T("Every model here is hidden"), i18n.T("Show the hidden models to bring one back."), nil)
 				}
-			}
-			if len(l.apples) > 0 {
-				sectionTitleTip(i18n.T("Built into macOS"), i18n.T("Nothing to download; they run on this Mac."))
-				for _, id := range l.apples {
-					a.appleCard(id) // models_apple.go
+				if len(l.rec) > 0 {
+					sectionTitleTip(i18n.T("Recommended"), a.modelsTip())
+					for _, id := range l.rec {
+						a.modelCard(id)
+					}
 				}
-			}
-			if len(l.more) > 0 {
-				sectionTitleTip(i18n.T("More models"), i18n.T("Experimental ones are not yet checked on a Mac."))
-				for _, id := range l.more {
-					a.modelCard(id)
+				if len(l.apples) > 0 {
+					sectionTitleTip(i18n.T("Built into macOS"), i18n.T("Nothing to download; they run on this Mac."))
+					for _, id := range l.apples {
+						a.appleCard(id) // models_apple.go
+					}
 				}
-			}
-			if len(l.mine)+len(l.rest) > 0 {
-				a.providerCards(pkind, l.mine, l.rest) // remote_page.go
-			}
-			if a.mdFilter != filterRemote {
-				a.modelsAdvanced() // models_keep.go
-			}
+				if len(l.more) > 0 {
+					sectionTitleTip(i18n.T("More models"), i18n.T("Experimental ones are not yet checked on a Mac."))
+					for _, id := range l.more {
+						a.modelCard(id)
+					}
+				}
+				if len(l.mine)+len(l.rest) > 0 {
+					a.providerCards(pkind, l.mine, l.rest) // remote_page.go
+				}
+				if a.mdFilter != filterRemote {
+					a.modelsAdvanced() // models_keep.go
+				}
+			})
 		})
 	})
 	a.modelDeleteDialogs()  // models_delete.go
