@@ -73,12 +73,25 @@ func (r *run) cleanUp(text string) (string, string, error) {
 	if len(parts) > 1 {
 		r.logf("info", "cleaning up %d characters in %d pieces", len([]rune(text)), len(parts))
 	}
-	var answers []string
+	var answers compose.PartJoiner
+	publish := func(text string) {
+		draft := r.written(text) // kana anywhere protect the whole draft
+		r.m.update(r, func(s *Snapshot) { s.Draft = draft })
+	}
 	var failed error
 	for i, p := range parts {
-		draft := newDrafter(r, parts[:i+1], answers)
-		req := llm.Request{Messages: llmMessages(p.Output), Skill: llm.SkillTranscribeEnhance, OnDelta: draft.add}
+		var buf strings.Builder
+		var last time.Time
+		add := func(delta string) {
+			buf.WriteString(delta)
+			if now := time.Now(); now.Sub(last) >= draftEvery {
+				last = now
+				publish(answers.Draft(buf.String()))
+			}
+		}
+		req := llm.Request{Messages: llmMessages(p.Output), Skill: llm.SkillTranscribeEnhance, OnDelta: add}
 		resp, err := r.llmChat(r.m.cfg.llmDeadlines(req, utf8.RuneCountInString(p.Text), r.m.cfg.LLMTimeout, r.svc.LLMInfo.Thinks))
+		answer := p.Text
 		switch {
 		case r.ctx.Err() != nil:
 			return text, p.Profile(), r.ctx.Err()
@@ -90,13 +103,13 @@ func (r *run) cleanUp(text string) (string, string, error) {
 			if failed == nil {
 				failed = err
 			}
-			answers = append(answers, p.Text)
 		default:
-			answers = append(answers, r.written(compose.Clean(resp.Text, p.Text)))
+			answer = r.written(compose.Clean(resp.Text, p.Text))
 		}
-		draft.done(answers)
+		answers.Append(answer, p.After)
+		publish(answers.String())
 	}
-	return compose.JoinParts(parts, answers), parts[0].Profile(), failed
+	return answers.String(), parts[0].Profile(), failed
 }
 
 // llmMessages are a composed request's messages for the model.
@@ -106,38 +119,4 @@ func llmMessages(out compose.Output) []llm.Message {
 		msgs = append(msgs, llm.Message{Role: llm.Role(m.Role), Content: m.Content})
 	}
 	return msgs
-}
-
-// drafter streams the clean-up of a part into the snapshot's Draft,
-// after the answers of the parts before it, every draftEvery at most.
-type drafter struct {
-	r       *run
-	parts   []compose.Part
-	answers []string
-	buf     strings.Builder
-	last    time.Time
-}
-
-func newDrafter(r *run, parts []compose.Part, answers []string) *drafter {
-	return &drafter{r: r, parts: parts, answers: answers[:len(answers):len(answers)]}
-}
-
-func (d *drafter) add(delta string) {
-	d.buf.WriteString(delta)
-	if now := time.Now(); now.Sub(d.last) >= draftEvery {
-		d.last = now
-		d.publish()
-	}
-}
-
-// publish puts the draft so far in the snapshot.
-func (d *drafter) publish() {
-	draft := d.r.written(compose.JoinParts(d.parts, append(d.answers, d.buf.String())))
-	d.r.m.update(d.r, func(s *Snapshot) { s.Draft = draft })
-}
-
-// done puts the answers of the parts so far in the snapshot.
-func (d *drafter) done(answers []string) {
-	draft := d.r.written(compose.JoinParts(d.parts, answers))
-	d.r.m.update(d.r, func(s *Snapshot) { s.Draft = draft })
 }

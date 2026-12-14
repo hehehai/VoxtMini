@@ -67,31 +67,56 @@ func BuildParts(in Input) ([]Part, error) {
 // of them has lines of its own, a space after an answer that ends in
 // Latin script, or nothing (Chinese).
 func JoinParts(parts []Part, answers []string) string {
-	var b strings.Builder
-	prev, after := "", ""
+	var j PartJoiner
 	for i, a := range answers {
-		a = strings.TrimSpace(a)
-		if a == "" {
-			continue
-		}
-		if prev != "" {
-			last, _ := utf8.DecodeLastRuneInString(prev)
-			switch {
-			case strings.Contains(after, "\n\n"):
-				b.WriteString("\n\n")
-			case strings.Contains(after, "\n") || strings.Contains(prev, "\n") || strings.Contains(a, "\n"):
-				b.WriteString("\n")
-			case last < utf8.RuneSelf:
-				b.WriteString(" ")
-			}
-		}
-		b.WriteString(a)
-		prev = a
+		after := j.after
 		if i < len(parts) {
 			after = parts[i].After
 		}
+		j.Append(a, after)
 	}
-	return b.String()
+	return j.String()
+}
+
+// PartJoiner joins answers incrementally with JoinParts' spacing. Its
+// zero value is ready to use. Do not copy it after the first Append.
+type PartJoiner struct {
+	text        strings.Builder
+	prev, after string // last non-empty answer and the break after its input
+}
+
+// Append commits an answer and its input's After.
+func (j *PartJoiner) Append(answer, after string) {
+	a := strings.TrimSpace(answer)
+	if a != "" {
+		j.text.WriteString(j.separator(a))
+		j.text.WriteString(a)
+		j.prev, j.after = a, after
+	}
+}
+
+// String returns the committed answers.
+func (j *PartJoiner) String() string { return j.text.String() }
+
+// Draft includes a partial answer without committing it. Its separator
+// can still change if a later delta adds a line.
+func (j *PartJoiner) Draft(partial string) string {
+	a := strings.TrimSpace(partial)
+	return j.String() + j.separator(a) + a
+}
+
+func (j *PartJoiner) separator(a string) string {
+	switch {
+	case j.prev == "" || a == "":
+		return ""
+	case strings.Contains(j.after, "\n\n"):
+		return "\n\n"
+	case strings.Contains(j.after, "\n") || strings.Contains(j.prev, "\n") || strings.Contains(a, "\n"):
+		return "\n"
+	case j.prev[len(j.prev)-1] < utf8.RuneSelf:
+		return " "
+	}
+	return ""
 }
 
 // boundaries split a text, strongest first: after a sentence (its

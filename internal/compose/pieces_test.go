@@ -193,6 +193,27 @@ func TestJoinParts(t *testing.T) {
 	}
 }
 
+// A draft may introduce a line break, then be replaced by a shorter
+// answer or dropped. Only a committed, non-empty answer sets the next break.
+func TestPartJoinerDraft(t *testing.T) {
+	var j PartJoiner
+	j.Append(" One. ", " ")
+	for _, tc := range []struct{ partial, want string }{
+		{"\t\u3000", "One."},
+		{" Two\n", "One. Two"},
+		{" Two\nThree ", "One.\nTwo\nThree"},
+	} {
+		if got := j.Draft(tc.partial); got != tc.want {
+			t.Errorf("draft of %q: %q, want %q", tc.partial, got, tc.want)
+		}
+	}
+	j.Append("\n", "\n\n")
+	j.Append("你好。", "\r\n")
+	if got := j.Draft("Done."); got != "One. 你好。\nDone." {
+		t.Errorf("after dropped answer: %q", got)
+	}
+}
+
 func BenchmarkLanguagePieces(b *testing.B) {
 	for _, tc := range []struct{ name, text string }{
 		{"short", "今天下午三点开会。请带上周报。"},
