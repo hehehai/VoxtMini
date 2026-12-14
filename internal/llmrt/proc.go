@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/llmrt/wire"
@@ -21,8 +20,7 @@ type proc struct {
 	ids    atomic.Int64
 
 	mu         sync.Mutex
-	pending    map[string]*call
-	closed     bool
+	pending    map[string]*call // nil after exit
 	killReason string
 	// candidate is a solitary load or chat's model. Trust it only once
 	// pending empties: a drop, error or overlapping call clears it.
@@ -30,21 +28,10 @@ type proc struct {
 }
 
 type call struct {
-	method string
 	notify func(wire.Message)
 	done   chan struct{}
-	resp   wire.Message
+	result json.RawMessage
 	err    error
-}
-
-func (c *call) result() (json.RawMessage, error) {
-	if c.err != nil {
-		return nil, c.err
-	}
-	if c.resp.Error != nil {
-		return nil, c.resp.Error
-	}
-	return c.resp.Result, nil
 }
 
 // startProc spawns the process and its readers; end handles its exit.
@@ -78,26 +65,26 @@ func (p *proc) handle(line []byte) {
 		delete(p.pending, m.ID)
 		p.mu.Unlock()
 		if c != nil {
-			c.resp = m
+			c.result = m.Result
+			if m.Error != nil {
+				c.err = m.Error
+			}
 			close(c.done)
 		}
 	case wire.KindNotification:
-		var ref struct {
-			Job string `json:"job"`
-		}
-		m.DecodeParams(&ref)
 		if m.Method == wire.MethodLog {
 			var lp wire.LogParams
 			if m.DecodeParams(&lp) == nil {
-				p.rt.log(severity(lp.Level), lp.Message)
+				p.rt.log(procio.LogLevel(lp.Level), lp.Message)
 			}
 			return
 		}
-		if ref.Job == "" {
+		job := procio.JobID(m.Params)
+		if job == "" {
 			return
 		}
 		p.mu.Lock()
-		c := p.pending[ref.Job]
+		c := p.pending[job]
 		p.mu.Unlock()
 		if c != nil && c.notify != nil {
 			c.notify(m)
@@ -108,9 +95,8 @@ func (p *proc) handle(line []byte) {
 // end fails the process's calls and tells the runtime.
 func (p *proc) end(waitErr error) {
 	p.mu.Lock()
-	p.closed = true
 	calls := p.pending
-	p.pending = map[string]*call{}
+	p.pending = nil
 	reason := p.killReason
 	p.mu.Unlock()
 	msg := "voxtmini-llm exited"
@@ -164,9 +150,9 @@ func (p *proc) call(ctx context.Context, method string, params any, notify func(
 	if err != nil {
 		return nil, fmt.Errorf("%s params: %w", method, err)
 	}
-	c := &call{method: method, notify: notify, done: make(chan struct{})}
+	c := &call{notify: notify, done: make(chan struct{})}
 	p.mu.Lock()
-	if p.closed {
+	if p.pending == nil {
 		p.mu.Unlock()
 		return nil, ErrExited
 	}
@@ -189,29 +175,21 @@ func (p *proc) call(ctx context.Context, method string, params any, notify func(
 	}
 	select {
 	case <-c.done:
-		return c.result()
+		return c.result, c.err
 	case <-ctx.Done():
 	}
 	if !wire.IsJob(method) {
 		p.drop(id)
 		return nil, ctx.Err()
 	}
-	go func() {
-		cctx, cancel := context.WithTimeout(context.Background(), p.rt.cfg.CancelGrace)
-		defer cancel()
-		p.call(cctx, wire.MethodJobCancel, wire.CancelParams{Job: id}, nil)
-	}()
-	grace := time.NewTimer(p.rt.cfg.CancelGrace)
-	defer grace.Stop()
-	select {
-	case <-c.done:
-	case <-grace.C:
+	procio.CancelJob(c.done, p.rt.cfg.CancelGrace, func(ctx context.Context) {
+		p.call(ctx, wire.MethodJobCancel, wire.CancelParams{Job: id}, nil)
+	}, func() {
 		p.kill(fmt.Sprintf("chat %s did not stop within %s of being cancelled", id, p.rt.cfg.CancelGrace))
-		<-c.done
-	}
+	})
 	p.drop(id) // the chat may have succeeded just as ctx ended
-	if _, err := c.result(); err != nil {
-		return nil, fmt.Errorf("%w (%v)", ctx.Err(), err)
+	if c.err != nil {
+		return nil, fmt.Errorf("%w (%v)", ctx.Err(), c.err)
 	}
 	return nil, ctx.Err()
 }
@@ -226,19 +204,11 @@ func (p *proc) drop(id string) {
 func (p *proc) hasModel(m wire.Model) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return !p.closed && len(p.pending) == 0 && m.ID != "" && p.candidate == m
+	return p.pending != nil && len(p.pending) == 0 && m.ID != "" && p.candidate == m
 }
 
 func (p *proc) busy() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return len(p.pending) > 0
-}
-
-func severity(level string) core.Severity {
-	switch s := core.Severity(level); s {
-	case core.SeverityDebug, core.SeverityInfo, core.SeverityWarning, core.SeverityError:
-		return s
-	}
-	return core.SeverityInfo
 }

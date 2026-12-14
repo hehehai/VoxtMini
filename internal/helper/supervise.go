@@ -60,12 +60,9 @@ type proc struct {
 	exited chan struct{}
 
 	mu      sync.Mutex
-	pending map[string]*call
-	closed  bool
+	pending map[string]*call // nil after exit
 
-	pcmCalls    atomic.Int32 // calls accepting typed frames; a hint, not used for routing
-	helloDone   atomic.Bool
-	intentional atomic.Bool // stopped on purpose: no failure, no restart
+	pcmCalls atomic.Int32 // calls accepting typed frames; a hint, not used for routing
 	// Set before the process is killed for a reason of the supervisor.
 	failReason FailReason
 	failErr    string
@@ -77,19 +74,9 @@ type call struct {
 	notify   func(proto.Message)
 	pcm      func(*proto.PCMParams)
 	done     chan struct{}
-	resp     proto.Message
+	result   json.RawMessage
 	err      error
 	answered time.Time // when the reader read the response line
-}
-
-func (c *call) result() (json.RawMessage, error) {
-	if c.err != nil {
-		return nil, c.err
-	}
-	if c.resp.Error != nil {
-		return nil, c.resp.Error
-	}
-	return c.resp.Result, nil
 }
 
 func (s *supervisor) Start(ctx context.Context) error {
@@ -180,7 +167,6 @@ func (s *supervisor) Restart() error {
 	}
 	s.mu.Unlock()
 	if p != nil {
-		p.intentional.Store(true)
 		p.Kill()
 		<-p.exited
 	}
@@ -196,9 +182,6 @@ func (s *supervisor) Stop() {
 		s.timer = nil
 	}
 	p := s.proc
-	if p != nil {
-		p.intentional.Store(true)
-	}
 	s.proc = nil
 	s.status.State, s.status.PID, s.status.Hello = Stopped, 0, nil
 	s.status.RestartAt, s.status.Since = time.Time{}, time.Now()
@@ -208,16 +191,9 @@ func (s *supervisor) Stop() {
 	st := s.statusLocked()
 	s.mu.Unlock()
 	if p != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		p.call(ctx, "", proto.MethodShutdown, nil, nil, &Trace{Start: time.Now()})
-		cancel()
-		p.CloseInput()
-		select {
-		case <-p.exited:
-		case <-time.After(3 * time.Second):
-			p.Kill()
-			<-p.exited
-		}
+		p.Shutdown(p.exited, func(ctx context.Context) {
+			p.call(ctx, "", proto.MethodShutdown, nil, nil, &Trace{Start: time.Now()})
+		}, p.Kill)
 	}
 	s.publish(st)
 }

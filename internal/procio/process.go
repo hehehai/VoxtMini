@@ -2,11 +2,13 @@ package procio
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,29 @@ import (
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/logs"
 )
+
+// Find looks in packaged resources before the platform-specific dev tree.
+// Only development builds may override the executable through the environment.
+func Find(resources, dir, bin, envKey string, allowEnv bool) string {
+	absolute := func(path string) string {
+		if abs, err := filepath.Abs(path); err == nil {
+			return abs
+		}
+		return path
+	}
+	if allowEnv {
+		if path := os.Getenv(envKey); path != "" {
+			return absolute(path)
+		}
+	}
+	for _, root := range []string{resources, filepath.Join(resources, runtime.GOOS+"-"+runtime.GOARCH)} {
+		path := filepath.Join(root, dir, bin)
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			return absolute(path)
+		}
+	}
+	return ""
+}
 
 // Process owns one child's pipes. Its supervisor owns the protocol,
 // outstanding calls and exit policy.
@@ -105,4 +130,33 @@ func (p *Process) WriteLine(line []byte) error {
 	defer p.writeMu.Unlock()
 	_, err := p.stdin.Write(line)
 	return err
+}
+
+// Shutdown gives the shutdown RPC a second, then closes stdin and waits for exit.
+func (p *Process) Shutdown(exited <-chan struct{}, request func(context.Context), kill func()) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	request(ctx)
+	cancel()
+	p.CloseInput()
+	waitOrKill(exited, 3*time.Second, kill)
+}
+
+// CancelJob sends job.cancel concurrently: the original job can answer
+// before the cancellation request. Wait for the job, even after a kill.
+func CancelJob(done <-chan struct{}, grace time.Duration, request func(context.Context), kill func()) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), grace)
+		defer cancel()
+		request(ctx)
+	}()
+	waitOrKill(done, grace, kill)
+}
+
+func waitOrKill(done <-chan struct{}, grace time.Duration, kill func()) {
+	select {
+	case <-done:
+	case <-time.After(grace):
+		kill()
+		<-done
+	}
 }

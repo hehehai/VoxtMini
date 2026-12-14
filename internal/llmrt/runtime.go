@@ -308,16 +308,9 @@ func (r *Runtime) shutdownLocked(state State, msg string) {
 	r.stopping = make(chan struct{})
 	r.cancelIdle()
 	r.mu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	p.call(ctx, wire.MethodShutdown, nil, nil)
-	cancel()
-	p.CloseInput()
-	select {
-	case <-p.exited:
-	case <-time.After(3 * time.Second):
-		p.kill("did not exit after llm.shutdown")
-		<-p.exited
-	}
+	p.Shutdown(p.exited, func(ctx context.Context) {
+		p.call(ctx, wire.MethodShutdown, nil, nil)
+	}, func() { p.kill("did not exit after llm.shutdown") })
 	r.mu.Lock()
 	r.gone(p)
 	r.status.State, r.status.Err, r.status.PID, r.status.Since = state, msg, 0, time.Now()

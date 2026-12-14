@@ -6,6 +6,7 @@ package procio
 
 import (
 	"bufio"
+	"encoding/json"
 	"strings"
 	"sync"
 
@@ -32,6 +33,24 @@ func ReadLine(r *bufio.Reader, max int) ([]byte, error) {
 			return buf, err
 		}
 	}
+}
+
+// JobID reads just the routing key of a notification.
+func JobID(params json.RawMessage) string {
+	var ref struct {
+		Job string `json:"job"`
+	}
+	json.Unmarshal(params, &ref)
+	return ref.Job
+}
+
+// LogLevel normalizes a structured log notification's severity.
+func LogLevel(level string) core.Severity {
+	switch s := core.Severity(level); s {
+	case core.SeverityDebug, core.SeverityInfo, core.SeverityWarning, core.SeverityError:
+		return s
+	}
+	return core.SeverityInfo
 }
 
 // StderrLevel guesses the level of a free-form stderr line.

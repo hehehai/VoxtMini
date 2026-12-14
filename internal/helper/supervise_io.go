@@ -11,6 +11,7 @@ import (
 
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
+	"github.com/hehehai/VoxtMini/internal/procio"
 )
 
 func isClosed(ch chan struct{}) bool {
@@ -42,31 +43,25 @@ func (p *proc) handleLine(line []byte) {
 		delete(p.pending, m.ID)
 		p.mu.Unlock()
 		if c != nil {
-			c.resp, c.answered = m, at
+			c.result, c.answered = m.Result, at
+			if m.Error != nil {
+				c.err = m.Error
+			}
 			close(c.done)
 		}
 	case proto.KindNotification:
-		var ref struct {
-			Job string `json:"job"`
-		}
-		m.DecodeParams(&ref)
 		if m.Method == proto.MethodLog {
-			p.log(m)
+			var lp proto.LogParams
+			if m.DecodeParams(&lp) == nil {
+				p.s.emit(core.LogEntry{Time: time.Now(), Level: procio.LogLevel(lp.Level), Source: LogSource, Message: lp.Message})
+			}
 		}
-		var c *call
-		if ref.Job != "" {
-			p.mu.Lock()
-			c = p.pending[ref.Job]
-			p.mu.Unlock()
-		}
-		switch {
-		case c != nil:
-			if c.notify != nil {
+		if job := procio.JobID(m.Params); job != "" {
+			// Drop late notifications instead of forwarding them to OnNotify.
+			if c := p.lookup(job); c != nil && c.notify != nil {
 				c.notify(m)
 			}
-		case ref.Job != "":
-			// A job that answered already (or was never ours): dropped.
-		case m.Method != proto.MethodLog && p.s.cfg.OnNotify != nil:
+		} else if m.Method != proto.MethodLog && p.s.cfg.OnNotify != nil {
 			p.s.cfg.OnNotify(m)
 		}
 	}
@@ -88,9 +83,7 @@ func (p *proc) handlePCM(line []byte) bool {
 	if frame.Method != proto.MethodCapturePCM || frame.Params.Job == "" {
 		return false
 	}
-	p.mu.Lock()
-	c := p.pending[frame.Params.Job]
-	p.mu.Unlock()
+	c := p.lookup(frame.Params.Job)
 	if c == nil {
 		return true // late frame
 	}
@@ -101,18 +94,10 @@ func (p *proc) handlePCM(line []byte) bool {
 	return true
 }
 
-func (p *proc) log(m proto.Message) {
-	var lp proto.LogParams
-	if m.DecodeParams(&lp) != nil {
-		return
-	}
-	level := core.Severity(lp.Level)
-	switch level {
-	case core.SeverityDebug, core.SeverityInfo, core.SeverityWarning, core.SeverityError:
-	default:
-		level = core.SeverityInfo
-	}
-	p.s.emit(core.LogEntry{Time: time.Now(), Level: level, Source: LogSource, Message: lp.Message})
+func (p *proc) lookup(job string) *call {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.pending[job]
 }
 
 // emit hands a log line to Config.Log, or the bus.
@@ -127,7 +112,7 @@ func (s *supervisor) emit(e core.LogEntry) {
 func (p *proc) isClosed() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.closed
+	return p.pending == nil
 }
 
 func (p *proc) running() []string {
@@ -184,7 +169,7 @@ func (p *proc) call(ctx context.Context, id, method string, params any, c *call,
 	}
 	c.method, c.done = method, make(chan struct{})
 	p.mu.Lock()
-	if p.closed {
+	if p.pending == nil {
 		p.mu.Unlock()
 		return nil, ErrExited
 	}
@@ -207,30 +192,21 @@ func (p *proc) call(ctx context.Context, id, method string, params any, c *call,
 	select {
 	case <-c.done:
 		tr.answered(c)
-		return c.result()
+		return c.result, c.err
 	case <-ctx.Done():
 	}
 	if !proto.IsJob(method) {
 		p.drop(id)
 		return nil, ctx.Err()
 	}
-	// Ask the helper to stop the job; it answers the job with "cancelled".
-	go func() {
-		cctx, cancel := context.WithTimeout(context.Background(), p.s.cfg.CancelGrace)
-		defer cancel()
-		p.call(cctx, "", proto.MethodJobCancel, proto.CancelParams{Job: id}, nil, &Trace{Start: time.Now()})
-	}()
-	grace := time.NewTimer(p.s.cfg.CancelGrace)
-	defer grace.Stop()
-	select {
-	case <-c.done:
-	case <-grace.C:
+	procio.CancelJob(c.done, p.s.cfg.CancelGrace, func(ctx context.Context) {
+		p.call(ctx, "", proto.MethodJobCancel, proto.CancelParams{Job: id}, nil, &Trace{Start: time.Now()})
+	}, func() {
 		p.s.cfg.Logf("helper: job %s did not stop within %s of being cancelled: restarting the helper", id, p.s.cfg.CancelGrace)
 		p.killFor(FailStuck, fmt.Sprintf("job %s did not stop within %s of being cancelled", id, p.s.cfg.CancelGrace), false)
-		<-c.done
-	}
+	})
 	tr.answered(c)
-	return c.result()
+	return c.result, c.err
 }
 
 func (p *proc) drop(id string) {

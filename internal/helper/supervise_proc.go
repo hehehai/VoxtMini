@@ -62,7 +62,6 @@ func (s *supervisor) spawn(auto bool) {
 	}
 	if s.stopped {
 		s.mu.Unlock()
-		p.intentional.Store(true)
 		p.Kill()
 		return
 	}
@@ -134,7 +133,6 @@ func (s *supervisor) handshake(p *proc) {
 		s.protocolMismatch(p, fmt.Sprintf("it speaks protocol %d; want %d", hello.Protocol, proto.Version))
 		return
 	}
-	p.helloDone.Store(true)
 	s.mu.Lock()
 	if s.proc != p {
 		s.mu.Unlock()
@@ -173,9 +171,8 @@ func (s *supervisor) protocolMismatch(p *proc, detail string) {
 // exit marks the helper failed and plans a restart.
 func (s *supervisor) exited(p *proc, waitErr error) {
 	p.mu.Lock()
-	p.closed = true
 	calls := p.pending
-	p.pending = map[string]*call{}
+	p.pending = nil
 	reason, msg, noRestart := p.failReason, p.failErr, p.noRestart
 	p.mu.Unlock()
 	close(p.exited)
@@ -185,15 +182,11 @@ func (s *supervisor) exited(p *proc, waitErr error) {
 	}
 
 	s.mu.Lock()
-	if s.proc != p {
+	if s.proc != p { // Stop and Restart detach the process before stopping it.
 		s.mu.Unlock()
 		return
 	}
 	s.proc = nil
-	if p.intentional.Load() {
-		s.mu.Unlock()
-		return
-	}
 	if reason == "" {
 		reason, msg = FailCrashed, "the helper exited"
 		if waitErr != nil {
