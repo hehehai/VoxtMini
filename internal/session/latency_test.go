@@ -4,7 +4,11 @@ package session
 // at microphone pace; no microphone, LLM, clipboard, UI or history writes.
 import (
 	"context"
+	"fmt"
 	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -13,6 +17,7 @@ import (
 	"github.com/hehehai/VoxtMini/internal/asr"
 	"github.com/hehehai/VoxtMini/internal/eval"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
+	"github.com/hehehai/VoxtMini/internal/macx"
 	"github.com/hehehai/VoxtMini/internal/omni"
 	"github.com/hehehai/VoxtMini/internal/resident"
 	"github.com/hehehai/VoxtMini/internal/settings"
@@ -174,6 +179,77 @@ func replayLatency(t *testing.T, bin, model, dir string, clip eval.Clip) {
 		}
 		if score.Rate() > 0.25 {
 			t.Fatalf("transcript differs too much from synthetic reference %q", clip.Text)
+		}
+	}
+	if raw := os.Getenv("VOXTMINI_EVAL_IDLE_SECONDS"); raw != "" {
+		seconds, err := strconv.Atoi(raw)
+		if err != nil || seconds <= 0 || seconds >= int(rt.IdleTimeout()/time.Second) {
+			t.Fatalf("VOXTMINI_EVAL_IDLE_SECONDS must be positive and shorter than %v", rt.IdleTimeout())
+		}
+		observeIdle(t, rt, model, time.Duration(seconds)*time.Second)
+	}
+}
+
+// Sample only the server owned by this replay. No requests during the window.
+func observeIdle(t *testing.T, rt *omni.Runtime, model string, window time.Duration) {
+	servers := rt.Processes()
+	if len(servers) != 1 || servers[0].ID != model {
+		t.Fatalf("expected one warm %s server, got %v", model, servers)
+	}
+	pid := servers[0].PID
+	sample := func() (time.Time, time.Duration, macx.ProcMemory) {
+		cmd := exec.CommandContext(t.Context(), "/bin/ps", "-p", strconv.Itoa(pid), "-o", "time=")
+		cmd.Env = append(os.Environ(), "LC_ALL=C")
+		out, err := cmd.Output()
+		at := time.Now()
+		if err != nil {
+			t.Fatalf("ps for pid %d: %v", pid, err)
+		}
+		cpu, err := parseCPUTime(string(out))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mem, err := macx.Memory(pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at, cpu, mem
+	}
+	start, cpu, before := sample()
+	time.Sleep(window)
+	end, total, after := sample()
+	if now := rt.Processes(); len(now) != 1 || now[0] != servers[0] || total < cpu {
+		t.Fatalf("idle server changed: %v -> %v, CPU %v -> %v", servers, now, cpu, total)
+	}
+	t.Logf("idle: pid=%d elapsed=%.3fs cpu_delta=%dms rss_bytes=%d->%d footprint_bytes=%d->%d",
+		pid, end.Sub(start).Seconds(), (total - cpu).Milliseconds(), before.Resident, after.Resident, before.Footprint, after.Footprint)
+}
+
+// macOS ps reports cumulative CPU as minutes:seconds.hundredths.
+func parseCPUTime(raw string) (time.Duration, error) {
+	parts := regexp.MustCompile(`^(\d+):(?:([0-5]\d):)?([0-5]\d(?:\.\d+)?)$`).FindStringSubmatch(strings.TrimSpace(raw))
+	if parts == nil {
+		return 0, fmt.Errorf("unexpected ps CPU time %q", raw)
+	}
+	if parts[2] == "" {
+		return time.ParseDuration(parts[1] + "m" + parts[3] + "s")
+	}
+	return time.ParseDuration(parts[1] + "h" + parts[2] + "m" + parts[3] + "s")
+}
+
+func TestParseCPUTime(t *testing.T) {
+	for raw, want := range map[string]time.Duration{
+		"   0:00.01\n": 10 * time.Millisecond,
+		"123:45.67":    123*time.Minute + 45670*time.Millisecond,
+		"01:02:03":     time.Hour + 2*time.Minute + 3*time.Second,
+	} {
+		if got, err := parseCPUTime(raw); err != nil || got != want {
+			t.Errorf("%q: got %v, %v; want %v", raw, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "1:60.00", "0:01\n0:02", "0:01.x"} {
+		if _, err := parseCPUTime(bad); err == nil {
+			t.Errorf("accepted %q", bad)
 		}
 	}
 }
