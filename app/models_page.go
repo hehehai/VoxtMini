@@ -152,9 +152,6 @@ func (a *app) modelsChanged() {
 	}
 	a.checkModels()
 	a.noteDownloads(before) // models_notify.go: macOS notifications while elsewhere
-	if a.currentPage() == modelsPath[1:] {
-		a.readModelMemory() // models_memory.go: a deleted model was unloaded
-	}
 	a.bump()
 }
 

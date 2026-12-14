@@ -43,20 +43,21 @@ func (a *app) watchDock() {
 }
 
 // windowAway runs when the main window hides (closed into the menu bar):
-// what only a shown page needs stops or goes. Its memTick stops itself.
+// what only a shown page needs stops or goes.
 func (a *app) windowAway() {
 	a.winAway = true
+	a.memWatch.Store(nil)
 	a.logsOnScreen.Store(false) // shell.go: new lines redraw nothing
 	a.dropIcons()               // appicons.go
 	a.bump()
 }
 
 // windowBack runs when the main window shows again: the Local models
-// page measures again (memTick stopped while hidden); the post itself
+// page measures again; the post itself
 // redraws, with the lines that came meanwhile.
 func (a *app) windowBack() {
 	a.winAway = false
-	if a.currentPage() == modelsPath[1:] && !a.memPolling {
+	if a.currentPage() == modelsPath[1:] {
 		a.modelsShown() // models_memory.go
 	}
 	a.bump()

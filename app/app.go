@@ -258,6 +258,7 @@ func (a *app) toast(msg string) {
 // quit releases what the app holds; it runs in App.OnQuit, before the
 // library closes.
 func (a *app) quit() {
+	a.memWatch.Store(nil)
 	a.closeIntegrations() // integrations_link.go
 	a.closeSessions()     // session_link.go
 	a.closeOverlay()      // overlay.go
