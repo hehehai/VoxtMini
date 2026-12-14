@@ -289,6 +289,7 @@ void RealtimeSession::StartSegment(long start_sample) {
   segment.start_sample = start_sample;
   segment.next_refresh_sample = start_sample + settings_.first_decode_samples;
   segment.language = language_;
+  segment.windows = std::make_shared<AudioWindowCache>();
   segment_ = std::move(segment);
 }
 
@@ -302,6 +303,7 @@ std::vector<float> RealtimeSession::SegmentSamples(const Segment &segment,
 TranscriptionOptions RealtimeSession::DecodeOptions(Segment &segment) {
   TranscriptionOptions options;
   options.language = segment.language;
+  options.windows = segment.windows;
   const bool use_prefix = segment.decode_count >= kPrefixAfterRefreshCount &&
                           !segment.transcript.empty() &&
                           segment.language.has_value();

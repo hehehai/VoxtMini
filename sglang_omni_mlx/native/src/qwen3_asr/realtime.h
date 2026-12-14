@@ -5,6 +5,7 @@
 
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -89,6 +90,7 @@ private:
     int decode_count = 0;
     std::string transcript;
     std::string last_text;
+    std::shared_ptr<AudioWindowCache> windows;
   };
 
   void Append(const nlohmann::json &audio);

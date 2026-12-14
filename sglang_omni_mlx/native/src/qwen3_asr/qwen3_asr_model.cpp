@@ -16,6 +16,15 @@ namespace {
 
 constexpr float kLayerNormEps = 1e-5f;
 
+// Bound retained activations even with a custom --max-segment-seconds.
+constexpr size_t kMaxWindowInputBytes = 2 * 1024 * 1024;
+
+bool SameBatch(const mx::array &a, const mx::array &b) {
+  return a.shape() == b.shape() && a.dtype() == b.dtype() &&
+         mx::array_equal(mx::view(a, mx::uint8), mx::view(b, mx::uint8))
+             .item<bool>();
+}
+
 mx::array SinusoidalPositions(int length, int channels) {
   const double timescale_step = std::log(10000.0) / (channels / 2 - 1);
   const mx::array inverse_timescales =
@@ -85,8 +94,8 @@ mx::array Qwen3ASR::AudioEncoderLayer(const mx::array &x, int layer) const {
                   prefix + ".fc2"));
 }
 
-mx::array Qwen3ASR::EncodeAudio(const mx::array &mel,
-                                AudioLayout layout) const {
+mx::array Qwen3ASR::EncodeAudio(const mx::array &mel, AudioLayout layout,
+                                AudioWindowCache *windows) const {
   const int chunk_frame_count = audio_.n_window * 2;
   const int frame_count = mel.shape(-1);
   const int mel_bins = mel.shape(0);
@@ -182,9 +191,25 @@ mx::array Qwen3ASR::EncodeAudio(const mx::array &mel,
       } else {
       }
     }
-    mx::array batch = mx::stack(rows);
-    for (int layer = 0; layer < audio_.encoder_layers; ++layer) {
-      batch = AudioEncoderLayer(batch, layer);
+    // Compare the actual layer input: louder audio can change earlier mel
+    // frames, and re-batching even identical windows can change rounding.
+    // Keep the original convolution, padding, batch shapes and projection.
+    const mx::array input = mx::stack(rows);
+    const bool cacheable =
+        windows && length == chunks_per_window * conv_frames &&
+        frame_count >= chunks_per_window * chunk_frame_count &&
+        input.nbytes() <= kMaxWindowInputBytes;
+    mx::array batch = input;
+    if (cacheable && windows->has_value() &&
+        SameBatch(input, (*windows)->input)) {
+      batch = (*windows)->output;
+    } else {
+      for (int layer = 0; layer < audio_.encoder_layers; ++layer) {
+        batch = AudioEncoderLayer(batch, layer);
+      }
+      if (cacheable) {
+        *windows = EncodedWindows{input, batch};
+      }
     }
     for (size_t row = 0; row < same_length.size(); ++row) {
       encoded_windows.insert_or_assign(

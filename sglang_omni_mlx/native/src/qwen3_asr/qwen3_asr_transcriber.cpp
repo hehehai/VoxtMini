@@ -254,7 +254,13 @@ Qwen3ASRTranscriber::Transcribe(const std::vector<float> &samples,
   const mx::array mel = LogMel(samples, options.layout);
   const int audio_token_count = TokenCount(mel.shape(-1), options.layout);
   const std::vector<int> prompt_ids = PromptIds(audio_token_count, options);
-  const mx::array audio_features = model_.EncodeAudio(mel, options.layout);
+  // Don't publish a lazy graph left by a failed or cancelled decode.
+  AudioWindowCache windows;
+  if (options.windows) {
+    windows.swap(*options.windows);
+  }
+  const mx::array audio_features = model_.EncodeAudio(
+      mel, options.layout, options.windows ? &windows : nullptr);
   const mx::array input_ids(
       prompt_ids.data(), {1, static_cast<int>(prompt_ids.size())}, mx::int32);
   mx::array embeddings = model_.EmbedTokens(input_ids);
@@ -313,6 +319,9 @@ Qwen3ASRTranscriber::Transcribe(const std::vector<float> &samples,
     }
   }
   auto [text, language] = SplitOutput(output_ids, options);
+  if (options.windows) {
+    windows.swap(*options.windows);
+  }
   const bool ended_on_stop = !output_ids.empty() && is_stop(output_ids.back());
   return {options.prefix_text + text,
           language,

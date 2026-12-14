@@ -21,6 +21,34 @@ servers: `ci/check_golden.py` for `ci/golden/`, `ci/check_model_golden.py`
 for `ci/model_golden/` (Whisper). Both ASR tools emit the same fields per
 clip; Whisper groups clips by language hint before running the tool.
 
+## Qwen3-ASR realtime encoder reuse
+
+Adapted the completed-window idea from SGLang-Omni
+[#4182](https://github.com/sgl-project/sglang-omni/pull/4182) (`9e6d95f96`).
+Keep just one batch of full attention windows per live segment, for its
+refreshes and its WebSocket final. A job reuses the encoder layers' output
+only for the same shape, dtype and byte-identical input **after** convolution
+and positional encoding. This catches changed mel floors, reflected tails
+and rounding. A new batch size means a miss, not a partial re-encode: that
+would change matrix shapes and could change greedy results. The full
+convolution (including the last chunk's padding, see upstream #4589), output
+projection, prompt, decoder and HTTP Final are unchanged. No KV sharing,
+token guesses, precision changes or new MLX build.
+
+This trades a GPU comparison and synchronization for skipping encoder
+layers. It won't help clips under 8 s or repeatedly changing inputs. One
+segment retains the input (up to 2 MiB) and corresponding output until
+replaced or released, independently of MLX's free-buffer cache limit.
+
+On an Apple Silicon Mac, build with `scripts/build_runtime.sh "$out"` and
+run `"$out/bin/qwen3_asr_transcribe" --model-path "$model" --check-window-cache`
+for each shipped Qwen3-ASR checkpoint. It checks hits and misses across
+synthetic mel prefixes and compares every output byte with a fresh encode.
+Also replay the same 20 s recording over `/v1/realtime` before and after,
+waiting for each preview at the same cuts across 8 and 16 s; compare text
+including the final segment. A free-running stream may refresh at different
+sample boundaries when the worker finishes sooner.
+
 ## The servers' guard (2026-11-14)
 
 The servers listen on a loopback port, which every process on the Mac and

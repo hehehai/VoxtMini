@@ -15,6 +15,58 @@
 #include "qwen3_asr/qwen3_asr_model.h"
 #include "qwen3_asr/qwen3_asr_transcriber.h"
 
+namespace {
+
+// The shipped Qwen3-ASR checkpoints have 800-frame attention windows.
+// Grow the tail, change the prefix, then complete another window. Check the
+// actual encoder rows, not only whether greedy decoding chose the same text.
+void CheckWindowCache(const qwen3_asr::Qwen3ASR &model) {
+  namespace mx = mlx::core;
+  using qwen3_asr::AudioLayout;
+  using qwen3_asr::kMelBinCount;
+  qwen3_asr::AudioWindowCache windows;
+  const auto check = [&](int frames, bool changed, bool expect_hit) {
+    std::vector<float> features(kMelBinCount * frames);
+    for (int bin = 0; bin < kMelBinCount; ++bin) {
+      for (int i = 0; i < frames; ++i) {
+        features[bin * frames + i] = float((bin + i) % 31) / 32;
+      }
+    }
+    if (changed) {
+      features[0] = -1;
+    }
+    const mx::array mel(features.data(), {kMelBinCount, frames}, mx::float32);
+    const auto previous = windows;
+    const auto start = std::chrono::steady_clock::now();
+    const auto actual = model.EncodeAudio(mel, AudioLayout::kReference, &windows);
+    mx::eval(actual);
+    const auto mid = std::chrono::steady_clock::now();
+    const auto fresh = model.EncodeAudio(mel, AudioLayout::kReference);
+    mx::eval(fresh);
+    const auto end = std::chrono::steady_clock::now();
+    const bool hit = windows && previous &&
+                     windows->output.id() == previous->output.id();
+    using Ms = std::chrono::duration<double, std::milli>;
+    std::cout << frames << " frames: " << (hit ? "hit" : "miss") << " "
+              << Ms(mid - start).count() << "ms, fresh "
+              << Ms(end - mid).count() << "ms" << std::endl;
+    if (hit != expect_hit || windows.has_value() != (frames >= 800) ||
+        actual.dtype() != fresh.dtype() ||
+        !mx::array_equal(mx::view(actual, mx::uint8), mx::view(fresh, mx::uint8))
+             .item<bool>()) {
+      throw std::runtime_error("encoder window cache parity failed");
+    }
+  };
+  check(799, false, false);
+  check(825, false, false);
+  check(875, false, true);
+  check(885, true, false);
+  check(1625, true, false);
+  check(1675, true, true);
+}
+
+} // namespace
+
 int main(int argc, char **argv) {
   using qwen3_asr::AudioLayout;
   std::string model_path;
@@ -23,6 +75,7 @@ int main(int argc, char **argv) {
   std::string encode_lines;
   bool encode = false;
   bool profile = false;
+  bool check_window_cache = false;
   qwen3_asr::TranscriptionOptions options;
   std::vector<std::string> files;
   for (int i = 1; i < argc; ++i) {
@@ -50,6 +103,8 @@ int main(int argc, char **argv) {
       encode_text = value();
     } else if (argument == "--encode-lines") {
       encode_lines = value();
+    } else if (argument == "--check-window-cache") {
+      check_window_cache = true;
     } else if (argument == "--profile") {
       profile = true;
     } else if (argument == "--dump-mel-filters") {
@@ -81,6 +136,9 @@ int main(int argc, char **argv) {
                        .dump()
                 << "\n";
     }
+    return 0;
+  } else if (check_window_cache) {
+    CheckWindowCache(qwen3_asr::Qwen3ASR(model_path));
     return 0;
   } else if (profile) {
     namespace mx = mlx::core;

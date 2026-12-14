@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -31,6 +32,8 @@ struct TranscriptionOptions {
   // Realtime refreshes continue from text already shown, as ids and text.
   std::vector<int> prefix_token_ids;
   std::string prefix_text;
+  // Realtime only; keeps the segment's encoder batch alive through this job.
+  std::shared_ptr<AudioWindowCache> windows;
 };
 
 struct SpeakerSegment {
