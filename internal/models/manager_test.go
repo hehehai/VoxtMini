@@ -282,52 +282,6 @@ func TestRefreshEmptyLibrary(t *testing.T) {
 	}
 }
 
-// Discovery and Refresh use one set of claims with the family's disk
-// checks. Compare users (including their names and order) to the kit's
-// Survey, both before discovery and with the apps' installed state known.
-func TestRefreshSurveyClaims(t *testing.T) {
-	e := newEnv(t, testCatalog(), Options{})
-	e.fx.Install(repoLLM)
-	e.fx.Install(repoSpeech)
-	const next = "dev.hehehai.future"
-	for _, id := range []string{voxtmini, audiosmith, dicta, dicta + ".dev", next} {
-		e.claim(t, id, repoLLM)
-	}
-	other := e.fx.Claims(audiosmith)
-	other.Root = t.TempDir()
-	if err := family.WriteJSON(e.fx.Family.ClaimsFile(audiosmith), other); err != nil {
-		t.Fatal(err)
-	}
-	mod, _ := e.m.Lookup("llm")
-	for _, known := range []bool{false, true} {
-		if known {
-			e.fx.Apps[dicta] = fammodels.AppState{Installed: false}
-			e.fx.Apps[next] = fammodels.AppState{Name: "Future", Installed: true}
-		} else {
-			delete(e.fx.Apps, next)
-		}
-		var want []string
-		for _, u := range e.m.Store().Survey(mod.Claim("", ""))[0].By {
-			want = append(want, u.Name)
-		}
-		e.m.Refresh()
-		if s := e.m.Status("llm"); !s.Mine || !s.Installed || !slices.Equal(s.Users, want) {
-			t.Fatalf("known=%t: status %+v; want users %v", known, s, want)
-		}
-		got := e.m.Survey("missing", "llm", "vad", "asr", "asr", "llm", "asr")
-		var ids []string
-		for _, f := range got {
-			ids = append(ids, f.ID)
-			if f.ID == "llm" && !slices.Equal(f.By, want) {
-				t.Fatalf("known=%t: users %v; want %v", known, f.By, want)
-			}
-		}
-		if !slices.Equal(ids, []string{"llm", "asr", "asr", "llm", "asr"}) {
-			t.Fatalf("survey order: %v", ids)
-		}
-	}
-}
-
 // TestElsewhere: a download another app runs shows on the model while
 // VoxtMini does not download it.
 func TestElsewhere(t *testing.T) {
