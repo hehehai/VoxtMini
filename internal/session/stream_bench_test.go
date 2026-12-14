@@ -17,7 +17,18 @@ import (
 // DSP, history and saving the original WAV. Run a compiled test binary with
 // -test.benchtime=1x in a fresh process to measure its peak RSS separately.
 func BenchmarkLongRecording(b *testing.B) {
-	const frames = 6000
+	benchmarkRecording(b, 10)
+}
+
+// Exercise longer streams without raising the app's capture limit. The
+// synthetic source sends all frames even beyond the normal time limit.
+func BenchmarkExtendedRecording(b *testing.B) {
+	b.Run("30min", func(b *testing.B) { benchmarkRecording(b, 30) })
+	b.Run("60min", func(b *testing.B) { benchmarkRecording(b, 60) })
+}
+
+func benchmarkRecording(b *testing.B, minutes int) {
+	frames := minutes * 600
 	prefs := settings.Defaults()
 	prefs.Privacy.KeepAudio = true
 	prefs.Features.Transcribe.Enhance = false
@@ -47,7 +58,7 @@ func BenchmarkLongRecording(b *testing.B) {
 		}
 		select {
 		case s := <-done:
-			if s.State != Done || s.Timings.Audio != 10*time.Minute || s.Timings.Sent != s.Timings.Audio {
+			if s.State != Done || s.Timings.Audio != time.Duration(minutes)*time.Minute || s.Timings.Sent != s.Timings.Audio {
 				b.Fatalf("incomplete recording: %s, %+v", s.State, s.Timings)
 			}
 		case <-time.After(30 * time.Second):
