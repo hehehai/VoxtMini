@@ -145,12 +145,7 @@ func NewLLM(p settings.Provider, env Env) (llm.Backend, error) {
 	if client == nil {
 		client = asr.NewHTTPClient(env.Proxy, 0)
 	}
-	cfg := LLMConfig(p)
-	pr, err := cfg.Resolve()
-	if err != nil {
-		return nil, err
-	}
-	return llm.NewBackend(cfg, client, llm.StaticSecrets{pr.SecretName(): env.Key})
+	return llm.NewBackendWithKey(LLMConfig(p), client, env.Key)
 }
 
 // TestResult is the outcome of a connection test.

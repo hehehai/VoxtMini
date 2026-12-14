@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,14 +23,7 @@ import (
 )
 
 func keys(accounts ...string) func(string) bool {
-	return func(a string) bool {
-		for _, x := range accounts {
-			if x == a {
-				return true
-			}
-		}
-		return false
-	}
+	return func(a string) bool { return slices.Contains(accounts, a) }
 }
 
 func TestPresets(t *testing.T) {
@@ -134,6 +128,10 @@ func TestReadyAndChoose(t *testing.T) {
 	}
 	if Name(LLM, settings.Provider{ID: "deepseek"}) != "DeepSeek" || Model(ASR, settings.Provider{ID: "openai"}) != openai.DefaultModel {
 		t.Error("name, model")
+	}
+	alias := settings.Provider{ID: "work", Preset: "openai", Name: "Work"}
+	if name, model := Describe(ASR, alias); name != "Work" || model != openai.DefaultModel {
+		t.Errorf("speech alias: %q, %q", name, model)
 	}
 }
 

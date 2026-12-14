@@ -56,6 +56,9 @@ func New(cfg Config) *Services {
 	if cfg.Local == nil {
 		cfg.Local = local.NotInstalled{}
 	}
+	if cfg.Settings == nil {
+		cfg.Settings = func() settings.Settings { return settings.Settings{} }
+	}
 	if cfg.Keys == nil {
 		cfg.Keys = NewKeys(nil)
 	}
@@ -69,17 +72,15 @@ func (s *Services) Local() local.Services { return s.cfg.Local }
 // consulted here; the Keychain is read when a session opens a service.
 func (s *Services) Installed(kind local.Kind) []local.Model {
 	out := s.cfg.Local.Installed(kind)
-	if s.cfg.Settings != nil {
-		for _, p := range providers.Ready(s.cfg.Settings(), providers.Kind(kind), s.cfg.Keys.Has) {
-			out = append(out, model(kind, p))
-		}
+	for _, p := range providers.Ready(s.cfg.Settings(), providers.Kind(kind), s.cfg.Keys.Has) {
+		out = append(out, model(kind, p))
 	}
 	return out
 }
 
 func model(kind local.Kind, p settings.Provider) local.Model {
-	pk := providers.Kind(kind)
-	return local.Model{Kind: kind, ID: settings.RemoteID(p.ID), Name: providers.Name(pk, p), Detail: providers.Model(pk, p), Remote: true}
+	name, detail := providers.Describe(providers.Kind(kind), p)
+	return local.Model{Kind: kind, ID: settings.RemoteID(p.ID), Name: name, Detail: detail, Remote: true}
 }
 
 func (s *Services) ASR(ctx context.Context, id string) (asr.Provider, local.Model, error) {
@@ -101,11 +102,7 @@ func open[T any](ctx context.Context, cfg Config, kind local.Kind, id string,
 		return onDevice(ctx, id)
 	}
 	pk := providers.Kind(kind)
-	var p settings.Provider
-	var ready bool
-	if cfg.Settings != nil {
-		p, ready = providers.Lookup(cfg.Settings(), pk, pid, cfg.Keys.Has)
-	}
+	p, ready := providers.Lookup(cfg.Settings(), pk, pid, cfg.Keys.Has)
 	if !ready {
 		return onDevice(ctx, "")
 	}

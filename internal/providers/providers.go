@@ -14,6 +14,7 @@
 package providers
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 
@@ -181,15 +182,16 @@ func Put(s *settings.Settings, kind Kind, p settings.Provider) {
 	*l = append(*l, p)
 }
 
+// Describe returns the service label and model for a remote model choice.
+func Describe(kind Kind, p settings.Provider) (name, model string) {
+	pr, _ := PresetOf(kind, p)
+	return cmp.Or(p.Name, pr.Name, p.ID), cmp.Or(p.Model, pr.Model)
+}
+
 // Name is how the page names a setup: the user's label, else its preset's.
 func Name(kind Kind, p settings.Provider) string {
-	if p.Name != "" {
-		return p.Name
-	}
-	if pr, ok := PresetOf(kind, p); ok {
-		return pr.Name
-	}
-	return p.ID
+	name, _ := Describe(kind, p)
+	return name
 }
 
 // Model is the model a setup uses: its own, else its preset's default.
@@ -197,8 +199,8 @@ func Model(kind Kind, p settings.Provider) string {
 	if p.Model != "" {
 		return p.Model
 	}
-	pr, _ := PresetOf(kind, p)
-	return pr.Model
+	_, model := Describe(kind, p)
+	return model
 }
 
 // Missing says what a setup lacks before it can be used: "" when it is
