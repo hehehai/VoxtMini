@@ -3,6 +3,7 @@ package dsp
 import (
 	"bytes"
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -349,12 +350,35 @@ func BenchmarkProcessFile10Min(b *testing.B) {
 }
 
 func TestProcessFilePrivateBuffer(t *testing.T) {
-	original := append(toPCM(sine(sec(1), 220, -5, 0)), 0xff)
+	// The low tone registers as speech only before filtering. The louder
+	// second tone exercises the gain.
+	x := append(pad(sine(sec(0.4), 20, -25, 0), 1, 1), sine(sec(0.4), 220, -5, 0)...)
+	original := append(toPCM(x), 0xff)
+	vp := vad.Params{FrameMS: 10}
+	raw := vad.Analyze(original, rate, vp)
+	filtered := vad.Analyze(NewHighPass(rate, 0).Process(original), rate, vp)
+	if len(raw.Segments) != 2 || len(filtered.Segments) != 1 {
+		t.Fatalf("expected a raw-only segment: raw %+v, filtered %+v", raw, filtered)
+	}
 	for _, p := range []Params{{}, {HighPassOff: true}, {LevelOff: true}, {HighPassOff: true, LevelOff: true}} {
 		pcm := bytes.Clone(original)
-		out := ProcessFile(pcm, rate, p, vad.Params{}).PCM
-		if !bytes.Equal(pcm, original) || len(out) != len(pcm)-1 || &out[0] == &pcm[0] {
-			t.Errorf("%+v: changed input, kept odd byte or reused caller's buffer", p)
+		want := ProcessFile(pcm, rate, p, vp)
+		if !bytes.Equal(pcm, original) || len(want.PCM) != len(pcm)-1 || &want.PCM[0] == &pcm[0] {
+			t.Fatalf("%+v: changed input, kept odd byte or reused caller's buffer", p)
+		}
+		got := ProcessFileInPlace(pcm, rate, p, vp)
+		if !bytes.Equal(got.PCM, want.PCM) || &got.PCM[0] != &pcm[0] {
+			t.Errorf("%+v: in-place PCM differs or buffer not reused", p)
+		}
+		if got.Report != want.Report {
+			t.Errorf("%+v: report %+v, want %+v", p, got.Report, want.Report)
+		}
+		an, both := raw, raw
+		if !p.HighPassOff {
+			an, both = filtered, vad.Merge(filtered, raw)
+		}
+		if !reflect.DeepEqual(got.Filtered, an) || !reflect.DeepEqual(got.Analysis, both) {
+			t.Errorf("%+v: filtered %+v, merged %+v; want %+v, %+v", p, got.Filtered, got.Analysis, an, both)
 		}
 	}
 }

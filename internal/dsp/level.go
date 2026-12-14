@@ -137,26 +137,36 @@ type File struct {
 // gain rather than a following one: the speech model hears it at once,
 // so the gain can be measured on all of it and cannot pump.
 func ProcessFile(pcm []byte, rate int, p Params, vp vad.Params) File {
+	return processFileInto([]byte{}, pcm, rate, p, vp)
+}
+
+// ProcessFileInPlace is ProcessFile for a caller that owns pcm. It overwrites
+// pcm and returns it in File.PCM, dropping an odd last byte.
+func ProcessFileInPlace(pcm []byte, rate int, p Params, vp vad.Params) File {
+	return processFileInto(pcm, pcm, rate, p, vp)
+}
+
+func processFileInto(dst, pcm []byte, rate int, p Params, vp vad.Params) File {
 	if rate <= 0 {
 		rate = DefaultRate
 	}
 	p = p.Resolved()
 	var rep Report
-	out := pcm
+	// Analyze the original before the filter can overwrite it.
+	an := vad.Analyze(pcm, rate, vp)
+	both := an
+	out := output(dst, len(pcm)/2)
 	if !p.HighPassOff {
 		hp := NewHighPass(rate, p.HighPassHz)
-		out = hp.Process(pcm)
+		pcm = hp.ProcessInto(out, pcm)
 		rep.HighPass, rep.Clipped = true, hp.Clipped
-	}
-	an := vad.Analyze(out, rate, vp)
-	both := an
-	if rep.HighPass {
-		both = vad.Merge(an, vad.Analyze(pcm, rate, vp))
+		an = vad.Analyze(pcm, rate, vp)
+		both = vad.Merge(an, both)
 	}
 	rep.FloorDB = an.FloorDB
 	rep.SpeechDB, rep.PeakDB = minDB, minDB
 	if an.Speech {
-		rep.SpeechDB, rep.PeakDB = Measure(out, rate, an, vp)
+		rep.SpeechDB, rep.PeakDB = Measure(pcm, rate, an, vp)
 	}
 	if !p.LevelOff {
 		rep.Level = true
@@ -164,18 +174,12 @@ func ProcessFile(pcm []byte, rate int, p Params, vp vad.Params) File {
 		rep.MinGainDB, rep.MaxGainDB = rep.GainDB, rep.GainDB
 		g := dbToGain(rep.GainDB)
 		lim := newLimiter(rate, p.CeilingDB, p.ReleaseMS)
-		// The filter already gave us a private buffer.
-		dst := out
-		if !rep.HighPass {
-			dst = make([]byte, len(pcm)/2*2)
+		for i := range len(out) / 2 {
+			put(out, i, lim.do(sample(pcm, i)*g))
 		}
-		for i := range len(dst) / 2 {
-			put(dst, i, lim.do(sample(out, i)*g))
-		}
-		out, rep.Limited = dst, lim.n
-	}
-	if !rep.HighPass && !rep.Level {
-		out = append([]byte(nil), pcm[:len(pcm)/2*2]...)
+		rep.Limited = lim.n
+	} else if !rep.HighPass {
+		copy(out, pcm)
 	}
 	return File{PCM: out, Analysis: both, Filtered: an, Report: rep}
 }
