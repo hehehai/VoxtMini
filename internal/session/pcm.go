@@ -215,11 +215,11 @@ func (b *pcmBuffer) reader() (io.Reader, int) {
 	return io.MultiReader(parts...), b.n
 }
 
-// Only file transcribers need a contiguous recording.
+// read makes a private, contiguous copy for in-place file processing.
 func (b *pcmBuffer) read() ([]byte, error) {
 	b.mu.Lock()
 	if b.base == 0 && len(b.blocks) == 1 {
-		data := b.blocks[0][:b.n:b.n]
+		data := bytes.Clone(b.blocks[0][:b.n])
 		b.mu.Unlock()
 		return data, nil
 	}

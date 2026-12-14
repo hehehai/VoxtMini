@@ -188,32 +188,39 @@ func (r *run) dspParams() (dsp.Params, bool) {
 // the detection finds no speech at all (nothing is sent). The voice
 // activity model finds the speech when there is one (vad_model.go); else
 // the energy detection runs on the filtered recording and on the
-// original, and keeps the speech either finds. pcm itself is not changed:
-// the history keeps it.
+// original, and keeps the speech either finds. It consumes a private
+// working copy (pcmBuffer.read or the WAV read by Retry), never the
+// original blocks kept for history.
 func (r *run) prepare(pcm []byte) ([]byte, bool) {
 	p, vadOn := r.vadParams()
 	dp, dspOn := r.dspParams()
-	upload := pcm
+	// The model must finish reading raw audio before the filter overwrites it.
+	var segments []vad.Segment
+	var detected bool
+	if vadOn && r.svc.VAD != nil {
+		segments, detected = r.modelSegments(pcm)
+	}
 	var an vad.Analysis
 	switch {
 	case dspOn:
-		f := dsp.ProcessFile(pcm, asr.SampleRate, dp, p)
-		upload, an = f.PCM, f.Analysis
+		f := dsp.ProcessFileInPlace(pcm, asr.SampleRate, dp, p)
+		pcm, an = f.PCM, f.Analysis
 		r.noteDSP(f.Report)
-	case vadOn:
+	case vadOn && (!detected || len(segments) == 0):
 		an = vad.Analyze(pcm, asr.SampleRate, p)
 	}
 	if !vadOn {
-		return upload, true
+		return pcm, true
 	}
-	if m, ok := r.modelAnalysis(pcm, an); ok {
-		an = m
+	if detected {
+		an = vad.FromSegments(segments, len(pcm)/2, an)
+		r.logf("info", "voice activity model: %d segments", len(an.Segments))
 	}
 	if !an.Speech {
 		r.logf("info", "voice activity: no speech (noise floor %.0f dBFS, loudest %.0f dBFS)", an.FloorDB, an.PeakDB)
 		return nil, false
 	}
-	c := vad.Compact(upload, asr.SampleRate, an, p)
+	c := vad.CompactInPlace(pcm, asr.SampleRate, an, p)
 	if c.Changed {
 		r.logf("info", "voice activity: %d segments, sending %v of %v", len(an.Segments), c.Kept.Round(10*time.Millisecond), c.Original.Round(10*time.Millisecond))
 	}
