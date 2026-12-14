@@ -69,9 +69,8 @@ type shellState struct {
 	lastSettings  string // settings section shown last
 	// The settings dialog (0.3): open, and the router of its sections
 	// ("/general"), which navigate drives from "/settings/…" paths.
-	settingsOpen   bool
-	setRouter      *ui.Router
-	settingsScroll map[string]*ui.ScrollState
+	settingsOpen bool
+	setRouter    *ui.Router
 	// widthCuts are the page widths the shell's body asked of pageFits.
 	widthCuts []float32
 	// scrolls keep where the pages' scroll containers are (scrollOf).

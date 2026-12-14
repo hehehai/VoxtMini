@@ -16,6 +16,7 @@ func (a *app) settingsDialog() {
 	if !a.settingsOpen {
 		return
 	}
+	sections := settingsSections()
 	t := c.Theme()
 	k := tok(t)
 	size := c.Size()
@@ -47,8 +48,7 @@ func (a *app) settingsDialog() {
 					ui.Column().Style(style.Padding(0, px(t, sp2), px(t, sp2)), style.Gap(px(t, 2))).Children(func() {
 						cur := strings.TrimPrefix(ui.Untrack(a.setRouter.Path), "/")
 						cur, _, _ = strings.Cut(cur, "/")
-						for _, s := range settingsSections() {
-							sec := s
+						for _, sec := range sections {
 							sel := cur == sec.id
 							b := ui.ButtonBase().Key("settings-"+sec.id).Style(
 								style.Padding(px(t, 6), px(t, sp2)),
@@ -65,7 +65,7 @@ func (a *app) settingsDialog() {
 								if sel {
 									col = k.Text
 								}
-								ui.Icon(settingsSectionIcon(sec.id).Get(sel)).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(col))
+								ui.Icon(sec.icon.Get(sel)).Style(style.Width(px(t, 16)), style.Height(px(t, 16)), style.TextColor(col))
 								txt := ui.Text(sec.title).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
 								if sel {
 									txt.Style(style.FontWeight(600))
@@ -86,28 +86,27 @@ func (a *app) settingsDialog() {
 			ui.Box().Style(style.Width(1), style.Background(k.Line))
 			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				a.setRouter.View(func(r *ui.Route) {
-					title := ""
-					for _, s := range settingsSections() {
+					var section settingsSection
+					for _, s := range sections {
 						if r.Match("/" + s.id) {
-							title = s.title
+							section = s
+							break
 						}
 					}
 					ui.Row().Style(style.Height(px(t, 52)), style.NoShrink(true), style.Align(style.Center), style.Padding(0, px(t, sp3), 0, px(t, sp6)), style.Gap(px(t, sp2))).Children(func() {
-						ui.Text(title).Style(style.FontSize(px(t, fsSection)), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
+						ui.Text(section.title).Style(style.FontSize(px(t, fsSection)), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
 						iconButton(icons.Close, i18n.T("Close")).Key("settings-close").OnClick(a.dismissDialog(&a.settingsOpen))
 					})
-					if a.settingsScroll == nil {
-						a.settingsScroll = map[string]*ui.ScrollState{}
-					}
-					secPath := r.Path()
-					st := a.settingsScroll[secPath]
-					if st == nil {
-						st = ui.NewScrollState()
-						a.settingsScroll[secPath] = st
-					}
-					ui.ScrollView().Key("settings-scroll-"+secPath).TrackScroll(st).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+					key := "settings-scroll-" + r.Path()
+					ui.ScrollView().Key(key).TrackScroll(a.scrollOf(key)).Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 						ui.Column().Style(style.Padding(px(t, sp1), px(t, sp6), px(t, sp6)), style.Gap(px(t, sp4)), style.MaxWidth(px(t, settingsContentMaxW))).Children(func() {
-							a.settingsSection(r)
+							if section.view == nil {
+								ui.Text(i18n.T("There is no page at %s.", a.shownPath())).Style(style.TextColor(style.Palette.TextMuted))
+								return
+							}
+							r.Title(section.title)
+							a.lastSettings = section.id
+							section.view(a)
 						})
 					})
 				}).Style(style.Grow(1), style.MinHeight(0))
@@ -143,30 +142,4 @@ func settingsDialogSize(t *ui.Theme, w, h float32) (dw, dh float32) {
 	dw = min(w-2*mx, w/2+px(t, settingsBaseW), px(t, settingsMaxW))
 	dh = min(h-2*my, h/2+px(t, settingsBaseH), px(t, settingsMaxH))
 	return dw, dh
-}
-
-// settingsSection builds the section of the settings dialog r shows.
-func (a *app) settingsSection(r *ui.Route) {
-	sections := map[string]func(){
-		"general":      a.generalSettings,
-		"permissions":  a.permissionsSettings, // permissions.go
-		"audio":        a.audioSettings,       // settings_audio.go
-		"overlay":      a.overlaySettings,     // settings_overlay.go
-		"shortcuts":    a.shortcutsSettings,   // settings_shortcuts.go
-		"appearance":   a.appearanceSettings,
-		"privacy":      a.privacySettings,      // settings_privacy.go
-		"integrations": a.integrationsSettings, // settings_integrations.go
-		"storage":      a.storageSettings,      // settings_storage.go
-		"feedback":     a.feedbackSection,      // feedback_view.go
-		"about":        a.aboutSettings,        // settings_about.go
-	}
-	for _, s := range settingsSections() {
-		if r.Match("/" + s.id) {
-			r.Title(s.title)
-			a.lastSettings = s.id
-			sections[s.id]()
-			return
-		}
-	}
-	ui.Text(i18n.T("There is no page at %s.", a.shownPath())).Style(style.TextColor(style.Palette.TextMuted))
 }

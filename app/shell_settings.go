@@ -81,56 +81,33 @@ type settingsForm struct {
 }
 
 // settingsSection is a section of the settings dialog.
-type settingsSection struct{ id, title, en string }
+type settingsSection struct {
+	id, title, en string
+	icon          icons.Icon
+	view          func(*app)
+}
 
 func settingsSections() []settingsSection {
 	return []settingsSection{
-		{"general", i18n.T("General"), "General language menu bar login"},
-		{"permissions", i18n.T("Permissions"), "Permissions microphone accessibility privacy"},
-		{"audio", i18n.T("Audio"), "Audio microphone input device sounds silence"},
-		{"overlay", i18n.T("Overlay style"), "Overlay style position opacity corners recording pill"},
-		{"shortcuts", i18n.T("Shortcuts"), "Shortcuts hotkeys keys fn"},
-		{"appearance", i18n.T("Appearance"), "Appearance theme size sidebar"},
-		{"privacy", i18n.T("Privacy"), "Privacy history audio logs"},
-		{"integrations", i18n.T("Integrations"), "Integrations mcp trigger cli url external"},
-		{"storage", i18n.T("Storage"), "Storage disk data folder reset"},
-		{"feedback", i18n.T("Feedback"), "Feedback bug report support contact"},
+		{"general", i18n.T("General"), "General language menu bar login", icons.Settings, (*app).generalSettings},
+		{"permissions", i18n.T("Permissions"), "Permissions microphone accessibility privacy", permissionsIcon, (*app).permissionsSettings},
+		{"audio", i18n.T("Audio"), "Audio microphone input device sounds silence", icons.MicrophoneLarge, (*app).audioSettings},
+		{"overlay", i18n.T("Overlay style"), "Overlay style position opacity corners recording pill", icons.Monitor, (*app).overlaySettings},
+		{"shortcuts", i18n.T("Shortcuts"), "Shortcuts hotkeys keys fn", icons.Keyboard, (*app).shortcutsSettings},
+		{"appearance", i18n.T("Appearance"), "Appearance theme size sidebar", icons.Pallete2, (*app).appearanceSettings},
+		{"privacy", i18n.T("Privacy"), "Privacy history audio logs", icons.ShieldCheck, (*app).privacySettings},
+		{"integrations", i18n.T("Integrations"), "Integrations mcp trigger cli url external", icons.Widget2, (*app).integrationsSettings},
+		{"storage", i18n.T("Storage"), "Storage disk data folder reset", icons.Database, (*app).storageSettings},
+		{"feedback", i18n.T("Feedback"), "Feedback bug report support contact", icons.ChatRoundDots, (*app).feedbackSection},
 		// "About" in English: "Diagnostics and about" does not fit the
 		// column in bold; Chinese keeps 诊断与关于, which does.
-		{"about", i18n.X("settings section", "About"), "Diagnostics about version bug report"},
+		{"about", i18n.X("settings section", "About"), "Diagnostics about version bug report", icons.InfoCircle, (*app).aboutSettings},
 	}
 }
 
 // settingsDot: a section has news (Feedback: a reply not read).
 func (a *app) settingsDot(id string) bool {
 	return id == "feedback" && a.fbUnread() > 0
-}
-
-// settingsSectionIcon is a settings section's icon.
-func settingsSectionIcon(id string) icons.Icon {
-	switch id {
-	case "general":
-		return icons.Settings
-	case "permissions":
-		return permissionsIcon
-	case "audio":
-		return icons.MicrophoneLarge
-	case "overlay":
-		return icons.Monitor
-	case "shortcuts":
-		return icons.Keyboard
-	case "appearance":
-		return icons.Pallete2
-	case "privacy":
-		return icons.ShieldCheck
-	case "integrations":
-		return icons.Widget2
-	case "storage":
-		return icons.Database
-	case "feedback":
-		return icons.ChatRoundDots
-	}
-	return icons.InfoCircle
 }
 
 // updateSettings changes the settings: at once in the snapshot, and in

@@ -42,7 +42,7 @@ func (a *app) commands() []command {
 	prefs := i18n.T("Settings")
 	goTo("/settings", nav, prefs, "Settings", "⌘,", icons.Settings)
 	for _, s := range sections {
-		goTo("/settings/"+s.id, prefs, s.title, s.en, "", settingsSectionIcon(s.id))
+		goTo("/settings/"+s.id, prefs, s.title, s.en, "", s.icon)
 	}
 	add := func(id, group, title, en, keys string, enabled bool, run func()) {
 		cmds = append(cmds, command{id: id, group: group, title: title, en: en, keys: keys, icon: icons.Command.Linear, run: run, enabled: enabled})
