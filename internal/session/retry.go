@@ -60,14 +60,12 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	r := &run{m: m, id: e.ID, req: StartRequest{Kind: e.Kind}, settings: cfg.Settings(), ctx: ctx, cancel: cancel,
 		audioLen: asr.Duration(pcm, asr.SampleRate), target: e.TargetLang}
 	r.retryScene(e)
-	stage := func(st State) {
-		if req.OnStage != nil {
-			req.OnStage(st)
-		}
+	if req.OnStage == nil {
+		req.OnStage = func(State) {}
 	}
 	r.logf("info", "retry of a %s entry: %v of audio", e.Kind, r.audioLen.Round(time.Millisecond))
 	start := r.now()
-	out, err := r.retry(e, pcm, stage)
+	out, err := r.retry(e, pcm, req.OnStage)
 	out.TotalMS = r.now().Sub(start).Milliseconds()
 	if err != nil {
 		r.logf("warning", "retry failed: %v", err)
@@ -82,10 +80,7 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 		}
 		r.logf("info", "retry done in %v", time.Duration(out.TotalMS)*time.Millisecond)
 	}
-	pctx, pcancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer pcancel()
-	if perr := cfg.History.Put(pctx, out); perr != nil {
-		r.logf("error", "history: %v", perr)
+	if perr := r.putHistory(out); perr != nil {
 		out.Audio, out.AudioUntil = e.Audio, e.AudioUntil
 		if err == nil {
 			err = perr
@@ -116,8 +111,8 @@ func (r *run) retryScene(e store.Entry) {
 	r.setScene(appctx.Resolve(cfg.Rules(), in, string(e.Kind)), false)
 }
 
-// retry is Retry's work: e with its new texts, models and times, or the
-// first error (e as far as it got).
+// retry returns the entry with its new texts, models and times, or as
+// far as it got before the first error.
 func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, error) {
 	cfg := r.m.cfg
 	s := r.resolveServices(ModelNeeds{Kind: e.Kind, Speech: true})
@@ -158,39 +153,31 @@ func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, 
 		return e, errors.New("nothing was recognised in the recording")
 	}
 	text := r.spoken(raw)
-	e.Corrections = corrections(r.changes)
-	if e.Kind == store.KindRewrite {
-		e.PromptText = raw
-	} else {
-		e.RawText = raw
-	}
-	e.Result = text
-	if e.Kind == store.KindTranscribe && (!r.settings.Features.Transcribe.Enhance || svc.LLM == nil) {
+	r.saveSpeech(&e, raw)
+	if e.Kind == store.KindTranscribe && !r.enhances() {
 		e.Result = r.written(text)
 		return e, nil
 	}
 	stage(Composing)
 	llmStart := r.now()
-	var llmErr error
 	if e.Kind == store.KindTranscribe {
-		e.Result, _, llmErr = r.cleanUp(text)
-		if llmErr != nil {
-			// As a session: the text as recognised, with the warning.
-			e.LLMMS = r.now().Sub(llmStart).Milliseconds()
-			e.LLMProvider, e.LLMModel = svc.LLMInfo.ID, svc.LLMInfo.Model
-			e.Error = llmErr.Error()
-			return e, nil
-		}
+		e.Result, _, err = r.cleanUp(text)
 	} else {
+		// Unlike live Translate, a history retry asks only once.
 		var ans compose.Answer
-		ans, _, llmErr = r.ask(r.writeInput(text, e.SourceText))
+		ans, _, err = r.ask(r.writeInput(text, e.SourceText))
 		e.Result = strings.TrimSpace(ans.Content)
-		if llmErr == nil && e.Result == "" {
-			llmErr = errors.New("the language model answered nothing")
+		if err == nil && e.Result == "" {
+			err = errors.New("the language model answered nothing")
 		}
 	}
-	e.Result = r.written(e.Result) // the dictionary's terms too (finish's)
+	if err != nil && e.Kind == store.KindTranscribe {
+		// A failed clean-up still has a usable result and a warning.
+		e.Error, err = err.Error(), nil
+	} else {
+		e.Result = r.written(e.Result)
+	}
 	e.LLMMS = r.now().Sub(llmStart).Milliseconds()
 	e.LLMProvider, e.LLMModel = svc.LLMInfo.ID, svc.LLMInfo.Model
-	return e, llmErr
+	return e, err
 }

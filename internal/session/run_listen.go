@@ -190,7 +190,7 @@ func (r *run) recognize(ctx context.Context, asrStart time.Time, stream asr.Stre
 		r.logf("info", "no speech in %v: nothing sent to %s", r.audioLen.Round(time.Millisecond), r.svc.ASRInfo.ID)
 		r.recognitionFailed = true
 		r.m.update(r, func(s *Snapshot) { s.Timings.Sent = 0 })
-		r.finish(Done, &Problem{Code: ProblemNoSpeech}, "", finishOpts{})
+		r.finish(&Problem{Code: ProblemNoSpeech}, "", finishOpts{})
 		return "", false
 	}
 	res, err := final.res, final.err
@@ -217,7 +217,7 @@ func (r *run) recognize(ctx context.Context, asrStart time.Time, stream asr.Stre
 	r.m.update(r, func(s *Snapshot) { s.Raw, s.Partial, s.Timings.ASR = raw, raw, asrTime })
 	if raw == "" {
 		r.recognitionFailed = true
-		r.finish(Done, &Problem{Code: ProblemNoSpeech}, "", finishOpts{})
+		r.finish(&Problem{Code: ProblemNoSpeech}, "", finishOpts{})
 		return "", false
 	}
 	return raw, true

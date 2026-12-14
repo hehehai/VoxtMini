@@ -2,9 +2,6 @@ package session
 
 import (
 	"fmt"
-	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/hehehai/VoxtMini/internal/compose"
 	"github.com/hehehai/VoxtMini/internal/dict"
@@ -29,36 +26,35 @@ func (r *run) spoken(raw string) string {
 	return text
 }
 
-// transcribe cleans up text with the language model (unless the feature
-// has it off or no model is ready) and delivers it. A long dictation is
-// cleaned up in pieces (compose.BuildParts); where the model fails, the
-// text goes on as recognised, with a warning.
+func (r *run) enhances() bool {
+	return r.settings.Features.Transcribe.Enhance && r.svc.LLM != nil
+}
+
+// transcribe delivers the text even when clean-up fails: keep the
+// affected pieces as recognised and show a warning.
 func (r *run) transcribe(text string) {
-	result := text
-	var problem *Problem
-	if f := r.settings.Features.Transcribe; f.Enhance && r.svc.LLM != nil {
-		r.m.update(r, func(s *Snapshot) { s.State = Composing })
-		llmStart := r.now()
-		cleaned, profile, err := r.cleanUp(text)
-		llmTime := r.now().Sub(llmStart)
-		if r.cancelled.Load() {
-			r.endCancelled(nil)
-			return
-		}
-		r.m.update(r, func(s *Snapshot) { s.Profile, s.Timings.LLM = profile, llmTime })
-		result = cleaned
-		switch {
-		case err != nil:
-			r.logf("warning", "language model %s (%s) failed after %v, the text goes on as recognised: %v", r.svc.LLMInfo.ID, r.svc.LLMInfo.Model, llmTime.Round(time.Millisecond), err)
-			problem = &Problem{Code: ProblemLLM, Err: err, Degraded: true}
-		case result == "":
-			r.finish(Done, &Problem{Code: ProblemNoSpeech}, "", finishOpts{})
-			return
-		default:
-			r.logf("info", "composed %s in %v", r.logText(result), llmTime.Round(time.Millisecond))
-		}
+	if !r.enhances() {
+		r.finish(nil, text, finishOpts{})
+		return
 	}
-	r.finish(Done, problem, result, finishOpts{})
+	r.m.update(r, func(s *Snapshot) { s.State = Composing })
+	start := r.now()
+	result, profile, err := r.cleanUp(text)
+	elapsed, ok := r.composed(start, profile)
+	if !ok {
+		return
+	}
+	var problem *Problem
+	switch {
+	case err != nil:
+		r.logf("warning", "language model %s (%s) failed after %v, the text goes on as recognised: %v", r.svc.LLMInfo.ID, r.svc.LLMInfo.Model, elapsed, err)
+		problem = &Problem{Code: ProblemLLM, Err: err, Degraded: true}
+	case result == "":
+		problem = &Problem{Code: ProblemNoSpeech}
+	default:
+		r.logf("info", "composed %s in %v", r.logText(result), elapsed)
+	}
+	r.finish(problem, result, finishOpts{})
 }
 
 // cleanUp runs the language model over text, a request per part, each
@@ -80,17 +76,8 @@ func (r *run) cleanUp(text string) (string, string, error) {
 	}
 	var failed error
 	for i, p := range parts {
-		var buf strings.Builder
-		var last time.Time
-		add := func(delta string) {
-			buf.WriteString(delta)
-			if now := time.Now(); now.Sub(last) >= draftEvery {
-				last = now
-				publish(answers.Draft(buf.String()))
-			}
-		}
-		req := llm.Request{Messages: llmMessages(p.Output), Skill: llm.SkillTranscribeEnhance, OnDelta: add}
-		resp, err := r.llmChat(r.m.cfg.llmDeadlines(req, utf8.RuneCountInString(p.Text), r.m.cfg.LLMTimeout, r.svc.LLMInfo.Thinks))
+		req := llm.Request{Messages: llmMessages(p.Output), Skill: llm.SkillTranscribeEnhance}
+		resp, err := r.streamChat(req, p.Text, func(part string) { publish(answers.Draft(part)) })
 		answer := p.Text
 		switch {
 		case r.ctx.Err() != nil:

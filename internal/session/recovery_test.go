@@ -210,6 +210,27 @@ func TestRetry(t *testing.T) {
 			t.Fatalf("entry %+v, %v", out, err)
 		}
 	})
+	t.Run("translate asks once even if untranslated", func(t *testing.T) {
+		model := &fakeLLM{text: "hello VoxtMini"}
+		h, e := retryHarness(t, &fakeFile{text: "hello aura link"}, model, false)
+		e.Kind, e.TargetLang = store.KindTranslate, "ja"
+		out, err := h.m.Retry(t.Context(), RetryRequest{Entry: e})
+		if err != nil || out.Result != model.text || out.RawText != "hello aura link" || len(out.Corrections) != 1 {
+			t.Fatalf("entry %+v, %v", out, err)
+		}
+		if reqs := model.requests(); len(reqs) != 1 || reqs[0].Translate == nil || reqs[0].Translate.Target != "ja" {
+			t.Fatalf("translation requests %+v", reqs)
+		}
+	})
+	t.Run("an empty rewrite fails and keeps the instruction", func(t *testing.T) {
+		h, e := retryHarness(t, &fakeFile{text: "shorten"}, &fakeLLM{text: " "}, false)
+		e.Kind, e.SourceText = store.KindRewrite, "A long sentence."
+		out, err := h.m.Retry(t.Context(), RetryRequest{Entry: e})
+		if err == nil || out.Status != store.StatusFailed || out.Error != "the language model answered nothing" ||
+			out.PromptText != "shorten" || out.RawText != "" || out.SourceText != e.SourceText || out.Audio != e.Audio {
+			t.Fatalf("entry %+v, %v", out, err)
+		}
+	})
 	t.Run("no recording", func(t *testing.T) {
 		h, e := retryHarness(t, &fakeFile{text: "x"}, nil, false)
 		e.Audio = ""

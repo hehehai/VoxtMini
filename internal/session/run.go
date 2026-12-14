@@ -165,23 +165,20 @@ func (r *run) main() {
 		return
 	}
 	text := r.spoken(raw)
-	switch kind {
-	case store.KindTranscribe:
+	if kind == store.KindTranscribe {
 		r.transcribe(text)
-	case store.KindTranslate:
-		r.write(text, "")
-	case store.KindRewrite:
-		sel := ""
-		if selDone != nil {
-			select {
-			case sel = <-selDone:
-			case <-r.ctx.Done():
-				r.endCancelled(nil)
-				return
-			}
-		}
-		r.write(text, sel)
+		return
 	}
+	var sel string
+	if selDone != nil {
+		select {
+		case sel = <-selDone:
+		case <-r.ctx.Done():
+			r.endCancelled(nil)
+			return
+		}
+	}
+	r.write(text, sel)
 }
 
 // finishOpts say how a result is delivered: card, when set, sends it to
@@ -195,7 +192,7 @@ type finishOpts struct {
 
 // finish delivers result (unless it is a try or empty), keeps the
 // history entry and ends the session.
-func (r *run) finish(st State, problem *Problem, result string, o finishOpts) {
+func (r *run) finish(problem *Problem, result string, o finishOpts) {
 	cfg := r.m.cfg
 	result = r.written(result) // the last guard: the dictionary's terms, any other path
 	var dres deliver.Result
@@ -238,7 +235,7 @@ func (r *run) finish(st State, problem *Problem, result string, o finishOpts) {
 	}
 	snap := r.m.Current()
 	total := r.now().Sub(snap.StartedAt)
-	r.m.end(r, st, func(s *Snapshot) {
+	r.m.end(r, Done, func(s *Snapshot) {
 		s.Result, s.Problem = result, problem
 		s.Recording = r.keepsRecording()
 		s.Inserted = dres.Inserted
@@ -324,14 +321,12 @@ func (r *run) keep(s Snapshot, status store.Status) {
 	e := store.Entry{
 		ID: r.id, Kind: r.req.Kind, CreatedAt: s.StartedAt, Status: status,
 		AppBundle: s.Target.BundleID, AppName: s.Target.Name,
-		RawText: s.Raw, Result: s.Result, SourceText: s.Selection, TargetLang: s.TargetLanguage,
+		Result: s.Result, SourceText: s.Selection, TargetLang: s.TargetLanguage,
 		ASRProvider: s.ASR.ID, ASRModel: s.ASR.Model, LLMProvider: s.LLM.ID, LLMModel: s.LLM.Model,
 		AudioMS: s.Timings.Audio.Milliseconds(), SentMS: s.Timings.Sent.Milliseconds(), ASRMS: s.Timings.ASR.Milliseconds(), LLMMS: s.Timings.LLM.Milliseconds(),
-		TotalMS: s.Timings.Total.Milliseconds(), DSP: s.DSP, GainDB: s.GainDB, Corrections: corrections(r.changes),
+		TotalMS: s.Timings.Total.Milliseconds(), DSP: s.DSP, GainDB: s.GainDB,
 	}
-	if r.req.Kind == store.KindRewrite {
-		e.PromptText, e.RawText = s.Raw, "" // the spoken instruction
-	}
+	r.saveSpeech(&e, s.Raw)
 	if s.Timings.LLM == 0 {
 		e.LLMProvider, e.LLMModel = "", ""
 	}
@@ -373,18 +368,33 @@ func (r *run) keep(s Snapshot, status store.Status) {
 			}
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := cfg.History.Put(ctx, e); err != nil {
-		r.logf("error", "history: %v", err)
-		// A retry copy with no history row would never expire. Leave a
-		// recording the user explicitly chose to keep recoverable on disk.
-		if temporary != "" {
-			if err := os.Remove(temporary); err != nil {
-				r.logf("warning", "removing the untracked recording: %v", err)
-			}
+	// A retry copy with no history row would never expire. Leave a
+	// recording the user explicitly chose to keep recoverable on disk.
+	if r.putHistory(e) != nil && temporary != "" {
+		if err := os.Remove(temporary); err != nil {
+			r.logf("warning", "removing the untracked recording: %v", err)
 		}
 	}
+}
+
+func (r *run) saveSpeech(e *store.Entry, raw string) {
+	e.Corrections = corrections(r.changes)
+	if e.Kind == store.KindRewrite {
+		e.PromptText = raw // the spoken instruction
+	} else {
+		e.RawText = raw
+	}
+}
+
+// A history write outlives the session or retry that made it.
+func (r *run) putHistory(e store.Entry) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := r.m.cfg.History.Put(ctx, e)
+	if err != nil {
+		r.logf("error", "history: %v", err)
+	}
+	return err
 }
 
 // keepsRecording reports whether the session's history entry keeps the
