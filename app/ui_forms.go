@@ -106,15 +106,14 @@ func (a *app) dismissDialog(open *bool) func() {
 // caption under it, "" for none, and ×), body in a scroll, and footer
 // (the dialog's actions: one primaryButton at most) pinned under a
 // hairline. Escape, a click beside it or × close it (open.Set(false)).
-func dialogFrame(key string, open *ui.Signal[bool], title, sub string, width float32, body, footer func()) {
+func (a *app) dialogFrame(key string, open *ui.Signal[bool], title, sub string, width float32, body, footer func()) {
 	c := ui.Current()
 	size := c.Size()
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+	a.dialogOverlay(key, open, standardDialog, func(_, panel ui.Element) {
 		t := curTheme(c)
 		k := tok(t)
 		margin := px(t, sp6)
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.32)))
-		panel.Key(key).Style(
+		panel.Style(
 			style.Width(func() float32 { return min(size.Get().Width-2*margin, width) }),
 			style.MaxHeight(func() float32 { return size.Get().Height - 2*margin }),
 			style.Radius(px(t, radiusDialog)),
@@ -147,12 +146,11 @@ func dialogFrame(key string, open *ui.Signal[bool], title, sub string, width flo
 // column over the dimmed window), rounded as the dialogs are
 // (radiusDialog; ui.Modal's is MyGo's own). Escape or a click beside it
 // close it (open.Set(false)).
-func modal(open *ui.Signal[bool], fn func()) {
+func (a *app) modal(key string, open *ui.Signal[bool], fn func()) {
 	c := ui.Current()
 	size := c.Size()
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
+	a.dialogOverlay(key, open, standardDialog, func(_, panel ui.Element) {
 		t := curTheme(c)
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.4)))
 		panel.Style(
 			style.Padding(t.Space(5)),
 			style.Gap(t.Space(3)),

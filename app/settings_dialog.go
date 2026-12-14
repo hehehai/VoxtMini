@@ -29,9 +29,8 @@ func (a *app) settingsDialog() {
 			a.bump()
 		}
 	})
-	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.32)))
-		panel.Key("settings-dialog").Style(
+	a.dialogOverlay("settings-dialog", openSig, standardDialog, func(_, panel ui.Element) {
+		panel.Style(
 			style.Width(dw), style.Height(dh),
 			style.Radius(px(t, radiusSheet)),
 			style.Background(k.Bg),

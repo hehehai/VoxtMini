@@ -121,7 +121,7 @@ func (a *app) orphanDialog() {
 	t := curTheme(c)
 	refs, bytes := a.pickedOrphans()
 	openSig := bindSig(a, &a.orphanOpen)
-	dialogFrame("st-orphans-dlg", openSig, i18n.T("Clean up models"), "", 480, func() {
+	a.dialogFrame("st-orphans-dlg", openSig, i18n.T("Clean up models"), "", 480, func() {
 		for _, o := range a.stReport.orphans {
 			o := o
 			pickSig := ui.NewSignal(a.orphanPick[o.Ref])

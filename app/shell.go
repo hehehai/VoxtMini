@@ -90,6 +90,7 @@ type shellState struct {
 
 	version string // the app's, beside Settings in the sidebar; "" in tests
 
+	dialogs      map[string]*dialogMotion
 	paletteOpen  bool
 	paletteQuery string
 	paletteSel   int

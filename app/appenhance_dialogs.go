@@ -60,7 +60,7 @@ func (a *app) aeAppsDialog(g appctx.Group) {
 	openSig := bindSig(a, &p.appsOpen)
 	querySig := bindSig(a, &p.appsQuery)
 	bundleSig := bindSig(a, &p.bundleIn)
-	dialogFrame("ae-apps-dlg", openSig, i18n.T("Add apps to %s", g.Name), i18n.T("Running apps first, then the ones in Applications."), 480, func() {
+	a.dialogFrame("ae-apps-dlg", openSig, i18n.T("Add apps to %s", g.Name), i18n.T("Running apps first, then the ones in Applications."), 480, func() {
 		ui.Row().Children(func() { searchField("ae-apps-search", querySig, i18n.T("Search apps"), 0) })
 		switch {
 		case p.appsLoading:
@@ -205,7 +205,7 @@ func (a *app) aeBrowsersDialog() {
 	openSig := bindSig(a, &p.browsersOpen)
 	brIDSig := bindSig(a, &p.brID)
 	brNameSig := bindSig(a, &p.brName)
-	dialogFrame("ae-browsers-dlg", openSig, i18n.T("Browsers"),
+	a.dialogFrame("ae-browsers-dlg", openSig, i18n.T("Browsers"),
 		i18n.T("At each shortcut, VoxtMini reads the tab's address through Accessibility."), 520, func() {
 			// The browsers on this Mac (once the helper listed the apps),
 			// the others in a line.
@@ -292,7 +292,7 @@ func (a *app) aeDeleteDialog(g appctx.Group) {
 	if !p.delAsk {
 		return
 	}
-	dialogFrame("ae-del", bindSig(a, &p.delAsk), i18n.T("Delete “%s”?", g.Name), "", 420, func() {
+	a.dialogFrame("ae-del", bindSig(a, &p.delAsk), i18n.T("Delete “%s”?", g.Name), "", 420, func() {
 		ui.Text(i18n.T("Its apps and websites go back to the features' own rules. This cannot be undone."))
 	}, func() {
 		ui.Spacer()

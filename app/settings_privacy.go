@@ -69,7 +69,7 @@ func (a *app) clearHistoryDialog() {
 	c := ui.Current()
 	t := curTheme(c)
 	askSig := bindSig(a, &a.clearHistoryAsk)
-	modal(askSig, func() {
+	a.modal("clear-history", askSig, func() {
 		ui.Text(i18n.T("Clear the history?")).Style(style.FontWeight(style.Bold))
 		ui.Text(i18n.T("Every transcription, translation and rewrite, and their recordings, are deleted. This cannot be undone.")).Style(style.Width(px(t, 380)))
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {

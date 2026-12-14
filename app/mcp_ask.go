@@ -120,7 +120,7 @@ func (a *app) mcpAskDialog() {
 	})
 
 	if ask.q.Kind == mcp.AskConnect {
-		dialogFrame("mcp-ask", openSig, i18n.T("Allow “%s” to connect?", name), "", 460, func() {
+		a.dialogFrame("mcp-ask", openSig, i18n.T("Allow “%s” to connect?", name), "", 460, func() {
 			ui.Text(i18n.T("An AI agent in this program asks to use VoxtMini. Data it reads is sent to its own model provider.")).Style(style.TextColor(k.Text2))
 			mcpDetailRow(i18n.T("Program"), cl.Path)
 			if cl.Name != "" {
@@ -144,7 +144,7 @@ func (a *app) mcpAskDialog() {
 	}
 
 	title := mcpActionTitle(ask.q.Kind, name)
-	dialogFrame("mcp-ask", openSig, title, "", 480, func() {
+	a.dialogFrame("mcp-ask", openSig, title, "", 480, func() {
 		if ask.q.Summary != "" {
 			ui.Text(ask.q.Summary).Style(style.FontWeight(500))
 		}

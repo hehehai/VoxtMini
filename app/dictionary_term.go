@@ -107,7 +107,7 @@ func (a *app) termDialog() {
 	}
 	open := draftDialogOpen(func() { d.edit = nil })
 	save := func() { a.submitTerm(e) }
-	dialogFrame("term-dlg", open, title, "", 460, func() {
+	a.dialogFrame("term-dlg", open, title, "", 460, func() {
 		fieldInfo(i18n.T("Term"), "", func() {
 			e.input(a, save).Placeholder("VoxtMini").Key("term-term").Label(i18n.T("Term as written")).AutoFocus()
 		})

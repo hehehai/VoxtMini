@@ -135,7 +135,7 @@ func (a *app) mcpEnableConfirmDialog() {
 	}
 	k := tok(curTheme(c))
 	askSig := bindSig(a, &a.mcpEnableAsk)
-	dialogFrame("integ-mcp-confirm", askSig, i18n.T("Enable MCP server?"), "", 440, func() {
+	a.dialogFrame("integ-mcp-confirm", askSig, i18n.T("Enable MCP server?"), "", 440, func() {
 		ui.Text(i18n.T("Data read by connected AI agents is sent to their own model providers. VoxtMini only listens on a local Unix socket and never opens a network port.")).Style(style.TextColor(k.Text2))
 	}, func() {
 		ui.Spacer()

@@ -127,7 +127,7 @@ func (a *app) historySettingsDialog() {
 			a.bump()
 		}
 	})
-	dialogFrame("hist-set", openSig, i18n.T("History settings"), "", 560, func() {
+	a.dialogFrame("hist-set", openSig, i18n.T("History settings"), "", 560, func() {
 		a.histRecordingsSection()
 		a.histCleanupSection()
 	}, func() {
@@ -308,7 +308,7 @@ func (a *app) histSetQuestions() {
 				a.bump()
 			}
 		})
-		modal(pruneSig, func() {
+		a.modal("hist-prune", pruneSig, func() {
 			ui.Text(i18n.N(n, "Delete %d entry now?", "Delete %d entries now?", n)).Style(style.FontWeight(style.Bold))
 			ui.Text(i18n.N(n, "This will delete %d entry and its recording now, and others as they pass the limit. This cannot be undone.",
 				"This will delete %d entries and their recordings now, and others as they pass the limit. This cannot be undone.", n)).Style(style.Width(px(t, 380)))
@@ -329,7 +329,7 @@ func (a *app) histSetQuestions() {
 	}
 	if hs.delAudioAsk {
 		delSig := bindSig(a, &hs.delAudioAsk)
-		modal(delSig, func() {
+		a.modal("hist-del-audio", delSig, func() {
 			ui.Text(i18n.T("Delete every recording?")).Style(style.FontWeight(style.Bold))
 			ui.Text(i18n.T("The recordings of every entry are deleted; the entries and their texts stay. This cannot be undone.")).Style(style.Width(px(t, 380)))
 			ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {

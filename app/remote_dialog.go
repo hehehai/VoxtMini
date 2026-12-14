@@ -45,7 +45,7 @@ func (a *app) providerDialogView() {
 	})
 	endpointSig := bindSig(a, &d.endpoint)
 	modelSig := bindSig(a, &d.model)
-	dialogFrame("rm-dialog", openSig, name, sub, 560, func() {
+	a.dialogFrame("rm-dialog", openSig, name, sub, 560, func() {
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			what := i18n.T("When a feature uses it, your recordings are sent to %s to be recognised.", name)
 			switch {

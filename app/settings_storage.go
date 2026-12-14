@@ -381,7 +381,7 @@ func (a *app) resetModal(cancelKey string, body func(), action func(*ui.Signal[b
 			a.bump()
 		}
 	})
-	modal(open, func() {
+	a.modal("storage-reset", open, func() {
 		body()
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
 			ui.Button(i18n.T("Cancel")).Key(cancelKey).AutoFocus().OnClick(func() { open.Set(false) })
@@ -410,9 +410,8 @@ func (a *app) storageDialogs() {
 	a.orphanDialog() // settings_storage_orphans.go
 	if a.moving {
 		movingSig := ui.NewSignal(true)
-		ui.DialogBase(movingSig, func(backdrop, panel ui.Element) {
-			backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.3)))
-			panel.Key("st-moving").Style(
+		a.dialogOverlay("st-moving", movingSig, standardDialog, func(_, panel ui.Element) {
+			panel.Style(
 				style.Width(px(t, 440)),
 				style.Radius(px(t, radiusDialog)),
 				style.Background(style.Palette.Background),

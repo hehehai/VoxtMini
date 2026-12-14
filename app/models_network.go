@@ -236,7 +236,7 @@ func (a *app) networkDialog() {
 			a.closeNetwork()
 		}
 	})
-	dialogFrame("net-dlg", openSig, i18n.T("Network"), i18n.T("How model downloads reach Hugging Face"), 540, func() {
+	a.dialogFrame("net-dlg", openSig, i18n.T("Network"), i18n.T("How model downloads reach Hugging Face"), 540, func() {
 		proxyTip := i18n.T("Automatic: the proxy in the Mac's network settings.")
 		if f.proxyMode == proxyNone {
 			proxyTip = ""

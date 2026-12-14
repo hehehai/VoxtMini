@@ -26,7 +26,7 @@ func (a *app) palette() {
 	c := ui.Current()
 	size := c.Size()
 	openSig := bindSig(a, &a.paletteOpen)
-	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
+	a.dialogOverlay("command-palette", openSig, paletteDialog, func(backdrop, panel ui.Element) {
 		querySig := bindSig(a, &a.paletteQuery)
 		selSig := bindSig(a, &a.paletteSel)
 		selected := ui.NewSelector(selSig)
@@ -38,7 +38,6 @@ func (a *app) palette() {
 		t := curTheme(c)
 		k := tok(t)
 		backdrop.Style(
-			style.Background(style.RGBA(0, 0, 0, 0.2)),
 			style.Justify(style.Start),
 			style.Padding(min(px(t, 90), size.Peek().Height*0.12), px(t, sp6), 0),
 		)
@@ -137,7 +136,7 @@ func (a *app) palette() {
 func (a *app) shortcutSheet() {
 	c := ui.Current()
 	sheetSig := bindSig(a, &a.sheetOpen)
-	modal(sheetSig, func() {
+	a.modal("shortcut-sheet", sheetSig, func() {
 		t := curTheme(c)
 		k := tok(t)
 		size := c.Size()

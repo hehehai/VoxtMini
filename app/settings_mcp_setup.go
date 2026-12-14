@@ -105,7 +105,7 @@ func (a *app) mcpPreviewDialog() {
 	k := tok(t)
 	title := i18n.T("Configure %s", a.mcpPrevTitle)
 	prevSig := bindSig(a, &a.mcpPrevOpen)
-	dialogFrame("integ-mcp-preview", prevSig, title, a.mcpPrev.Path, 500, func() {
+	a.dialogFrame("integ-mcp-preview", prevSig, title, a.mcpPrev.Path, 500, func() {
 		if a.mcpPrevErr != "" {
 			ui.Text(a.mcpPrevErr).Style(style.TextColor(k.Danger), style.FontSize(px(t, fsCaption)))
 			return

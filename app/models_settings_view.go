@@ -196,7 +196,7 @@ func (a *app) modelSettingsDialog() {
 		a.updateSettings(func(s *settings.Settings) { s.Models.Params = s.Models.WithParams(id, p) })
 	}
 	open := draftDialogOpen(func() { a.modelSet = nil })
-	dialogFrame("model-set", open, uitext.ModelName(id), "", 520, func() {
+	a.dialogFrame("model-set", open, uitext.ModelName(id), "", 520, func() {
 		for _, fl := range fields {
 			if !fl.Knob.Switch() {
 				continue

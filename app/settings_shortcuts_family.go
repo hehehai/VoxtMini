@@ -230,7 +230,7 @@ func (a *app) shortcutPromptDialog() {
 			a.answerPrompt()
 		}
 	})
-	modal(openSig, func() {
+	a.modal("shortcut-prompt", openSig, func() {
 		ui.Text(i18n.T("Shortcut used by another app")).Style(style.FontWeight(style.Bold))
 		ui.Text(i18n.T("%s is also the %s shortcut in %s. Pressing it will trigger both apps.",
 			a.conflictKeys(cf), familyFunction(cf.Theirs), other)).Style(style.Width(px(t, 380)))

@@ -29,12 +29,11 @@ func (a *app) onboarding() {
 			a.closeOnboarding()
 		}
 	})
-	ui.DialogBase(openSig, func(backdrop, panel ui.Element) {
-		backdrop.Style(style.Background(style.RGBA(0, 0, 0, 0.35)))
+	a.dialogOverlay("onboarding", openSig, standardDialog, func(_, panel ui.Element) {
 		// Its size follows the window's in bindings (shell.go, shellLayout).
 		dw := func() float32 { sz := size.Get(); w, _ := onboardingDialogSize(t, sz.Width, sz.Height); return w }
 		dh := func() float32 { sz := size.Get(); _, h := onboardingDialogSize(t, sz.Width, sz.Height); return h }
-		panel.Key("onboarding").Style(
+		panel.Style(
 			style.Width(dw), style.Height(dh),
 			style.Radius(px(t, radiusCard)),
 			style.Background(k.Bg),
