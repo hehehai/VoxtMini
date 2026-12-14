@@ -329,11 +329,20 @@ func (s *Service) doStop(ctx context.Context, req Request) (Result, error) {
 
 func (s *Service) doCancel() (Result, error) {
 	cur := s.cfg.Session.Current()
-	if cur.State.Live() {
-		s.cfg.Session.Cancel(cur.ID)
+	if !cur.State.Live() {
+		return Result{OK: true, State: string(cur.State)}, nil
+	}
+	if s.cfg.Session.Cancel(cur.ID) {
 		return Result{OK: true, SessionID: cur.ID, Feature: string(cur.Kind), State: string(session.Cancelled)}, nil
 	}
-	return Result{OK: true, State: string(cur.State)}, nil
+	// Delivery may already be committed. Report only this session's state,
+	// never its text or the state of a replacement session.
+	err := errors.New("too late to cancel the session")
+	res := Result{Error: err.Error(), SessionID: cur.ID, Feature: string(cur.Kind)}
+	if after := s.cfg.Session.Current(); after.ID == cur.ID {
+		res.State = string(after.State)
+	}
+	return res, err
 }
 
 func (s *Service) waitForEnd(ctx context.Context, id string) (Result, error) {
@@ -359,13 +368,22 @@ func (s *Service) waitForEnd(ctx context.Context, id string) (Result, error) {
 	}
 }
 
+// A result in Delivering can still be cancelled during the focus check.
+// Neither a status poll nor a waiter should get uncommitted text.
+func resultText(sn session.Snapshot) string {
+	if sn.State != session.Done {
+		return ""
+	}
+	return sn.Result
+}
+
 func resultFromEnded(sn session.Snapshot) Result {
 	res := Result{
 		OK:        sn.State == session.Done,
 		SessionID: sn.ID,
 		Feature:   string(sn.Kind),
 		State:     string(sn.State),
-		Text:      sn.Result,
+		Text:      resultText(sn),
 		Delivered: sn.Inserted || (sn.State == session.Done && sn.Result != "" && !sn.Card),
 		Device:    deviceFromSnap(sn),
 	}
@@ -390,7 +408,7 @@ func (s *Service) Status() Result {
 		SessionID: cur.ID,
 		Feature:   string(cur.Kind),
 		State:     string(cur.State),
-		Text:      cur.Result,
+		Text:      resultText(cur),
 		Device:    deviceFromSnap(cur),
 	}
 }
