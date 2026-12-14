@@ -15,12 +15,13 @@ import (
 	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/dict"
+	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
 // run is one session. Its fields are the session goroutine's, but for
-// what is atomic or a channel.
+// what is atomic, a channel or protected by the manager.
 type run struct {
 	m        *Manager
 	id       string
@@ -29,7 +30,8 @@ type run struct {
 
 	ctx       context.Context // the session's: cancelled by Cancel and at the end
 	cancel    context.CancelFunc
-	cancelled atomic.Bool
+	cancelled atomic.Bool // explicit Cancel (not internal context cleanup)
+	committed bool        // under m.mu: Paste or Copy has started
 	stop      chan struct{}
 	stopOnce  sync.Once
 	pcm       *pcmBuffer
@@ -190,17 +192,39 @@ type finishOpts struct {
 	replace bool
 }
 
+// sessionText lets deliver check focus and sanitize the paste first.
+// Only calling the helper to paste commits the session to delivery.
+type sessionText struct {
+	deliver.TextIO
+	r *run
+}
+
+func (io sessionText) Paste(ctx context.Context, p proto.PasteParams) (proto.PasteResult, error) {
+	if !io.r.commitDelivery() {
+		return proto.PasteResult{}, context.Canceled
+	}
+	return io.TextIO.Paste(ctx, p)
+}
+
 // finish delivers result (unless it is a try or empty), keeps the
 // history entry and ends the session.
 func (r *run) finish(problem *Problem, result string, o finishOpts) {
 	cfg := r.m.cfg
 	result = r.written(result) // the last guard: the dictionary's terms, any other path
+	if r.req.Card {
+		o.card = deliver.ReasonCard
+	}
 	var dres deliver.Result
 	switch {
 	case result == "" || r.req.Try:
 	case r.req.Clipboard:
 		if cfg.Copy != nil {
-			if err := cfg.Copy(deliver.Sanitize(result)); err != nil {
+			text := deliver.Sanitize(result)
+			if !r.commitDelivery() {
+				r.endCancelled(nil)
+				return
+			}
+			if err := cfg.Copy(text); err != nil {
 				r.logf("warning", "copy to clipboard: %v", err)
 			}
 		}
@@ -211,10 +235,18 @@ func (r *run) finish(problem *Problem, result string, o finishOpts) {
 	default:
 		r.m.update(r, func(s *Snapshot) { s.State, s.Result = Delivering, result })
 		press := r.press(o.replace) // app enhancement's auto key
-		ctx, cancel := context.WithTimeout(context.Background(), cfg.DeliverTime)
-		dres = deliver.Insert(ctx, cfg.Text, deliver.Request{Text: result, Target: r.req.Target, Press: press, Self: cfg.Self, Activate: cfg.Activate,
+		if r.cancelled.Load() {
+			r.endCancelled(nil)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.ctx, cfg.DeliverTime)
+		dres = deliver.Insert(ctx, sessionText{cfg.Text, r}, deliver.Request{Text: result, Target: r.req.Target, Press: press, Self: cfg.Self, Activate: cfg.Activate,
 			Replace: o.replace, VerifyMS: deliver.DefaultVerifyMS, KeepClipboard: !r.settings.General.RestoreClipboard})
 		cancel()
+		if r.cancelled.Load() {
+			r.endCancelled(nil)
+			return
+		}
 		if dres.Err != nil {
 			r.logf("warning", "insert: %v", dres.Err)
 		}
@@ -254,7 +286,6 @@ func (r *run) finish(problem *Problem, result string, o finishOpts) {
 // fail ends the session failed before it recorded anything worth keeping.
 func (r *run) fail(p *Problem) {
 	r.cancel()
-	r.logf("warning", "failed: %s: %v", p.Code, p.Err)
 	r.m.end(r, Failed, func(s *Snapshot) { s.Problem = p }, nil)
 }
 
@@ -265,7 +296,6 @@ func (r *run) endFailed(p *Problem, stream asr.Stream, more ...func(*Snapshot)) 
 		stream.Close()
 	}
 	r.cancel()
-	r.logf("warning", "failed: %s: %v", p.Code, p.Err)
 	total := r.now().Sub(r.m.Current().StartedAt)
 	audio := pcmDuration(r.pcm.size())
 	r.m.end(r, Failed, func(s *Snapshot) {
@@ -288,15 +318,11 @@ func (r *run) endCancelled(stream asr.Stream) {
 		stream.Close()
 	}
 	r.cancel()
-	r.logf("info", "cancelled")
 	r.m.end(r, Cancelled, nil, nil)
 }
 
 // asrProblem classifies a speech model's error.
 func (r *run) asrProblem(err error) *Problem {
-	if r.cancelled.Load() {
-		return &Problem{Code: ProblemInternal, Err: context.Canceled}
-	}
 	return &Problem{Code: ProblemASR, Err: err}
 }
 

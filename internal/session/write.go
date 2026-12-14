@@ -219,7 +219,6 @@ func (r *run) answer(in compose.Input, text string) compose.Answer {
 // text.
 func (r *run) endWriteFailed(p *Problem, card bool) {
 	r.cancel()
-	r.logf("warning", "failed: %s: %v", p.Code, p.Err)
 	total := r.now().Sub(r.m.Current().StartedAt)
 	r.m.end(r, Failed, func(s *Snapshot) {
 		s.Problem, s.Timings.Total = p, total

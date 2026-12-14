@@ -15,14 +15,15 @@ import (
 type Manager struct {
 	cfg Config
 
-	mu sync.Mutex
-	// pub orders publication: taken before mu is released, so snapshots
-	// reach OnChange in the order of their revisions.
-	pub  sync.Mutex
-	cur  *run
-	snap Snapshot // the current (or last) session's
-	rev  uint64
-	last string // the last result delivered or shown, for "paste the last result"
+	// Take pub before mu when publishing. OnChange must not block, but
+	// may call Cancel or Current: neither needs pub.
+	pub    sync.Mutex
+	mu     sync.Mutex
+	cur    *run
+	ending bool     // reserved until the terminal snapshot's history is written
+	snap   Snapshot // the current (or last) session's
+	rev    uint64
+	last   string // the last result delivered or shown, for "paste the last result"
 }
 
 // New returns a Manager; nothing runs until Start.
@@ -98,9 +99,11 @@ func (m *Manager) SetLast(text string) {
 // Start begins a session: it records at once, and resolves the services
 // meanwhile. It fails with ErrBusy while a session is live.
 func (m *Manager) Start(req StartRequest) (string, error) {
+	m.pub.Lock()
 	m.mu.Lock()
-	if m.cur != nil {
+	if m.cur != nil || m.ending {
 		m.mu.Unlock()
+		m.pub.Unlock()
 		return "", ErrBusy
 	}
 	at := req.At
@@ -127,7 +130,7 @@ func (m *Manager) Start(req StartRequest) (string, error) {
 	if t := req.Text; t != nil {
 		m.snap.Raw, m.snap.Selection = strings.TrimSpace(t.Raw), t.Selection
 	}
-	m.publishLocked(nil)
+	m.publishLocked()
 	r.startScene()
 	go r.main()
 	return r.id, nil
@@ -145,60 +148,96 @@ func (m *Manager) Stop(id string) {
 	}
 }
 
-// Cancel ends session id where it is: nothing more is delivered or kept.
-func (m *Manager) Cancel(id string) {
+// Cancel returns true if session id is cancelled. Once Paste or Copy
+// starts, or the terminal outcome commits, it is too late to cancel.
+func (m *Manager) Cancel(id string) bool {
 	m.mu.Lock()
 	r := m.cur
-	ok := r != nil && r.id == id
-	m.mu.Unlock()
-	if ok {
-		r.cancelled.Store(true)
-		r.cancel()
+	if r == nil || r.id != id || r.committed {
+		m.mu.Unlock()
+		return false
 	}
+	r.cancelled.Store(true)
+	m.mu.Unlock()
+	r.cancel()
+	return true
+}
+
+// commitDelivery and Cancel exclude each other. Focus is cancellable;
+// a paste, including verification and clipboard restore, is not.
+func (r *run) commitDelivery() bool {
+	m := r.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.cur != r || r.cancelled.Load() || r.committed {
+		return false
+	}
+	r.committed = true
+	return true
 }
 
 // update changes the snapshot of run r, if r is still the current,
 // live session, and publishes it.
 func (m *Manager) update(r *run, fn func(*Snapshot)) {
+	m.pub.Lock()
 	m.mu.Lock()
-	if m.cur != r {
+	if m.cur != r || r.cancelled.Load() || r.committed {
 		m.mu.Unlock()
+		m.pub.Unlock()
 		return
 	}
 	fn(&m.snap)
-	m.publishLocked(nil)
+	m.publishLocked()
 }
 
-// end makes r's session end in state st (once). Before the end is
-// published, kept (when not nil) gets the final snapshot: the history
-// entry exists by the time the UI sees the end.
+// end commits the outcome once. Until kept finishes, Current and Last
+// still show the previous values, Start is busy and late updates are inert.
 func (m *Manager) end(r *run, st State, fn func(*Snapshot), kept func(Snapshot)) {
+	m.pub.Lock()
 	m.mu.Lock()
 	if m.cur != r {
 		m.mu.Unlock()
+		m.pub.Unlock()
 		return
 	}
-	if fn != nil {
-		fn(&m.snap)
-	}
-	m.snap.State = st
-	m.cur = nil // keep the snapshot, not the recording or the services
-	if st == Done && m.snap.Result != "" && !m.snap.Try {
-		m.last = m.snap.Result
-	}
-	m.publishLocked(kept)
-}
-
-// publishLocked advances the revision and releases mu before calling out.
-func (m *Manager) publishLocked(kept func(Snapshot)) {
-	m.rev++
-	m.snap.Rev = m.rev
-	s := m.snap.clone()
-	m.pub.Lock()
+	m.cur, m.ending = nil, true
+	s := m.snap
 	m.mu.Unlock()
+	m.pub.Unlock()
+
+	s.State = st
+	if r.cancelled.Load() {
+		s.State, kept = Cancelled, nil
+		s.Result, s.Draft, s.Title = "", "", ""
+		s.Card, s.Delivery = false, ""
+	} else if fn != nil {
+		fn(&s)
+	}
+	switch s.State {
+	case Failed:
+		r.logf("warning", "failed: %s: %v", s.Problem.Code, s.Problem.Err)
+	case Cancelled:
+		r.logf("info", "cancelled")
+	}
 	if kept != nil {
 		kept(s)
 	}
+
+	m.pub.Lock()
+	m.mu.Lock()
+	m.snap, m.ending = s, false
+	if s.State == Done && s.Result != "" && !s.Try {
+		m.last = s.Result
+	}
+	m.publishLocked()
+}
+
+// publishLocked advances the revision and releases mu before calling out.
+func (m *Manager) publishLocked() {
+	m.rev++
+	m.snap.Rev = m.rev
+	s := m.snap.clone()
+	m.mu.Unlock()
 	if m.cfg.OnChange != nil {
 		m.cfg.OnChange(s)
 	}
