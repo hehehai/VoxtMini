@@ -9,27 +9,99 @@ import (
 	"context"
 	"time"
 
+	"github.com/hehehai/VoxtMini/internal/appctx"
+	"github.com/hehehai/VoxtMini/internal/compose"
 	"github.com/hehehai/VoxtMini/internal/dict"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
-// termsIn are the dictionary's terms a session in group uses.
+// termScope holds one read-only view of the run's dictionary. The match
+// can change from a browser to a site, and deleting a group makes its
+// terms global, so check the current group IDs on each use.
+type termScope struct {
+	group  string
+	ids    []string
+	terms  []store.Term
+	prompt []compose.Term
+}
+
+func (s *termScope) matches(group string, groups []appctx.Group) bool {
+	if s == nil || group != s.group || len(groups) != len(s.ids) {
+		return false
+	}
+	for i, id := range s.ids {
+		if id != groups[i].ID {
+			return false
+		}
+	}
+	return true
+}
+
+// termsIn runs serially: warmLLM builds its prompt before openStream,
+// and listen waits for the open (including hints) before using terms again.
 func (r *run) termsIn(group string) []store.Term {
+	if len(r.terms) == 0 {
+		return nil
+	}
+	sc := r.m.cfg.Scene
+	var rules appctx.Rules
+	if sc != nil && sc.Rules != nil {
+		rules, _ = sc.Rules()
+	}
+	if r.scope.matches(group, rules.Groups) {
+		return r.scope.terms
+	}
+	s := &termScope{group: group}
 	var exists func(string) bool
-	if sc := r.m.cfg.Scene; sc != nil && sc.Rules != nil {
-		rules, _ := sc.Rules()
+	if sc != nil && sc.Rules != nil {
+		s.ids = make([]string, len(rules.Groups))
 		groups := make(map[string]bool, len(rules.Groups))
 		for i := range rules.Groups {
-			groups[rules.Groups[i].ID] = true
+			s.ids[i] = rules.Groups[i].ID
+			groups[s.ids[i]] = true
 		}
 		exists = func(id string) bool { return groups[id] }
 	}
-	return dict.Scoped(r.terms, group, exists)
+	s.terms = dict.Scoped(r.terms, group, exists)
+	r.scope = s
+	return s.terms
 }
 
 // sceneTerms are the terms of the session's group (waiting for it, as
 // the composer does).
 func (r *run) sceneTerms() []store.Term { return r.termsIn(r.scene().GroupID()) }
+
+// glossary shares the enabled terms between warm-up and the real
+// prompt. Keep no spare capacity for disabled terms.
+func (r *run) glossary() []compose.Term {
+	if !r.settings.Dictionary.Enabled || !r.settings.Dictionary.Glossary {
+		return nil
+	}
+	terms := r.sceneTerms()
+	if len(terms) == 0 {
+		return nil
+	}
+	if r.scope.prompt != nil {
+		return r.scope.prompt
+	}
+	n := 0
+	for i := range terms {
+		if terms[i].Enabled {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]compose.Term, 0, n)
+	for i := range terms {
+		if t := &terms[i]; t.Enabled {
+			out = append(out, compose.Term{Term: t.Term, Aliases: t.Aliases})
+		}
+	}
+	r.scope.prompt = out
+	return out
+}
 
 // earlyGroup is the session's group as far as it is known, without
 // waiting: a browser whose address is still being read counts as an app

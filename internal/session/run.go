@@ -36,6 +36,7 @@ type run struct {
 
 	svc   Services
 	terms []store.Term
+	scope *termScope
 	// changes are what the dictionary replaced in the session's text
 	// (spoken), for the history.
 	changes []dict.Change

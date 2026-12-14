@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/appctx"
+	"github.com/hehehai/VoxtMini/internal/compose"
 	"github.com/hehehai/VoxtMini/internal/dict"
 	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
@@ -114,6 +115,74 @@ func TestDictionaryAliasOnlyUses(t *testing.T) {
 	}
 }
 
+// Compare each step with a fresh scope, even when the live rule IDs
+// change in place while the session's matched site stays the same.
+func TestDictionaryScopeChanges(t *testing.T) {
+	rules := sceneRules()
+	r := run{m: &Manager{}, terms: []store.Term{
+		{Term: "Browser", Group: "g-browser", Enabled: true},
+		{Term: "global", Enabled: true, Uses: 99},
+		{Term: "Code", Group: "g-code", Aliases: []string{"coed"}, Enabled: true},
+		{Term: "GLOBAL", Group: "g-code", Enabled: true},
+		{Term: "Off", Group: "g-off", Enabled: true},
+		{Term: "Disabled"},
+		{Term: "Deleted", Group: "gone", Enabled: true},
+	}}
+	r.settings.Dictionary.Enabled, r.settings.Dictionary.ASRHints, r.settings.Dictionary.Glossary = true, true, true
+	r.m.cfg.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return rules, true }}
+	r.sc.done = make(chan struct{})
+	r.sc.fallback.Group = &rules.Groups[1]
+	fresh := func(group string) []store.Term {
+		return dict.Scoped(r.terms, group, func(id string) bool {
+			return slices.ContainsFunc(rules.Groups, func(g appctx.Group) bool { return g.ID == id })
+		})
+	}
+	if got, want := r.hints(), dict.Hints(fresh("g-browser"), "g-browser"); !slices.Equal(got, want) {
+		t.Fatalf("early hints %q, want %q", got, want)
+	}
+	r.sc.match.Group = &rules.Groups[0]
+	close(r.sc.done)
+	check := func() {
+		t.Helper()
+		terms := fresh("g-code")
+		var want []compose.Term
+		for _, term := range terms {
+			if term.Enabled {
+				want = append(want, compose.Term{Term: term.Term, Aliases: term.Aliases})
+			}
+		}
+		if got := r.glossary(); !reflect.DeepEqual(got, want) {
+			t.Fatalf("glossary %v, want %v", got, want)
+		}
+		if got := r.sceneTerms(); !reflect.DeepEqual(got, terms) {
+			t.Fatalf("terms %v, want %v", got, terms)
+		}
+		if got, want := r.hints(), dict.Hints(terms, "g-code"); !slices.Equal(got, want) {
+			t.Fatalf("hints %q, want %q", got, want)
+		}
+	}
+	check()
+	check()
+	rules.Groups[3].ID = "gone"
+	check()
+	rules.Groups = nil
+	check()
+}
+
+func TestDictionaryGlossarySparse(t *testing.T) {
+	for _, enabled := range []int{0, 1} {
+		r := run{m: &Manager{}, terms: make([]store.Term, 10_000)}
+		r.settings.Dictionary.Enabled, r.settings.Dictionary.Glossary = true, true
+		r.startScene()
+		if enabled != 0 {
+			r.terms[9999] = store.Term{Term: "Only", Enabled: true}
+		}
+		if got := r.glossary(); len(got) != enabled || cap(got) != enabled || enabled == 0 && got != nil {
+			t.Errorf("%d enabled: glossary len %d cap %d", enabled, len(got), cap(got))
+		}
+	}
+}
+
 // BenchmarkDictionaryChanges measures two ordinary replacements and a
 // long transcript where every alias is different.
 func BenchmarkDictionaryChanges(b *testing.B) {
@@ -167,13 +236,48 @@ func BenchmarkDictionary10K(b *testing.B) {
 		}
 		b.Run(name+"/Scope", func(b *testing.B) {
 			for b.Loop() {
+				r.scope = nil
 				r.termsIn(rules.Groups[0].ID)
 			}
 		})
 		b.Run(name+"/Hints", func(b *testing.B) {
 			for b.Loop() {
+				r.scope = nil
 				r.hints()
 			}
 		})
+	}
+}
+
+// Measure one run, not a hot cache: warm-up and the real prompt, plus
+// scope lookups for alias replacement and counting uses.
+func BenchmarkSessionGlossary(b *testing.B) {
+	rules := sceneRules()
+	m := &Manager{}
+	m.cfg.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return rules, true }}
+	done := make(chan struct{})
+	close(done)
+	for _, n := range []int{12, 10_000} {
+		for _, scope := range []string{"Global", "Mixed"} {
+			terms := make([]store.Term, n)
+			for i := range terms {
+				terms[i] = store.Term{Term: fmt.Sprintf("Project %04d", i), Enabled: i%11 != 0}
+				if scope == "Mixed" && i%3 == 0 {
+					terms[i].Group = rules.Groups[i%len(rules.Groups)].ID
+				}
+			}
+			b.Run(fmt.Sprintf("%d/%s", n, scope), func(b *testing.B) {
+				r := run{m: m, terms: terms}
+				r.sc.done, r.sc.match.Group = done, &rules.Groups[0]
+				r.settings.Dictionary.Enabled, r.settings.Dictionary.Glossary = true, true
+				for b.Loop() {
+					r.scope = nil
+					r.glossary()
+					r.sceneTerms()
+					r.glossary()
+					r.sceneTerms()
+				}
+			})
+		}
 	}
 }

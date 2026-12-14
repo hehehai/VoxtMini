@@ -143,18 +143,3 @@ func (r *run) transcribeInput(raw string) compose.Input {
 		Scene:    r.composeScene(),
 	}
 }
-
-// glossary is the dictionary's enabled terms for the prompt, when the
-// settings send them.
-func (r *run) glossary() []compose.Term {
-	if !r.settings.Dictionary.Enabled || !r.settings.Dictionary.Glossary {
-		return nil
-	}
-	var out []compose.Term
-	for _, t := range r.sceneTerms() {
-		if t.Enabled {
-			out = append(out, compose.Term{Term: t.Term, Aliases: t.Aliases})
-		}
-	}
-	return out
-}
