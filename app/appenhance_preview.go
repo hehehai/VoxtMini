@@ -22,7 +22,7 @@ func (a *app) aePreviewCard(g appctx.Group, m appctx.Match) {
 	k := tok(t)
 	app := m.App
 	pv := a.aePrev
-	browser := appctx.IsBrowser(app.BundleID, a.prefs.AppEnhancement.Browsers)
+	browser := pv.Browser
 	fillCard().Style(s.Padding(px(t, sp3), px(t, sp4)), s.Gap(px(t, sp2))).Children(func() {
 		ui.Row().Style(s.Gap(px(t, sp2)), s.Align(s.Center)).Children(func() {
 			if app.BundleID == "" {
@@ -50,17 +50,17 @@ func (a *app) aePreviewCard(g appctx.Group, m appctx.Match) {
 		if app.BundleID == "" {
 			return
 		}
-		ad, okAddr := appctx.ParseAddress(pv.url)
+		ad, okAddr := appctx.ParseAddress(pv.URL)
 		if browser {
 			addr := ""
 			switch {
-			case pv.app != app || pv.reading:
+			case pv.reading:
 				addr = i18n.T("Reading the address…")
-			case pv.url != "":
+			case pv.URL != "":
 				if okAddr {
 					addr = ad.String()
 				} else {
-					addr = pv.url
+					addr = pv.URL
 				}
 			case !a.helperReady():
 				addr = i18n.T("The helper is not running: the address cannot be read.")
@@ -81,7 +81,7 @@ func (a *app) aePreviewCard(g appctx.Group, m appctx.Match) {
 			return
 		}
 		addApp := !g.HasApp(app.BundleID)
-		addSite := okAddr && browser && pv.app == app && !slices.ContainsFunc(g.URLs, func(u string) bool { return appctx.MatchPattern(u, ad) })
+		addSite := okAddr && browser && !slices.ContainsFunc(g.URLs, func(u string) bool { return appctx.MatchPattern(u, ad) })
 		if !addApp && !addSite {
 			return
 		}

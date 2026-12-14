@@ -46,8 +46,7 @@ type aePageState struct {
 	// The website rule being added, and why it is not valid.
 	urlIn  string
 	urlErr string
-	// The key after inserting: the select's label, the typed keys.
-	keySel    string
+	// The custom key being typed.
 	keyCustom bool
 	keyText   string
 	keyErr    string
@@ -74,9 +73,10 @@ func (a *app) updateGroup(id string, fn func(g *appctx.Group)) {
 	for i := range r.Groups {
 		if r.Groups[i].ID == id {
 			fn(&r.Groups[i])
+			a.setRules(r)
+			return
 		}
 	}
-	a.setRules(r)
 }
 
 // addGroup adds a group and shows it.
@@ -87,7 +87,6 @@ func (a *app) addGroup() {
 	r.Groups = append(r.Groups, g)
 	a.setRules(r)
 	a.aePage.sel = g.ID
-	a.aePage.editFor = ""
 	a.aePage.list.open = false // the drawer gives way to the new group
 }
 
@@ -105,8 +104,13 @@ func (a *app) appEnhancementPage() {
 	t := curTheme(c)
 	p := &a.aePage
 	g, ok := a.aeRules.Group(p.sel)
-	if !ok && len(a.aeRules.Groups) > 0 {
-		g = a.aeRules.Groups[0]
+	if !ok {
+		// MCP can delete the selected group while a dialog is open.
+		// Never transfer its actions to the next group.
+		p.appsOpen, p.delAsk = false, false
+		if len(a.aeRules.Groups) > 0 {
+			g = a.aeRules.Groups[0]
+		}
 		p.sel = g.ID
 	}
 	match := a.previewMatch()
@@ -155,6 +159,7 @@ func (a *app) openBrowsers() {
 	if len(p.apps) == 0 {
 		a.loadApps()
 	}
+	a.bump()
 }
 
 // aeEmpty is the page without groups.

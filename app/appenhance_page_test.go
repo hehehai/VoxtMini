@@ -12,6 +12,7 @@ import (
 	"github.com/hehehai/VoxtMini/internal/helper/helpertest"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/i18n"
+	"github.com/hehehai/VoxtMini/internal/mcp"
 	"github.com/hehehai/VoxtMini/internal/session"
 	"github.com/hehehai/VoxtMini/internal/settings"
 )
@@ -169,6 +170,35 @@ func TestAppEnhancementEdit(t *testing.T) {
 	}
 }
 
+func TestAppEnhancementGroupChangedByMCP(t *testing.T) {
+	a, _, tt := aeTester(t)
+	a.setRules(sampleRules())
+	frames(tt)
+	h := mcpHost{a: a}
+	in := mcp.AppGroupInput{ID: "g-chat", Name: "Discussion", Prompt: "Keep answers brief.", AfterKey: ""}
+	if _, err := h.UpsertAppGroup(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	if a.aePage.name != in.Name || a.aePage.prompt != in.Prompt || !has(tt, "None") || has(tt, "Return ↩") {
+		t.Fatalf("editor did not follow the updated group: %q", firstTexts(tt))
+	}
+	click(t, tt, "More actions")
+	if err := tt.ChooseMenuItem("Delete the group"); err != nil {
+		t.Fatal(err)
+	}
+	if !has(tt, "Delete “Discussion”?") {
+		t.Fatal("missing confirmation")
+	}
+	if err := h.DeleteAppGroup(t.Context(), in.ID); err != nil {
+		t.Fatal(err)
+	}
+	frames(tt)
+	if a.aePage.sel != "g-code" || a.aePage.delAsk || has(tt, "Delete “Code review”?") {
+		t.Fatalf("confirmation moved to the next group: %q", firstTexts(tt))
+	}
+}
+
 func TestAppEnhancementAutoKey(t *testing.T) {
 	a, _, tt := aeTester(t)
 	a.setRules(sampleRules())
@@ -231,6 +261,61 @@ func TestAppEnhancementPreview(t *testing.T) {
 	click(t, tt, "Add Safari to Work browser")
 	if g, _ := storedRules(t, a).Group("g-work"); !g.HasApp("com.apple.Safari") {
 		t.Errorf("apps %+v", g.Apps)
+	}
+}
+
+func TestAppEnhancementPreviewFollowsCustomBrowser(t *testing.T) {
+	a, fs, tt := aeTester(t)
+	a.setRules(sampleRules())
+	front := proto.App{PID: 903, BundleID: "org.example.browser", Name: "Example"}
+	browserURLs(fs, map[string]string{front.BundleID: "https://github.com/old"})
+	a.helperNotified(appActivated(front))
+	setBrowser := func(browsers ...settings.Browser) {
+		a.updateSettings(func(s *settings.Settings) { s.AppEnhancement.Browsers = browsers })
+		frames(tt)
+	}
+	b := settings.Browser{BundleID: front.BundleID, Name: front.Name}
+	setBrowser(b)
+	if !has(tt, "github.com/old") || a.previewMatch().GroupID() != "g-code" {
+		t.Fatal("adding the browser did not read its address")
+	}
+
+	// Hold an old reply until the browser has been removed and added again.
+	var late []func()
+	a.postQueue = func(fn func()) { late = append(late, fn) }
+	a.refreshPreview(true)
+	a.postQueue = nil
+	if !a.aePrev.reading || len(late) == 0 {
+		t.Fatal("no address request")
+	}
+	setBrowser()
+	if a.previewMatch().Matched() || has(tt, "github.com/old") {
+		t.Fatal("removing the browser kept its address")
+	}
+	browserURLs(fs, map[string]string{front.BundleID: "https://example.org/new"})
+	setBrowser(b)
+	for _, fn := range late {
+		fn()
+	}
+	if !has(tt, "example.org/new") || a.previewMatch().Matched() {
+		t.Fatal("late address replaced the current preview")
+	}
+}
+
+func TestAppEnhancementDialogsSharePendingAppList(t *testing.T) {
+	a, fs, tt := aeTester(t)
+	var pending func()
+	a.postQueue = func(fn func()) { pending = fn }
+	a.loadApps()
+	a.postQueue = nil
+	n := len(fs.methods())
+	a.openBrowsers()
+	if pending == nil || slices.Contains(fs.methods()[n:], proto.MethodAppList) {
+		t.Fatal("Browsers did not share the pending app list")
+	}
+	pending()
+	if !has(tt, "Microsoft Edge") || a.aePage.appsLoading {
+		t.Fatal("Browsers did not use the shared app list")
 	}
 }
 

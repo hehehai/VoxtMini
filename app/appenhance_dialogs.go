@@ -22,15 +22,15 @@ import (
 // loadApps asks the helper for the running and installed apps.
 func (a *app) loadApps() {
 	p := &a.aePage
+	if p.appsLoading {
+		return
+	}
 	if !a.helperReady() {
 		p.appsErr = i18n.T("The helper is not running: add an app by its bundle ID.")
-		a.bump()
 		return
 	}
 	p.appsLoading, p.appsErr = true, ""
-	a.bump()
 	helperCall(a, proto.MethodAppList, proto.AppListParams{Installed: true}, 10*time.Second, func(res proto.AppListResult, err error) {
-		p := &a.aePage
 		p.appsLoading = false
 		if err != nil {
 			p.appsErr = err.Error()
@@ -55,10 +55,6 @@ func (a *app) aeAppsDialog(g appctx.Group) {
 	k := tok(t)
 	p := &a.aePage
 	if !p.appsOpen {
-		return
-	}
-	if g.ID == "" {
-		p.appsOpen = false
 		return
 	}
 	openSig := bindSig(a, &p.appsOpen)
@@ -294,10 +290,6 @@ func (a *app) aeBrowsersDialog() {
 func (a *app) aeDeleteDialog(g appctx.Group) {
 	p := &a.aePage
 	if !p.delAsk {
-		return
-	}
-	if g.ID == "" {
-		p.delAsk = false
 		return
 	}
 	dialogFrame("ae-del", bindSig(a, &p.delAsk), i18n.T("Delete “%s”?", g.Name), "", 420, func() {

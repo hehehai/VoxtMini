@@ -21,19 +21,22 @@ import (
 
 // ---- The group ----
 
-// aeSyncFields sets the fields from the group when another group shows,
-// or the group changed elsewhere and nothing typed waits.
+// aeSyncFields follows edits from MCP too. Keep spaces as typed while
+// the name still agrees with the normalized one in the rules.
 func (a *app) aeSyncFields(g appctx.Group) {
 	p := &a.aePage
-	if p.editFor == g.ID {
+	if p.editFor == g.ID && strings.TrimSpace(p.name) == g.Name && p.prompt == g.Prompt {
 		return
 	}
-	p.editFor = g.ID
-	p.name, p.prompt = g.Name, g.Prompt
-	p.urlIn, p.urlErr = "", ""
-	p.keyCustom, p.keyErr = false, ""
-	p.keyText = g.AutoKey
-	p.keySel = uitext.AutoKeyLabel(g.AutoKey)
+	if p.editFor != g.ID {
+		p.editFor = g.ID
+		p.name = g.Name
+		p.urlIn, p.urlErr = "", ""
+		p.keyCustom, p.keyErr = false, ""
+	} else if strings.TrimSpace(p.name) != g.Name {
+		p.name = g.Name
+	}
+	p.prompt = g.Prompt
 	a.syncSignals()
 }
 
@@ -138,7 +141,7 @@ func (a *app) aeApps(g appctx.Group) {
 		if len(g.Apps) == 0 {
 			caption(i18n.T("No apps yet."))
 		}
-		for i, m := range g.Apps {
+		for _, m := range g.Apps {
 			ui.Row().Key("ae-app-"+m.BundleID).Style(s.Gap(px(t, sp2)), s.Align(s.Center), s.MinHeight(px(t, 28))).Children(func() {
 				a.appIcon(proto.AppRef{BundleID: m.BundleID, Path: a.appPath(m.BundleID)}, 20, true)
 				name := m.Name
@@ -151,11 +154,8 @@ func (a *app) aeApps(g appctx.Group) {
 					tagChip(i18n.T("Browser"))
 				}
 				iconButton(icons.Close, i18n.T("Remove %s", name)).OnClick(func() {
-					idx := i
 					a.updateGroup(g.ID, func(g *appctx.Group) {
-						if idx < len(g.Apps) {
-							g.Apps = slices.Delete(g.Apps, idx, idx+1)
-						}
+						g.Apps = slices.DeleteFunc(g.Apps, func(x appctx.App) bool { return strings.EqualFold(x.BundleID, m.BundleID) })
 					})
 				})
 			})
@@ -186,11 +186,8 @@ func (a *app) aeURLs(g appctx.Group) {
 				}
 				ui.Spacer()
 				iconButton(icons.Close, i18n.T("Remove %s", u)).OnClick(func() {
-					idx := i
 					a.updateGroup(g.ID, func(g *appctx.Group) {
-						if idx < len(g.URLs) {
-							g.URLs = slices.Delete(g.URLs, idx, idx+1)
-						}
+						g.URLs = slices.DeleteFunc(g.URLs, func(x string) bool { return x == u })
 					})
 				})
 			})
@@ -263,20 +260,18 @@ func (a *app) aeAutoKey(g appctx.Group) {
 			byLabel[l] = cur
 		}
 		opts = append(opts, i18n.T("Custom"))
+		selected := uitext.AutoKeyLabel(g.AutoKey)
 		if p.keyCustom {
-			p.keySel = i18n.T("Custom")
-		} else if !slices.Contains(opts, p.keySel) {
-			p.keySel = uitext.AutoKeyLabel(g.AutoKey)
+			selected = i18n.T("Custom")
 		}
-		selSig := bindSig(a, &p.keySel)
+		selSig := ui.NewSignal(selected)
 		ui.Select(selSig, opts).Key("ae-key-sel").Label(i18n.T("Key after inserting")).Style(s.Width(px(t, 180))).OnChange(func() {
-			p.keySel = selSig.Peek()
-			if p.keySel == i18n.T("Custom") {
+			if selSig.Peek() == i18n.T("Custom") {
 				p.keyCustom, p.keyText, p.keyErr = true, g.AutoKey, ""
 				a.bump()
 				return
 			}
-			keys := byLabel[p.keySel]
+			keys := byLabel[selSig.Peek()]
 			p.keyCustom, p.keyErr = false, ""
 			a.updateGroup(g.ID, func(g *appctx.Group) { g.AutoKey = keys })
 		})
@@ -290,7 +285,7 @@ func (a *app) aeAutoKey(g appctx.Group) {
 				a.bump()
 			} else {
 				keys := appctx.CanonicalAutoKey(p.keyText)
-				p.keyErr, p.keyCustom, p.keySel = "", false, uitext.AutoKeyLabel(keys)
+				p.keyErr, p.keyCustom = "", false
 				a.updateGroup(g.ID, func(g *appctx.Group) { g.AutoKey = keys })
 			}
 		}
