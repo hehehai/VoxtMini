@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -174,6 +175,22 @@ func TestRetry(t *testing.T) {
 		out, err := h.m.Retry(context.Background(), RetryRequest{Entry: e})
 		if err != nil || out.Audio != "e1.wav" || !out.AudioUntil.IsZero() || out.Result != "x" || !writeFileForTest(t, h.hist.dir, "e1.wav") {
 			t.Fatalf("entry %+v, %v", out, err)
+		}
+	})
+	t.Run("history commit fails", func(t *testing.T) {
+		h, e := retryHarness(t, &fakeFile{text: "recovered"}, nil, false)
+		path := h.hist.AudioPath(e.Audio)
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.m.cfg.History = unavailableHistory{h.hist}
+		out, err := h.m.Retry(t.Context(), RetryRequest{Entry: e})
+		if err == nil || out.Audio != e.Audio || !out.AudioUntil.Equal(e.AudioUntil) {
+			t.Fatalf("lost the retry reference: %+v, %v", out, err)
+		}
+		if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, before) {
+			t.Fatalf("recording changed before history commit: %v", err)
 		}
 	})
 	t.Run("fails again", func(t *testing.T) {

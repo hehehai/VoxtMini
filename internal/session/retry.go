@@ -46,7 +46,8 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	if e.Audio == "" {
 		return e, ErrNoRecording
 	}
-	raw, err := os.ReadFile(cfg.History.AudioPath(e.Audio))
+	path := cfg.History.AudioPath(e.Audio)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return e, fmt.Errorf("%w: %v", ErrNoRecording, err)
 	}
@@ -75,7 +76,6 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 		out.Status = store.StatusDone // Error: a clean-up's failure, the text going on as recognised
 		if !out.AudioUntil.IsZero() {
 			if !r.settings.Privacy.KeepAudio {
-				_ = os.Remove(cfg.History.AudioPath(out.Audio))
 				out.Audio = ""
 			}
 			out.AudioUntil = time.Time{}
@@ -86,9 +86,13 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	defer pcancel()
 	if perr := cfg.History.Put(pctx, out); perr != nil {
 		r.logf("error", "history: %v", perr)
+		out.Audio, out.AudioUntil = e.Audio, e.AudioUntil
 		if err == nil {
 			err = perr
 		}
+	} else if out.Audio == "" {
+		// Only retire the temporary recording after history has its result.
+		_ = os.Remove(path)
 	}
 	return out, err
 }
