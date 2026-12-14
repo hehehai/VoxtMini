@@ -16,8 +16,9 @@ import (
 // language) and context bias; at Finish only the rest is left. Its
 // fields are guarded by the live session's mu.
 type pieces struct {
-	wake   chan struct{} // new audio (cap 1)
-	exited chan struct{} // closed when the loop has stopped
+	wake    chan struct{} // new audio (cap 1)
+	exited  chan struct{} // closed when the loop has stopped
+	cutting bool          // finding a cut or a piece already attempted (even if it failed)
 	// done is the bytes of audio recognised, texts their text in order,
 	// language the language they carry ("" until known when no hint).
 	done     int
@@ -66,18 +67,24 @@ func (s *live) recognisePieces(language string, b bias) {
 			return
 		}
 		s.mu.Lock()
-		finished, audio, start := s.finished, s.audio[pc.start:], pc.done
-		s.mu.Unlock()
-		total := (start + len(audio)) / 2
-		if finished {
+		if s.finished {
+			s.mu.Unlock()
 			return
 		}
+		audio, start := s.audio[pc.start:], pc.done
+		total := (start + len(audio)) / 2
 		if total < samplesOf(t.PiecesAfter) || len(audio)/2 < samplesOf(t.PieceSeconds) || total-looked < sampleRate {
+			s.mu.Unlock()
 			continue
 		}
+		pc.cutting = true
+		s.mu.Unlock()
 		looked = total
 		cut, ok := s.findCut(audio)
 		if !ok {
+			s.mu.Lock()
+			pc.cutting = pc.done > 0
+			s.mu.Unlock()
 			continue
 		}
 		piece := audio[:cut*2]

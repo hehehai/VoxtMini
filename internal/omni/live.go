@@ -37,13 +37,14 @@ const eventBuffer = 64
 // partial text; the Final at Finish is the result. A preview that fails
 // stops quietly (the log says why): the Final still runs on the audio.
 type live struct {
-	a      *ASR
-	l      *lease
-	req    asr.StreamRequest
-	ctx    context.Context // Open's: it bounds the whole stream
-	cancel context.CancelFunc
-	conn   *websocket.Conn
-	out    chan []byte // immutable PCM for the socket's writer
+	a       *ASR
+	l       *lease
+	req     asr.StreamRequest
+	ctx     context.Context // Open's: it bounds the whole stream
+	cancel  context.CancelFunc
+	conn    *websocket.Conn
+	session string      // optional one-shot encoder handoff from the preview
+	out     chan []byte // immutable PCM for the socket's writer
 
 	// language and bias are the Final's: the model's language hint ("":
 	// it detects) and the context bias.
@@ -84,6 +85,7 @@ func openLive(ctx context.Context, a *ASR, l *lease, req asr.StreamRequest) (*li
 		conn.CloseNow()
 		return nil, asr.NetError(dctx, Provider, err)
 	}
+	var handoff string
 	for {
 		ev, err := readEvent(dctx, conn)
 		if err != nil {
@@ -91,6 +93,7 @@ func openLive(ctx context.Context, a *ASR, l *lease, req asr.StreamRequest) (*li
 			return nil, asr.NetError(dctx, Provider, err)
 		}
 		if ev.Type == "transcription_session.updated" {
+			handoff = ev.handoff()
 			break
 		}
 		if ev.Type == "error" {
@@ -99,7 +102,7 @@ func openLive(ctx context.Context, a *ASR, l *lease, req asr.StreamRequest) (*li
 		}
 	}
 	sctx, cancel := context.WithCancel(ctx)
-	s := &live{a: a, l: l, req: req, ctx: sctx, cancel: cancel, conn: conn,
+	s := &live{a: a, l: l, req: req, ctx: sctx, cancel: cancel, conn: conn, session: handoff,
 		language: a.hint(req.Lang, req.Others), bias: a.spec.ASR.contextBias(req.Hints, req.Prompt),
 		out: make(chan []byte, 1024), preview: true, events: make(chan asr.Event, eventBuffer)}
 	go s.write()
@@ -124,15 +127,31 @@ func openLive(ctx context.Context, a *ASR, l *lease, req asr.StreamRequest) (*li
 
 // realtimeEvent is a message of the realtime socket.
 type realtimeEvent struct {
-	Type    string `json:"type"`
-	Index   int    `json:"event_index"`
-	Segment int    `json:"segment_id"`
-	Text    string `json:"text"`
-	Final   bool   `json:"is_final"`
+	Type    string          `json:"type"`
+	Session json.RawMessage `json:"realtime_session"`
+	Index   int             `json:"event_index"`
+	Segment int             `json:"segment_id"`
+	Text    string          `json:"text"`
+	Final   bool            `json:"is_final"`
 	Error   *struct {
 		Type string `json:"type"`
 		Code string `json:"code"`
 	} `json:"error"`
+}
+
+// handoff ignores missing or malformed tokens without losing the session
+// acknowledgement itself (including when the field has the wrong JSON type).
+func (e realtimeEvent) handoff() string {
+	var token string
+	if json.Unmarshal(e.Session, &token) != nil || len(token) != 32 {
+		return ""
+	}
+	for _, c := range token {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return ""
+		}
+	}
+	return token
 }
 
 func (e realtimeEvent) code() string {
@@ -227,6 +246,14 @@ func (s *live) write() {
 		select {
 		case pcm := <-s.out:
 			msg = previewMessage(msg, pcm)
+			// Finish must not drain the backlog into a socket kept open
+			// for handoff. Only an already in-flight write may finish.
+			s.mu.Lock()
+			finished := s.finished
+			s.mu.Unlock()
+			if finished {
+				return
+			}
 			if err := s.conn.Write(s.ctx, websocket.MessageText, msg); err != nil {
 				s.mu.Lock()
 				if !s.finished {
@@ -283,19 +310,27 @@ func (s *live) read() {
 	}
 }
 
-// Finish ends the audio: the preview's socket closes and the Final runs
-// on everything sent (on what the pieces left, after the piece on its
-// way); its result is the last event.
+// Finish ends the audio and runs the Final on everything sent (on what
+// the pieces left, after the piece on its way). Keep the socket until end
+// only for an uncut Qwen3-ASR Final large enough to reuse encoder work.
+// Never wait for the preview: the server checks the audio for an exact match.
 func (s *live) Finish() error {
 	s.mu.Lock()
 	if s.finished || s.ended {
 		s.mu.Unlock()
 		return nil
 	}
+	var session string
+	if s.preview && s.a.spec.Kind == kindQwen3ASR && (s.pc == nil || !s.pc.cutting) &&
+		len(s.audio) >= 8*asr.BytesPerSecond && len(s.audio) <= 2*int(s.a.spec.ASR.ChunkSeconds*sampleRate) {
+		session = s.session
+	}
 	s.finished, s.preview = true, false
 	s.mu.Unlock()
 	go func() {
-		s.conn.CloseNow()
+		if session == "" {
+			s.conn.CloseNow()
+		}
 		start := time.Now()
 		language := s.language
 		var texts []string
@@ -319,7 +354,7 @@ func (s *live) Finish() error {
 		text := ""
 		var err error
 		if len(tail) > 0 {
-			text, language, err = s.a.final(s.ctx, s.l, tail, language, s.bias)
+			text, language, err = s.a.final(s.ctx, s.l, tail, language, s.bias, session)
 		}
 		took := time.Since(start)
 		s.logFinal(len(tail), done, len(texts), busy, took, err)

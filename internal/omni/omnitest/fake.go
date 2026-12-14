@@ -73,6 +73,9 @@ type Opts struct {
 	// Echo: a Final with a prompt ends with the prompt's lines, as
 	// Qwen3-ASR echoes its context on silence ("text。A，B。").
 	Echo bool
+	// RealtimeSession is the optional handoff token in the realtime ack.
+	// The log records a match or mismatch, never the token.
+	RealtimeSession string
 	// Older is a server from before --cache-limit-mb: it refuses the flag
 	// as an unknown argument (a newer one only refuses a value below -1),
 	// and --auth-token-fd too.
@@ -95,6 +98,7 @@ func Env(o Opts) []string {
 	v.Set("older", strconv.FormatBool(o.Older))
 	v.Set("notoken", strconv.FormatBool(o.NoToken))
 	v.Set("echo", strconv.FormatBool(o.Echo))
+	v.Set("session", o.RealtimeSession)
 	return []string{EnvFake + "=" + v.Encode()}
 }
 
@@ -110,6 +114,7 @@ func opts() Opts {
 	o.Older, _ = strconv.ParseBool(v.Get("older"))
 	o.NoToken, _ = strconv.ParseBool(v.Get("notoken"))
 	o.Echo, _ = strconv.ParseBool(v.Get("echo"))
+	o.RealtimeSession = v.Get("session")
 	if o.Text == "" {
 		o.Text = "fake transcript"
 	}

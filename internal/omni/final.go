@@ -35,6 +35,7 @@ type finalRequest struct {
 	maxTokens   int
 	layout      string
 	temperature float64
+	session     string // realtime_session for the first and only live Final request
 }
 
 // finalResult is a request's answer.
@@ -110,6 +111,9 @@ func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Durati
 		return finalResult{}, &asr.Error{Kind: asr.KindProtocol, Provider: Provider, Err: err}
 	}
 	defer release()
+	if r.session != "" {
+		req.GetBody = nil // do not replay a one-shot token on redirect or retry
+	}
 	var stalled atomic.Bool
 	watch := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
 	defer watch.Stop()
@@ -121,6 +125,10 @@ func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Durati
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		code, msg := asr.ErrorBody(raw)
+		if r.session != "" { // the error may echo multipart fields
+			code = strings.ReplaceAll(code, r.session, "[redacted]")
+			msg = strings.ReplaceAll(msg, r.session, "[redacted]")
+		}
 		e := asr.HTTPError(Provider, resp.StatusCode, code, msg)
 		if resp.StatusCode == http.StatusBadRequest {
 			e.Kind = asr.KindProtocol

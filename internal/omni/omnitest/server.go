@@ -166,6 +166,12 @@ func final(o Opts, kind string, w http.ResponseWriter, r *http.Request) {
 	for k, v := range r.MultipartForm.Value {
 		fields[k] = v[0]
 	}
+	if token, ok := fields["realtime_session"]; ok {
+		fields["realtime_session"] = "mismatch"
+		if token != "" && token == o.RealtimeSession {
+			fields["realtime_session"] = "match"
+		}
+	}
 	samples := 0
 	if f, _, err := r.FormFile("file"); err == nil {
 		b, _ := io.ReadAll(f)
@@ -250,7 +256,11 @@ func realtime(o Opts, w http.ResponseWriter, r *http.Request) {
 		switch ev.Type {
 		case "session.update":
 			language, _ = ev.Session["language"].(string)
-			send(map[string]any{"type": "transcription_session.updated"})
+			ack := map[string]any{"type": "transcription_session.updated"}
+			if o.RealtimeSession != "" {
+				ack["realtime_session"] = o.RealtimeSession
+			}
+			send(ack)
 		case "input_audio_buffer.append":
 			pcm, err := base64.StdEncoding.DecodeString(ev.Audio)
 			if err != nil {
