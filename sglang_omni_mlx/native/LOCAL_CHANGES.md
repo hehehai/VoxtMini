@@ -116,3 +116,12 @@ chunked-and-length check was about.
 
 - `--cache-limit-mb` (`qwen3_asr_server`): MLX's buffer cache limit within a
   request (VoxtMini's docs/behavior.md 3.5a).
+
+## Added-token lookup
+
+The tokenizer indexes added tokens by their first raw byte. Stable longest-first
+ordering keeps the original tie break, before NFC normalization and BPE. Empty
+added tokens are rejected because matching one cannot advance the input.
+Run `python3 ci/check_tokenizer.py "$out/bin/qwen3_asr_transcribe"` (Python 3.10+)
+from the native directory. The fixture covers both checkpoint formats and
+needs no downloaded weights.

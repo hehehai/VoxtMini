@@ -253,6 +253,17 @@ Tokenizer::Tokenizer(const std::filesystem::path &model_directory)
                                token.at("special").get<bool>()});
     }
   }
+  for (size_t i = 0; i < added_tokens_.size(); ++i) {
+    const auto &text = added_tokens_[i].content;
+    if (text.empty())
+      throw std::runtime_error("empty added token");
+    starts_[static_cast<unsigned char>(text.front())].push_back(i);
+  }
+  for (auto &bucket : starts_) {
+    std::stable_sort(bucket.begin(), bucket.end(), [&](size_t a, size_t b) {
+      return added_tokens_[a].content.size() > added_tokens_[b].content.size();
+    });
+  }
   size_t largest_id = 0;
   for (const auto &[token, id] : vocabulary_)
     largest_id = std::max(largest_id, static_cast<size_t>(id));
@@ -293,11 +304,11 @@ std::vector<int> Tokenizer::Encode(const std::string &text) const {
   size_t position = 0;
   while (position < text.size()) {
     const AddedToken *match = nullptr;
-    for (const auto &added : added_tokens_) {
-      if (text.compare(position, added.content.size(), added.content) == 0 &&
-          (match == nullptr || added.content.size() > match->content.size())) {
+    for (const size_t index : starts_[static_cast<unsigned char>(text[position])]) {
+      const auto &added = added_tokens_[index];
+      if (text.compare(position, added.content.size(), added.content) == 0) {
         match = &added;
-      } else {
+        break;
       }
     }
     if (match != nullptr) {
