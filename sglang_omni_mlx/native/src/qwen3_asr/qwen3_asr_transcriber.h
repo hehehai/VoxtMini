@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -92,12 +93,15 @@ public:
                                  const std::atomic<bool> &cancel) const;
 
 private:
+  Qwen3ASRTranscriber(const std::filesystem::path &model_directory,
+                      std::future<std::unique_ptr<Tokenizer>> tokenizer);
+
   std::pair<std::string, std::optional<std::string>>
   SplitOutput(const std::vector<int> &output_ids,
               const TranscriptionOptions &options) const;
 
   Qwen3ASR model_;
-  Tokenizer tokenizer_;
+  const std::unique_ptr<Tokenizer> tokenizer_;
   int audio_pad_id_;
   int end_of_text_id_;
   int im_end_id_;
