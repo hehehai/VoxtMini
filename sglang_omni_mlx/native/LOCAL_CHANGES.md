@@ -126,6 +126,13 @@ state in case `Serve` returns on a bind failure. Run
 `python3 ci/check_startup.py "$out/bin/qwen3_asr_server"` to check shutdown
 and EOF with the loader blocked on a FIFO instead of a real checkpoint.
 
+Qwen3-ASR also starts the CPU-only tokenizer while its MLX worker loads
+weights. The task owns a copy of the checkpoint path. The model stays on
+its original worker thread and is constructed before the tokenizer future
+is consumed, so model errors still take precedence. The server reports
+ready only after both succeed. The standard library may defer the tokenizer
+when a worker is unavailable. No extra task runs during decoding.
+
 ## Added-token lookup
 
 The tokenizer indexes added tokens by their first raw byte. Stable longest-first
