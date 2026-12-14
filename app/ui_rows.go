@@ -46,12 +46,16 @@ func (a *app) switchRow(key, title, desc string, field *bool, set func(*settings
 	return control
 }
 
-// settingSwitch updates the form immediately. A nil set edits only the
-// form, e.g. until the dialog is saved. Keep set free of UI state:
-// updateSettings also runs it in the background with the captured value.
 func (a *app) settingSwitch(field *bool, set func(*settings.Settings, bool)) ui.Element {
+	return a.settingToggle(ui.Switch, field, set)
+}
+
+// Both switches and checkboxes update the form immediately. A nil set
+// edits only the form, e.g. until the dialog is saved. Keep set free of UI
+// state: updateSettings also runs it in the background with the captured value.
+func (a *app) settingToggle(widget func(*ui.Signal[bool], string) ui.Element, field *bool, set func(*settings.Settings, bool)) ui.Element {
 	sig := bindSig(a, field)
-	return ui.Switch(sig, "").OnChange(func() {
+	return widget(sig, "").OnChange(func() {
 		on := sig.Peek()
 		*field = on
 		if set != nil {

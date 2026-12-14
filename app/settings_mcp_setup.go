@@ -10,7 +10,6 @@ import (
 	"github.com/hehehai/VoxtMini/internal/agentsetup"
 	"github.com/hehehai/VoxtMini/internal/ctlbridge"
 	"github.com/hehehai/VoxtMini/internal/i18n"
-	"github.com/hehehai/VoxtMini/internal/icons"
 	"github.com/hehehai/VoxtMini/internal/mcp"
 )
 
@@ -19,22 +18,13 @@ func (a *app) mcpConnectAgentsCard() {
 	t := curTheme(c)
 	k := tok(t)
 
-	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
-		sectionTitle(i18n.T("Connect agents"))
-		ui.Spacer()
-		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(func() {
-			a.loadMCPSetup()
-		})
-	})
+	integrationHeading(i18n.T("Connect agents"), a.loadMCPSetup, nil)
 
 	ctlPath := ctlbridge.CtlPath(a.resourcesDir)
 	cmd := agentsetup.DefaultCommand(ctlPath)
 
-	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
+	integrationCard().Children(func() {
 		for i, cl := range a.mcpClients {
-			if i > 0 {
-				ui.Divider()
-			}
 			status := i18n.T("Not detected")
 			statusCol := k.Text3
 			if cl.Configured {
@@ -44,11 +34,8 @@ func (a *app) mcpConnectAgentsCard() {
 				status = i18n.T("Detected")
 				statusCol = k.Text2
 			}
-			ui.Row().Key("integ-mcp-cl-"+cl.ID).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
-					truncText(cl.Name).Style(style.FontSize(px(t, fsBody)))
-					truncText(status).Style(style.FontSize(px(t, fsMicro)), style.TextColor(statusCol))
-				})
+			integrationRow(i, "integ-mcp-cl-"+cl.ID).Children(func() {
+				integrationLabel(cl.Name, status, statusCol)
 				addLabel := i18n.T("Add")
 				if cl.Configured {
 					addLabel = i18n.T("Update")
@@ -56,15 +43,8 @@ func (a *app) mcpConnectAgentsCard() {
 				ui.Button(addLabel).Key("integ-mcp-add-" + cl.ID).Style(style.NoShrink(true)).OnClick(func() {
 					a.openMCPConfigPreview(cl.ID, cl.Name, cmd)
 				})
-				ui.Button(i18n.T("Copy")).Key("integ-mcp-copy-" + cl.ID).Style(style.NoShrink(true)).OnClick(func() {
-					c.WriteClipboard(mcpConfigSnippet(cl.ID, cmd))
-					a.toast(i18n.T("Copied"))
-				})
+				a.integrationCopy("integ-mcp-copy-"+cl.ID, i18n.T("Copy"), mcpConfigSnippet(cl.ID, cmd))
 			})
-		}
-
-		if len(a.mcpClients) > 0 {
-			ui.Divider()
 		}
 		a.mcpSkillRow()
 	})
@@ -103,7 +83,7 @@ func (a *app) mcpSkillRow() {
 		btnLabel = i18n.T("Update")
 	}
 
-	ui.Row().Key("integ-mcp-skill").Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+	integrationRow(len(a.mcpClients), "integ-mcp-skill").Children(func() {
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
 			labelTip(ui.Text(i18n.T("VoxtMini skill")).Style(style.FontSize(px(t, fsBody))),
 				i18n.T("VoxtMini skill"), px(t, fsBody), 400,

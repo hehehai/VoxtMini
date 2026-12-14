@@ -321,23 +321,17 @@ func (a *app) storageSettings() {
 	if dir := a.prefs.History.AudioDir; dir != "" {
 		// Recordings kept elsewhere (history_settings.go).
 		settingRowNote("st-audio", i18n.T("Recordings folder"), uitext.ShortPath(dir), func() {
-			ui.Button(i18n.T("History settings")).Key("st-audio-settings").OnClick(func() {
-				a.showHistorySettings()
-			})
+			ui.Button(i18n.T("History settings")).Key("st-audio-settings").OnClick(a.showHistorySettings)
 		})
 	}
 	if l := a.stLoc; l.Previous != "" {
 		settingRowNote("st-prev", i18n.T("The previous data folder is still there"), uitext.ShortPath(l.Previous), func() {
-			ui.Button(i18n.T("Remove it")).Key("st-prev-rm").OnClick(func() {
-				a.removePrevious()
-			})
+			ui.Button(i18n.T("Remove it")).Key("st-prev-rm").OnClick(a.removePrevious)
 		})
 	}
 	if l := a.stLoc; l.Failed != "" {
 		settingRowNote("st-failed", i18n.T("The last move did not happen"), l.Failed, func() {
-			ui.Button(i18n.T("Dismiss")).Key("st-failed-ok").OnClick(func() {
-				a.dismissMoveFailure()
-			})
+			ui.Button(i18n.T("Dismiss")).Key("st-failed-ok").OnClick(a.dismissMoveFailure)
 		})
 	}
 	if a.moveErr != "" {
@@ -376,32 +370,39 @@ func (a *app) storageSettings() {
 	a.storageDialogs()
 }
 
+// resetModal cancels only the reset that opened it, whether by Escape,
+// the backdrop or the focused Cancel button.
+func (a *app) resetModal(cancelKey string, body func(), action func(*ui.Signal[bool])) {
+	t := curTheme(ui.Current())
+	which := a.resetAsk
+	open := modelDialogOpen(func() {
+		if a.resetAsk == which {
+			a.resetAsk = ""
+			a.bump()
+		}
+	})
+	modal(open, func() {
+		body()
+		ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
+			ui.Button(i18n.T("Cancel")).Key(cancelKey).AutoFocus().OnClick(func() { open.Set(false) })
+			action(open)
+		})
+	})
+}
+
 // storageDialogs are the confirmations and the move's progress.
 func (a *app) storageDialogs() {
 	c := ui.Current()
 	t := curTheme(c)
 	if a.resetAsk == "settings" {
-		openSig := ui.NewSignal(true)
-		ui.Effect(func() {
-			if !openSig.Get() && a.resetAsk == "settings" {
-				a.resetAsk = ""
-				a.bump()
-			}
-		})
-		modal(openSig, func() {
+		a.resetModal("st-ask-cancel", func() {
 			ui.Text(i18n.T("Reset all settings?")).Style(style.FontWeight(style.Bold))
 			ui.Text(i18n.T("Your history and dictionary stay.")).Style(style.Width(px(t, 380)))
-			ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
-				ui.Button(i18n.T("Cancel")).Key("st-ask-cancel").AutoFocus().OnClick(func() {
-					a.resetAsk = ""
-					openSig.Set(false)
-					a.bump()
-				})
-				ui.Button(i18n.T("Reset the settings")).Key("st-ask-ok").OnClick(func() {
-					a.resetAsk = ""
-					openSig.Set(false)
-					a.resetSettings()
-				})
+		}, func(open *ui.Signal[bool]) {
+			ui.Button(i18n.T("Reset the settings")).Key("st-ask-ok").OnClick(func() {
+				a.resetAsk = ""
+				open.Set(false)
+				a.resetSettings()
 			})
 		})
 	}

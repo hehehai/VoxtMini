@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -8,8 +9,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/hehehai/VoxtMini/internal/i18n"
-	"github.com/hehehai/VoxtMini/internal/icons"
-	"github.com/hehehai/VoxtMini/internal/mcp"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
@@ -19,9 +18,9 @@ func (a *app) mcpKnownAgentsCard() {
 	k := tok(t)
 
 	sectionTitle(i18n.T("Connected agents"))
-	liveSet := make(map[string]mcp.Client, len(a.mcpLive))
+	liveSet := make(map[string]bool, len(a.mcpLive))
 	for _, l := range a.mcpLive {
-		liveSet[l.Key] = l
+		liveSet[l.Key] = true
 	}
 
 	type item struct {
@@ -34,13 +33,6 @@ func (a *app) mcpKnownAgentsCard() {
 	var items []item
 	for _, cl := range a.prefs.MCP.Clients {
 		seen[cl.Key] = true
-		name := cl.App
-		if name == "" {
-			name = cl.Name
-		}
-		if name == "" {
-			name = filepath.Base(cl.Path)
-		}
 		var gs []string
 		if cl.AlwaysManage {
 			gs = append(gs, i18n.T("Manage"))
@@ -51,11 +43,10 @@ func (a *app) mcpKnownAgentsCard() {
 		if cl.AlwaysTrigger {
 			gs = append(gs, i18n.T("Trigger"))
 		}
-		_, live := liveSet[cl.Key]
 		items = append(items, item{
 			key:    cl.Key,
-			name:   name,
-			live:   live,
+			name:   cmp.Or(cl.App, cl.Name, filepath.Base(cl.Path)),
+			live:   liveSet[cl.Key],
 			grants: strings.Join(gs, " · "),
 		})
 	}
@@ -67,31 +58,21 @@ func (a *app) mcpKnownAgentsCard() {
 	}
 
 	if len(items) == 0 {
-		ui.Text(i18n.T("No agents connected yet.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
+		caption(i18n.T("No agents connected yet."))
 		return
 	}
-	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
+	integrationCard().Children(func() {
 		for i, it := range items {
-			if i > 0 {
-				ui.Divider()
-			}
-			ui.Row().Key(fmt.Sprintf("integ-mcp-ag-%d", i)).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+			integrationRow(i, fmt.Sprintf("integ-mcp-ag-%d", i)).Children(func() {
+				sub, color := i18n.T("Allowed"), k.Text3
 				if it.live {
-					statusDot(k.Success)
-				} else {
-					statusDot(k.Text3)
+					sub, color = i18n.T("Connected"), k.Success
 				}
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
-					truncText(it.name).Style(style.FontSize(px(t, fsBody)))
-					sub := i18n.T("Connected")
-					if !it.live {
-						sub = i18n.T("Allowed")
-					}
-					if it.grants != "" {
-						sub += " · " + it.grants
-					}
-					truncText(sub).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2))
-				})
+				statusDot(color)
+				if it.grants != "" {
+					sub += " · " + it.grants
+				}
+				integrationLabel(it.name, sub, k.Text2)
 				ui.Button(i18n.T("Ask again")).Key(fmt.Sprintf("integ-mcp-ask-%d", i)).Style(style.NoShrink(true)).OnClick(func() {
 					a.askAgainMCPClient(it.key)
 					a.toast(i18n.T("Will ask again"))
@@ -109,19 +90,12 @@ func (a *app) mcpAuditCard() {
 	t := curTheme(c)
 	k := tok(t)
 
-	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
-		sectionTitle(i18n.T("Records"))
-		ui.Spacer()
-		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(func() {
-			a.loadMCPAudit()
-		})
-		ui.Button(i18n.T("Clear")).Key("integ-mcp-audit-clear").Disabled(len(a.mcpAuditRows) == 0).Style(style.NoShrink(true)).OnClick(func() {
-			a.clearMCPAudit()
-		})
+	integrationHeading(i18n.T("Records"), a.loadMCPAudit, func() {
+		ui.Button(i18n.T("Clear")).Key("integ-mcp-audit-clear").Disabled(len(a.mcpAuditRows) == 0).Style(style.NoShrink(true)).OnClick(a.clearMCPAudit)
 	})
 
 	if len(a.mcpAuditRows) == 0 {
-		ui.Text(i18n.T("No records yet.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
+		caption(i18n.T("No records yet."))
 		return
 	}
 
@@ -148,18 +122,15 @@ func (a *app) mcpAuditCard() {
 
 	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp1))).Children(func() {
 		if len(shown) == 0 {
-			ui.Text(i18n.T("No matching records.")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
+			caption(i18n.T("No matching records."))
 			return
 		}
 		for i, r := range shown {
-			if i > 0 {
-				ui.Divider()
-			}
 			resCol := k.Success
 			if r.Result != "ok" {
 				resCol = k.Danger
 			}
-			ui.Row().Key(fmt.Sprintf("integ-mcp-rec-%d", i)).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+			integrationRow(i, fmt.Sprintf("integ-mcp-rec-%d", i)).Children(func() {
 				ui.Text(r.At.Format("15:04:05")).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text3), style.NoShrink(true))
 				truncText(r.ClientName).Style(style.FontSize(px(t, fsCaption)), style.Width(px(t, 110)), style.NoShrink(true))
 				truncText(r.Tool).Style(style.FontSize(px(t, fsCaption)), style.Grow(1), style.MinWidth(0))

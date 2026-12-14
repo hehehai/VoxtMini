@@ -55,44 +55,69 @@ func (a *app) integrationsTriggerTab() {
 		})
 
 	sectionTitle(i18n.T("Quick reference"))
-	copyRefRow("integ-ctl-path", i18n.T("CLI path"), ctlbridge.CtlPath(a.resourcesDir), a.toast)
-	copyRefRow("integ-url-example", i18n.T("Example URL"), exampleTriggerURL, a.toast)
+	a.copyRefRow("integ-ctl-path", i18n.T("CLI path"), ctlbridge.CtlPath(a.resourcesDir))
+	a.copyRefRow("integ-url-example", i18n.T("Example URL"), exampleTriggerURL)
 
-	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
-		sectionTitle(i18n.T("Microphones"))
-		ui.Spacer()
-		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(func() {
-			a.loadDevices()
-		})
-	})
+	integrationHeading(i18n.T("Microphones"), a.loadDevices, nil)
 	if len(a.audio.devices) == 0 {
-		ui.Text(i18n.T("No microphones detected")).Style(style.FontSize(px(t, fsCaption)), style.TextColor(k.Text2))
+		caption(i18n.T("No microphones detected"))
 		return
 	}
-	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
+	integrationCard().Children(func() {
 		for i, d := range a.audio.devices {
-			if i > 0 {
-				ui.Divider()
-			}
-			ui.Row().Key(fmt.Sprintf("integ-mic-%d", i)).Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
-				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
-					label := d.Name
-					if d.Default {
-						label += " · " + i18n.T("Default")
-					}
-					truncText(label).Style(style.FontSize(px(t, fsBody)))
-					truncText(d.ID).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2))
-				})
-				ui.Button(i18n.T("Copy UID")).Key(fmt.Sprintf("integ-mic-copy-%d", i)).Style(style.NoShrink(true)).OnClick(func() {
-					c.WriteClipboard(d.ID)
-					a.toast(i18n.T("Copied"))
-				})
+			integrationRow(i, fmt.Sprintf("integ-mic-%d", i)).Children(func() {
+				label := d.Name
+				if d.Default {
+					label += " · " + i18n.T("Default")
+				}
+				integrationLabel(label, d.ID, k.Text2)
+				a.integrationCopy(fmt.Sprintf("integ-mic-copy-%d", i), i18n.T("Copy UID"), d.ID)
 			})
 		}
 	})
 }
 
-func copyRefRow(key, label, value string, toast func(string)) {
+func integrationHeading(title string, refresh, trailing func()) {
+	t := curTheme(ui.Current())
+	ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
+		sectionTitle(title)
+		ui.Spacer()
+		iconButton(icons.Refresh, i18n.T("Refresh")).OnClick(refresh)
+		if trailing != nil {
+			trailing()
+		}
+	})
+}
+
+func integrationCard() ui.Element {
+	t := curTheme(ui.Current())
+	return card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2)))
+}
+
+func integrationRow(index int, key string) ui.Element {
+	if index > 0 {
+		ui.Divider()
+	}
+	t := curTheme(ui.Current())
+	return ui.Row().Key(key).Style(style.Align(style.Center), style.Gap(px(t, sp2)))
+}
+
+func integrationLabel(name, status string, color style.Color) {
+	t := curTheme(ui.Current())
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
+		truncText(name).Style(style.FontSize(px(t, fsBody)))
+		truncText(status).Style(style.FontSize(px(t, fsMicro)), style.TextColor(color))
+	})
+}
+
+func (a *app) integrationCopy(key, label, value string) {
+	ui.Button(label).Key(key).Style(style.NoShrink(true)).OnClick(func() {
+		ui.Current().WriteClipboard(value)
+		a.toast(i18n.T("Copied"))
+	})
+}
+
+func (a *app) copyRefRow(key, label, value string) {
 	c := ui.Current()
 	t := curTheme(c)
 	k := tok(t)
@@ -100,10 +125,7 @@ func copyRefRow(key, label, value string, toast func(string)) {
 		caption(label)
 		ui.Row().Style(style.Align(style.Center), style.Gap(px(t, sp2)), style.Padding(px(t, sp1), px(t, sp2)), style.Radius(px(t, radiusControl)), style.Background(k.Subtle), style.BorderWidth(1), style.BorderColor(k.Line)).Children(func() {
 			truncText(value).Style(style.FontSize(px(t, fsMicro)), style.TextColor(k.Text2), style.Grow(1))
-			ui.Button(i18n.T("Copy")).Key(key + "-copy").Style(style.NoShrink(true)).OnClick(func() {
-				c.WriteClipboard(value)
-				toast(i18n.T("Copied"))
-			})
+			a.integrationCopy(key+"-copy", i18n.T("Copy"), value)
 		})
 	})
 }

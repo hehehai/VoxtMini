@@ -353,9 +353,7 @@ func (a *app) aboutSettings() {
 		if a.selfChecking {
 			ui.Spinner()
 		}
-		ui.Button(i18n.T("Run the check")).Key("about-check").Disabled(a.selfChecking).OnClick(func() {
-			a.runSelfCheck()
-		})
+		ui.Button(i18n.T("Run the check")).Key("about-check").Disabled(a.selfChecking).OnClick(a.runSelfCheck)
 	})
 	for _, ch := range a.checks {
 		ui.Row().Key("check-"+ch.id).Style(style.Gap(px(t, sp2)), style.Align(style.Start)).Children(func() {
@@ -384,12 +382,5 @@ func (a *app) aboutSettings() {
 		})
 	buttonRow("about-bug", i18n.T("Report a bug"),
 		i18n.T("Opens GitHub with the diagnostics filled in. Nothing is sent until you submit it."), i18n.T("Report")).
-		OnClick(func() {
-			u := a.bugReportURL()
-			if a.win == nil {
-				c.OpenURL(u)
-			} else {
-				go mygo.Shell.OpenExternal(u)
-			}
-		})
+		OnClick(func() { a.openLink(a.bugReportURL()) })
 }

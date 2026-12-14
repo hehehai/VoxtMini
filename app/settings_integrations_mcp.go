@@ -78,19 +78,15 @@ func (a *app) mcpMainAndStatus() {
 			if a.mcpTestBusy {
 				btnLabel = i18n.T("Testing…")
 			}
-			ui.Button(btnLabel).Key("integ-mcp-test").Disabled(!on || a.mcpTestBusy).Style(style.NoShrink(true)).OnClick(func() {
-				a.runMCPSelfTest()
-			})
+			ui.Button(btnLabel).Key("integ-mcp-test").Disabled(!on || a.mcpTestBusy).Style(style.NoShrink(true)).OnClick(a.runMCPSelfTest)
 		})
 }
 
 func (a *app) mcpPermissionsCard() {
-	c := ui.Current()
-	t := curTheme(c)
 	on := a.prefs.MCP.Enabled
 
 	sectionTitle(i18n.T("Permissions"))
-	card().Style(style.Padding(px(t, sp2), px(t, sp3)), style.Gap(px(t, sp2))).Children(func() {
+	integrationCard().Children(func() {
 		a.mcpPermCheck("integ-mcp-perm-read", &a.settingsForm.mcpRead,
 			i18n.T("Read"),
 			i18n.T("Read status, history, dictionary, app groups, models and microphones. API keys are never exposed."),
@@ -99,50 +95,35 @@ func (a *app) mcpPermissionsCard() {
 		a.mcpPermCheck("integ-mcp-perm-manage", &a.settingsForm.mcpManage,
 			i18n.T("Manage dictionary, history & rules"),
 			i18n.T("Add, edit or delete terms, categories, app groups, or delete individual history entries."),
-			!on, func(v bool) {
-				a.updateSettings(func(s *settings.Settings) { s.MCP.AllowManage = v })
-			})
+			!on, func(s *settings.Settings, v bool) { s.MCP.AllowManage = v })
 
 		a.mcpPermCheck("integ-mcp-perm-local", &a.settingsForm.mcpLocalModels,
 			i18n.T("Call local models"),
 			i18n.T("Invoke installed local speech and language models (including Apple models) for transcription, translation, rewrite or chat."),
-			!on, func(v bool) {
-				a.updateSettings(func(s *settings.Settings) {
-					s.MCP.AllowLocalModels = v
-					if !v {
-						s.MCP.AllowRemoteModels = false
-					}
-				})
+			!on, func(s *settings.Settings, v bool) {
+				s.MCP.AllowLocalModels = v
+				if !v {
+					s.MCP.AllowRemoteModels = false
+				}
 			})
 
 		a.mcpPermCheck("integ-mcp-perm-remote", &a.settingsForm.mcpRemoteModels,
 			i18n.T("Allow remote models"),
 			i18n.T("Allow agents to call configured remote model services. Audio or text will leave this Mac."),
-			!on || !a.prefs.MCP.AllowLocalModels, func(v bool) {
-				a.updateSettings(func(s *settings.Settings) { s.MCP.AllowRemoteModels = v })
-			})
+			!on || !a.prefs.MCP.AllowLocalModels, func(s *settings.Settings, v bool) { s.MCP.AllowRemoteModels = v })
 
 		a.mcpPermCheck("integ-mcp-perm-trigger", &a.settingsForm.mcpTrigger,
 			i18n.T("Trigger recording sessions"),
 			i18n.T("Start, stop, toggle or cancel a recording session and inspect session state."),
-			!on, func(v bool) {
-				a.updateSettings(func(s *settings.Settings) { s.MCP.AllowTrigger = v })
-			})
+			!on, func(s *settings.Settings, v bool) { s.MCP.AllowTrigger = v })
 	})
 }
 
-func (a *app) mcpPermCheck(key string, val *bool, label, tip string, disabled bool, onChange func(bool)) {
+func (a *app) mcpPermCheck(key string, val *bool, label, tip string, disabled bool, set func(*settings.Settings, bool)) {
 	c := ui.Current()
 	t := curTheme(c)
-	sig := bindSig(a, val)
 	ui.Row().Key(key+"-row").Style(style.Align(style.Center), style.Gap(px(t, sp2))).Children(func() {
-		ui.Checkbox(sig, "").Key(key).Label(label).Disabled(disabled).OnChange(func() {
-			v := sig.Peek()
-			*val = v
-			if onChange != nil {
-				onChange(v)
-			}
-		})
+		a.settingToggle(ui.Checkbox, val, set).Key(key).Label(label).Disabled(disabled)
 		labelTip(ui.Text(label).Style(style.FontSize(px(t, fsBody))), label, px(t, fsBody), 400, tip)
 	})
 }
