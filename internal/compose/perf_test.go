@@ -37,3 +37,29 @@ func BenchmarkPartialAnswer(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkGlossary(b *testing.B) {
+	const short = "周五发布 Deep Seek 的更新，麻烦让大家试一下。"
+	long := strings.Repeat("今天的进度先同步到 GitHub，重点看语言模型部署的测试结果。 The release is ready for review.\n", 160) + short
+	for _, tc := range []struct {
+		name string
+		n    int
+		text string
+	}{
+		{"whole", 30, short},
+		{"filtered", 500, short},
+		{"long", 5000, long},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			var terms []Term
+			for i := range tc.n - len(sampleTerms) {
+				terms = append(terms, Term{Term: fmt.Sprintf("Project%04d", i), Aliases: []string{fmt.Sprintf("项目 %04d", i)}})
+			}
+			terms = append(terms, sampleTerms...)
+			b.ReportAllocs()
+			for b.Loop() {
+				Glossary(terms, tc.text, Chinese)
+			}
+		})
+	}
+}

@@ -1,9 +1,11 @@
 package compose
 
 import (
+	"bytes"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Limits of the glossary. A dictionary of up to GlossaryAllUpTo terms
@@ -22,77 +24,137 @@ const (
 // keeps); a larger one only with the terms found in text (their spelling
 // or an alias, ignoring case and spaces). "" when there are none.
 func Glossary(terms []Term, text, set string) string {
-	return glossary(distinctTerms(terms), text, set)
+	g, _ := glossary(terms, "", text, set)
+	return g
 }
 
-func normalizeTerm(r rune) rune {
-	if unicode.IsSpace(r) || r == '-' || r == '_' {
-		return -1
+// Keep the first GlossaryAllUpTo distinct terms without touching the text.
+// On crossing the threshold, filter those too. Record even unmatched terms:
+// a duplicate cannot add an alias its first occurrence didn't have.
+func glossary(terms []Term, instruction, text, set string) (lines string, filtered bool) {
+	// Store all lowercase keys in one buffer instead of allocating per term.
+	var keys strings.Builder
+	var size int
+	for i := range terms {
+		size += len(terms[i].Term)
 	}
-	return unicode.ToLower(r)
-}
-
-// Small dictionaries are independent of the utterance. Only normalize and
-// search the text when filtering, without constructing a second list.
-func glossary(all []Term, text, set string) string {
-	filter := len(all) > GlossaryAllUpTo
-	if filter {
-		text = strings.Map(normalizeTerm, text)
-		if text == "" {
-			return ""
-		}
+	keys.Grow(size)
+	seen := make(map[string]struct{}, len(terms))
+	selected := make([]Term, 0, MaxGlossaryTerms)
+	var matches func(string) bool
+	absent := func(t Term) bool {
+		return !matches(t.Term) && !slices.ContainsFunc(t.Aliases, matches)
 	}
-	matches := func(s string) bool {
-		n := strings.Map(normalizeTerm, s)
-		return n != "" && strings.Contains(text, n)
-	}
-	heard := "heard as"
-	sep := ", "
-	if set == Chinese {
-		heard, sep = "可能被听成", "、"
-	}
-	var lines []string
-	size := 0
-	for _, t := range all {
-		if filter && !matches(t.Term) && !slices.ContainsFunc(t.Aliases, matches) {
-			continue
-		}
-		line := "- " + t.Term
-		var aliases []string
-		for _, a := range t.Aliases {
-			if a = strings.TrimSpace(a); a != "" && !strings.EqualFold(a, t.Term) {
-				aliases = append(aliases, a)
-			}
-		}
-		if len(aliases) > 0 {
-			if set == Chinese {
-				line += "（" + heard + "：" + strings.Join(aliases, sep) + "）"
-			} else {
-				line += " (" + heard + ": " + strings.Join(aliases, sep) + ")"
-			}
-		}
-		if len(lines) == MaxGlossaryTerms || size+len(line) > MaxGlossaryChars {
-			break
-		}
-		lines = append(lines, line)
-		size += len(line) + 1
-	}
-	return strings.Join(lines, "\n")
-}
-
-// distinctTerms are terms trimmed, each once (ignoring case), without
-// empty ones.
-func distinctTerms(terms []Term) []Term {
-	out := make([]Term, 0, len(terms))
-	seen := make(map[string]bool, len(terms))
 	for _, t := range terms {
 		t.Term = strings.TrimSpace(t.Term)
-		key := strings.ToLower(t.Term)
-		if key == "" || seen[key] {
+		key := termKey(&keys, t.Term)
+		if _, ok := seen[key]; ok || key == "" {
 			continue
 		}
-		seen[key] = true
-		out = append(out, t)
+		seen[key] = struct{}{}
+		if len(seen) == GlossaryAllUpTo+1 {
+			matches = glossaryMatcher(instruction, text)
+			if matches == nil {
+				return "", true
+			}
+			selected = slices.DeleteFunc(selected, absent)
+		}
+		if matches != nil && absent(t) {
+			continue
+		}
+		selected = append(selected, t)
+		if len(selected) == MaxGlossaryTerms {
+			break
+		}
 	}
-	return out
+	return glossaryLines(selected, set), matches != nil
+}
+
+// termKey appends strings.ToLower(s), retaining spaces, dashes and
+// underscores: those are ignored only when matching against the speech.
+func termKey(keys *strings.Builder, s string) string {
+	start := keys.Len()
+	for _, r := range s {
+		r = unicode.ToLower(r)
+		if r < utf8.RuneSelf {
+			keys.WriteByte(byte(r))
+		} else {
+			keys.WriteRune(r)
+		}
+	}
+	return keys.String()[start:]
+}
+
+// Normalize the text once and reuse scratch space for terms and aliases.
+// Whitespace drops out, including the newline between instruction and text.
+func glossaryMatcher(instruction, text string) func(string) bool {
+	haystack := make([]byte, 0, len(instruction)+len(text))
+	haystack = normalizeTerm(haystack, instruction)
+	haystack = normalizeTerm(haystack, text)
+	if len(haystack) == 0 {
+		return nil
+	}
+	// A long transcript is expensive to rescan for every miss. Record its
+	// adjacent byte pairs (one bit per pair); a missing pair rules out the
+	// whole word. Always check surviving words against the actual text.
+	var pairs *[256][4]uint64
+	if len(haystack) > 1024 {
+		pairs = new([256][4]uint64)
+		for i := 1; i < len(haystack); i++ {
+			pairs[haystack[i-1]][haystack[i]/64] |= 1 << (haystack[i] % 64)
+		}
+	}
+	var needle []byte
+	return func(s string) bool {
+		needle = normalizeTerm(needle[:0], s)
+		if pairs != nil {
+			for i := 1; i < len(needle); i++ {
+				if pairs[needle[i-1]][needle[i]/64]&(1<<(needle[i]%64)) == 0 {
+					return false
+				}
+			}
+		}
+		return len(needle) > 0 && bytes.Contains(haystack, needle)
+	}
+}
+
+func normalizeTerm(dst []byte, s string) []byte {
+	for _, r := range s {
+		if !unicode.IsSpace(r) && r != '-' && r != '_' {
+			dst = utf8.AppendRune(dst, unicode.ToLower(r))
+		}
+	}
+	return dst
+}
+
+func glossaryLines(terms []Term, set string) string {
+	open, sep, close := " (heard as: ", ", ", ")"
+	if set == Chinese {
+		open, sep, close = "（可能被听成：", "、", "）"
+	}
+	buf := make([]byte, 0, MaxGlossaryChars)
+	for _, t := range terms {
+		start := len(buf)
+		if start > 0 {
+			buf = append(buf, '\n')
+		}
+		buf = append(buf, "- "...)
+		buf = append(buf, t.Term...)
+		prefix := open
+		for _, a := range t.Aliases {
+			if a = strings.TrimSpace(a); a != "" && !strings.EqualFold(a, t.Term) {
+				buf = append(buf, prefix...)
+				prefix = sep
+				buf = append(buf, a...)
+			}
+		}
+		if prefix == sep {
+			buf = append(buf, close...)
+		}
+		if len(buf) > MaxGlossaryChars {
+			buf = buf[:start]
+			break
+		}
+	}
+	return string(buf)
 }

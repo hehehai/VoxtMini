@@ -283,20 +283,16 @@ func Build(in Input) (Output, error) {
 		add("scene", render("scene", map[string]string{"SCENE_PROMPT": Render(strings.TrimSpace(s.Prompt), vars, nil)}))
 	}
 	out := Output{Language: set}
-	terms := distinctTerms(in.Glossary)
-	if len(terms) <= GlossaryAllUpTo {
-		g := glossary(terms, "", set)
-		if g != "" {
-			add("glossary", render("glossary", map[string]string{"GLOSSARY": g}))
-		}
-	} else {
+	g, filtered := glossary(in.Glossary, in.Instruction, in.Text, set)
+	if filtered {
 		// The rule is the same for every dictation; the terms, which the
 		// text picks, open the user message.
 		add("glossary", render("glossary-user", nil))
-		g := glossary(terms, in.Instruction+"\n"+in.Text, set)
 		if g != "" {
 			out.Glossary = wrap("glossary", g)
 		}
+	} else if g != "" {
+		add("glossary", render("glossary", map[string]string{"GLOSSARY": g}))
 	}
 	switch {
 	case in.Task == Rewrite && in.Answer:
