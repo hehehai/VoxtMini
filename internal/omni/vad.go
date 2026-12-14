@@ -53,7 +53,7 @@ func (v *VAD) Speech(ctx context.Context, pcm []byte, rate int) ([]vad.Segment, 
 	}
 	defer l.release()
 	t := v.spec.VAD
-	req, err := l.endpoint().audioRequest(ctx, "/v1/vad/speech_timestamps", pcm, [][2]string{
+	req, release, err := l.endpoint().audioRequest(ctx, "/v1/vad/speech_timestamps", pcm, [][2]string{
 		{"threshold", strconv.FormatFloat(t.Threshold, 'g', -1, 64)},
 		{"min_speech_duration_ms", itoa(int(t.MinSpeech / time.Millisecond))},
 		{"min_silence_duration_ms", itoa(int(t.MinSilence / time.Millisecond))},
@@ -62,6 +62,7 @@ func (v *VAD) Speech(ctx context.Context, pcm []byte, rate int) ([]vad.Segment, 
 	if err != nil {
 		return nil, err
 	}
+	defer release()
 	resp, err := loopback.Do(req)
 	if err != nil {
 		return nil, asr.NetError(ctx, Provider, err)

@@ -99,6 +99,14 @@ func (r FileRequest) FileSize() int {
 // Multipart builds a replayable upload with fields before or after the file.
 // The body owns its bytes: HTTP may still read them after cancellation.
 func (r FileRequest) Multipart(name, mediaType string, before, after [][2]string) ([]byte, string) {
+	head, tail, ctype := r.MultipartParts(name, mediaType, before, after)
+	return bytes.Join([][]byte{head, r.Audio, tail}, nil), ctype
+}
+
+// MultipartParts builds just the bytes around r.Audio, including the WAV
+// header for raw PCM. A streaming caller must keep r.Audio unchanged until
+// all readers (including HTTP replays) have stopped using it.
+func (r FileRequest) MultipartParts(name, mediaType string, before, after [][2]string) (head, tail []byte, contentType string) {
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
 	fields := func(pairs [][2]string) {
@@ -106,18 +114,17 @@ func (r FileRequest) Multipart(name, mediaType string, before, after [][2]string
 			_ = w.WriteField(f[0], f[1])
 		}
 	}
-	// All writes go to a bytes.Buffer and cannot fail. Reserve room for
-	// trailing fields and boundaries before copying the recording once.
+	// All writes go to a bytes.Buffer and cannot fail.
 	fields(before)
 	h := textproto.MIMEHeader{}
 	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, name))
 	h.Set("Content-Type", mediaType)
 	file, _ := w.CreatePart(h)
-	b.Grow(r.FileSize() + 2048)
-	r.writeFile(file)
+	r.writeHeader(file)
+	split := b.Len()
 	fields(after)
 	_ = w.Close()
-	return b.Bytes(), w.FormDataContentType()
+	return b.Bytes()[:split:split], b.Bytes()[split:], w.FormDataContentType()
 }
 
 // InlineJSON inserts the file between two parts of a JSON string value.
@@ -128,20 +135,20 @@ func (r FileRequest) InlineJSON(prefix, suffix string) []byte {
 	b.Grow(len(prefix) + base64.StdEncoding.EncodedLen(r.FileSize()) + len(suffix))
 	b.WriteString(prefix)
 	enc := base64.NewEncoder(base64.StdEncoding, &b)
-	r.writeFile(enc)
+	r.writeHeader(enc)
+	_, _ = enc.Write(r.Audio)
 	_ = enc.Close()
 	b.WriteString(suffix)
 	return b.Bytes()
 }
 
 // Both upload builders write to a bytes.Buffer and cannot fail.
-func (r FileRequest) writeFile(file io.Writer) {
+func (r FileRequest) writeHeader(file io.Writer) {
 	if r.Format == "pcm" {
 		var header [wavHeaderSize]byte
 		wavHeader(header[:], len(r.Audio), r.SampleRate)
 		_, _ = file.Write(header[:])
 	}
-	_, _ = file.Write(r.Audio)
 }
 
 // ReadWAV returns the PCM of a 16-bit PCM WAV file and its rate and

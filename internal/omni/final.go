@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -44,17 +45,57 @@ type finalResult struct {
 	length   bool   // the budget ended it
 }
 
-// audioRequest places the server's fields before the WAV file.
-func (ep endpoint) audioRequest(ctx context.Context, path string, pcm []byte, fields [][2]string) (*http.Request, error) {
-	audio := asr.FileRequest{Audio: pcm, Format: "pcm", SampleRate: sampleRate}
-	body, ctype := audio.Multipart("audio.wav", "application/octet-stream", fields, nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.base()+path, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+// audioUpload borrows the PCM for the duration of the call. HTTP may
+// still be writing the original body or a replay after Do returns (an
+// early response or cancellation). Lock only while copying into HTTP's
+// buffer, never over network I/O, so release needn't wait for the server.
+type audioUpload struct {
+	head, tail []byte
+	mu         sync.Mutex
+	pcm        *bytes.Reader
+}
+
+func (u *audioUpload) ReadAt(p []byte, off int64) (int, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.pcm == nil {
+		return 0, io.ErrClosedPipe
 	}
+	return u.pcm.ReadAt(p, off)
+}
+
+func (u *audioUpload) open() (io.ReadCloser, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.pcm == nil {
+		return nil, io.ErrClosedPipe
+	}
+	pcm := io.NewSectionReader(u, 0, u.pcm.Size())
+	return io.NopCloser(io.MultiReader(bytes.NewReader(u.head), pcm, bytes.NewReader(u.tail))), nil
+}
+
+func (u *audioUpload) release() {
+	u.mu.Lock()
+	u.pcm = nil
+	u.mu.Unlock()
+}
+
+// audioRequest places the server's fields before the WAV file. The caller
+// must defer release before sending the request.
+func (ep endpoint) audioRequest(ctx context.Context, path string, pcm []byte, fields [][2]string) (*http.Request, func(), error) {
+	audio := asr.FileRequest{Audio: pcm, Format: "pcm", SampleRate: sampleRate}
+	head, tail, ctype := audio.MultipartParts("audio.wav", "application/octet-stream", fields, nil)
+	u := &audioUpload{head: head, tail: tail, pcm: bytes.NewReader(pcm)}
+	body, _ := u.open() // not released yet
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.base()+path, body)
+	if err != nil {
+		return nil, nil, err
+	}
+	req.ContentLength = int64(len(head) + len(pcm) + len(tail))
+	req.GetBody = u.open
 	req.Header = ep.header()
 	req.Header.Set("Content-Type", ctype)
-	return req, nil
+	return req, u.release, nil
 }
 
 // transcribe sends one request on l's server and reads its event stream.
@@ -64,10 +105,11 @@ func transcribe(ctx context.Context, l *lease, r finalRequest, stall time.Durati
 	ep := l.endpoint()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := ep.audioRequest(ctx, "/v1/audio/transcriptions", r.pcm, r.fields(ep.model))
+	req, release, err := ep.audioRequest(ctx, "/v1/audio/transcriptions", r.pcm, r.fields(ep.model))
 	if err != nil {
 		return finalResult{}, &asr.Error{Kind: asr.KindProtocol, Provider: Provider, Err: err}
 	}
+	defer release()
 	var stalled atomic.Bool
 	watch := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
 	defer watch.Stop()
