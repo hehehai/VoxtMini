@@ -51,13 +51,20 @@ func TestLiveHandoffFallback(t *testing.T) {
 		{"legacy", "", 8 * asr.BytesPerSecond},
 		{"malformed", strings.ToUpper(fakeSession), 8 * asr.BytesPerSecond},
 		{"short", fakeSession, 8*asr.BytesPerSecond - 2},
+		{"segment boundary", fakeSession, 30 * asr.BytesPerSecond},
+		{"shorter segment", fakeSession, 10 * asr.BytesPerSecond},
 		{"fell behind", fakeSession, maxQueued + 2},
 		{"chunks", fakeSession, 10 * asr.BytesPerSecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFake(t, omnitest.Opts{RealtimeSession: tc.token}, nil)
 			a := f.asr(t, ASRFast)
-			if tc.name == "chunks" {
+			switch tc.name {
+			case "shorter segment":
+				a.spec.ASR.MaxSegment = 10 * time.Second
+			case "fell behind":
+				a.spec.ASR.MaxSegment = 45 * time.Second // isolate the backlog guard
+			case "chunks":
 				a.spec.ASR.ChunkSeconds = 8
 			}
 			st, err := a.Open(t.Context(), asr.StreamRequest{})
@@ -94,7 +101,9 @@ func TestLiveHandoffKeepsSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if err := st.Send(tone(9*time.Second, 0.3)); err != nil {
+	// One sample before rollover is still eligible.
+	pcm := tone(30*time.Second, 0.3)
+	if err := st.Send(pcm[:len(pcm)-2]); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Finish(); err != nil {
@@ -109,6 +118,41 @@ func TestLiveHandoffKeepsSocket(t *testing.T) {
 	cancel()
 	drain(t, st)
 	eventually(t, "the socket to close on cancellation", func() bool { return len(f.records("live")) == 1 })
+}
+
+// The realtime segment has rolled over, but the Final still fits one chunk.
+func TestLiveHandoffAfterRollover(t *testing.T) {
+	t.Parallel()
+	f := newFake(t, omnitest.Opts{RealtimeSession: fakeSession, Mode: omnitest.ModeStall}, nil)
+	st, err := f.asr(t, ASRFast).Open(t.Context(), asr.StreamRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	s := st.(*live)
+	pcm := tone(45*time.Second, 0.3)
+	sent := 0
+	for _, part := range asr.Frames(pcm, 15*time.Second, sampleRate) {
+		if err := st.Send(part); err != nil {
+			t.Fatal(err)
+		}
+		sent += len(part)
+		// A backlog would stop the preview and mask a mistaken handoff.
+		eventually(t, "the preview to catch up", func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.previewed == sent
+		})
+	}
+	if err := st.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the Final", func() bool { return len(f.records("final")) == 1 })
+	r := f.records("final")[0]
+	if _, ok := r.Fields["realtime_session"]; ok || r.Samples != len(pcm)/2 {
+		t.Fatalf("want all 45 s without a handoff, got %+v", r)
+	}
+	eventually(t, "the socket to close while Final is stalled", func() bool { return len(f.records("live")) == 1 })
 }
 
 func TestMalformedHandoffAck(t *testing.T) {

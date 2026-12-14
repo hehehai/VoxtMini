@@ -321,8 +321,11 @@ func (s *live) Finish() error {
 		return nil
 	}
 	var session string
+	// Only the first realtime segment can hand off its windows. It rolls
+	// over at MaxSegment, even when the Final still fits in one chunk.
+	n, tuning := len(s.audio), s.a.spec.ASR
 	if s.preview && s.a.spec.Kind == kindQwen3ASR && (s.pc == nil || !s.pc.cutting) &&
-		len(s.audio) >= 8*asr.BytesPerSecond && len(s.audio) <= 2*int(s.a.spec.ASR.ChunkSeconds*sampleRate) {
+		n >= 8*asr.BytesPerSecond && n < 2*samplesOf(tuning.MaxSegment) && n <= 2*int(tuning.ChunkSeconds*sampleRate) {
 		session = s.session
 	}
 	s.finished, s.preview = true, false
