@@ -288,10 +288,8 @@ func (a *app) trySound(c cue) {
 func (a *app) soundsRow() {
 	c := ui.Current()
 	t := curTheme(c)
-	settingRow("audio-sounds", i18n.T("Play sounds"), "", func() {
-		a.settingSwitch(&a.settingsForm.sounds, func(s *settings.Settings, on bool) { s.Audio.Sounds = on }).
-			Key("audio-sounds-switch").Label(i18n.T("Play sounds"))
-	})
+	a.switchRow("audio-sounds", i18n.T("Play sounds"), "",
+		&a.settingsForm.sounds, func(s *settings.Settings, on bool) { s.Audio.Sounds = on })
 	if !a.settingsForm.sounds {
 		return
 	}

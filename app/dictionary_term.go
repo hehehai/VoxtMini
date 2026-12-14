@@ -150,11 +150,7 @@ func (a *app) termDialog() {
 			})
 		}
 		ui.Spacer()
-		ui.Button(i18n.T("Cancel")).Key("term-cancel").OnClick(func() {
-			d.editOpen = false
-			openSig.Set(false)
-			a.bump()
-		})
+		ui.Button(i18n.T("Cancel")).Key("term-cancel").OnClick(a.dismissDialog(&d.editOpen))
 		primaryButton(i18n.T("Save")).Key("term-save").Disabled(e.saving).OnClick(func() {
 			syncFields()
 			a.submitTerm()

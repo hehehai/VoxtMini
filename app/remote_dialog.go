@@ -57,26 +57,15 @@ func (a *app) providerDialogView() {
 				ui.Link(i18n.T("Get a key"), pr.KeyURL).Key("rm-keyurl").Style(style.FontSize(px(t, fsCaption)))
 			}
 		})
-		settingRow("rm-enabled", i18n.T("Use this service"), i18n.T("Off keeps its setup and key."), func() {
-			sig := bindSig(a, &d.enabled)
-			ui.Switch(sig, "").Key("rm-enabled-switch").Label(i18n.T("Use this service")).OnChange(func() {
-				d.enabled = sig.Get()
-			})
-		})
+		a.switchRow("rm-enabled", i18n.T("Use this service"), i18n.T("Off keeps its setup and key."), &d.enabled, nil)
 		if pr.Custom {
 			fieldInfo(i18n.T("Name"), "", func() {
-				sig := bindSig(a, &d.name)
-				ui.TextInput(sig).Placeholder(name).OnChange(func() {
-					d.name = sig.Get()
-				}).Key("rm-name").Label(i18n.T("Name"))
+				a.formInput(&d.name).Placeholder(name).Key("rm-name").Label(i18n.T("Name"))
 			})
 		}
 		if pr.AppID {
 			fieldInfo(i18n.T("App ID"), i18n.T("From the app in the Volcengine speech console, with its Access Token below. A key of the newer console needs no App ID."), func() {
-				sig := bindSig(a, &d.appID)
-				ui.TextInput(sig).Placeholder(i18n.T("Optional")).OnChange(func() {
-					d.appID = sig.Get()
-				}).Key("rm-appid").Label(i18n.T("App ID"))
+				a.formInput(&d.appID).Placeholder(i18n.T("Optional")).Key("rm-appid").Label(i18n.T("App ID"))
 			})
 		}
 		if e := a.rmKeyErr[acc]; e != "" && d.key == "" {
@@ -98,9 +87,7 @@ func (a *app) providerDialogView() {
 			if ph == "" {
 				ph = "https://…/v1"
 			}
-			ui.TextInput(endpointSig).Placeholder(ph).OnChange(func() {
-				d.endpoint = endpointSig.Get()
-			}).Key("rm-endpoint").Label(i18n.T("Endpoint"))
+			a.formInput(&d.endpoint).Placeholder(ph).Key("rm-endpoint").Label(i18n.T("Endpoint"))
 			ui.Show(func() bool { return plainOverNetwork(endpointSig.Get()) }, func() {
 				note := i18n.T("Not encrypted: your key and text cross the network in plain text.")
 				statusMark(icons.DangerTriangle, tok(t).Warning, note).Tooltip(note)
@@ -115,10 +102,7 @@ func (a *app) providerDialogView() {
 				d.model = modelSig.Get()
 			})
 			ui.Show(func() bool { return modelSig.Get() == otherModel() }, func() {
-				sig := bindSig(a, &d.customModel)
-				ui.TextInput(sig).Placeholder(i18n.T("Model id")).OnChange(func() {
-					d.customModel = sig.Get()
-				}).Key("rm-model-custom").Label(i18n.T("Model id"))
+				a.formInput(&d.customModel).Placeholder(i18n.T("Model id")).Key("rm-model-custom").Label(i18n.T("Model id"))
 			})
 		})
 		collapsible(i18n.T("Advanced"), bindSig(a, &d.advanced), nil, func() {
@@ -176,12 +160,7 @@ func (a *app) speechAdvanced(pr providers.Preset) {
 			}
 		})
 	})
-	settingRow("rm-hints", i18n.T("Send the dictionary"), i18n.T("Your dictionary's terms go to the service with each recording."), func() {
-		sig := bindSig(a, &d.hints)
-		ui.Switch(sig, "").Key("rm-hints-switch").Label(i18n.T("Send the dictionary")).OnChange(func() {
-			d.hints = sig.Get()
-		})
-	})
+	a.switchRow("rm-hints", i18n.T("Send the dictionary"), i18n.T("Your dictionary's terms go to the service with each recording."), &d.hints, nil)
 	if pr.Prompt {
 		fieldInfo(i18n.T("Recognition prompt"), i18n.T("Topics and names that help recognition. Your dictionary's terms are added."), func() {
 			sig := bindSig(a, &d.prompt)
@@ -208,13 +187,9 @@ func (a *app) chatAdvanced(pr providers.Preset) {
 			{"rm-topp", i18n.T("Top-p"), i18n.T("0–1. Default: the service's."), &d.topP},
 			{"rm-maxtok", i18n.T("Max output tokens"), i18n.T("Default: the service's."), &d.maxTok},
 		} {
-			ptr := f.v
-			sig := bindSig(a, ptr)
 			ui.Column().Style(style.Grow(1), style.Basis(px(t, 140))).Children(func() {
 				fieldInfo(f.label, f.info, func() {
-					ui.TextInput(sig).Placeholder(def).OnChange(func() {
-						*ptr = sig.Get()
-					}).Key(f.key).Label(f.label)
+					a.formInput(f.v).Placeholder(def).Key(f.key).Label(f.label)
 				})
 			})
 		}
@@ -277,10 +252,7 @@ func (a *app) keyField(name, mask string, optional bool) {
 			if mask != "" && !d.removeKey {
 				ph = i18n.T("Saved: %s · paste a new one to replace it", mask)
 			}
-			keySig := bindSig(a, &d.key)
-			ui.TextInput(keySig).Password(true).Placeholder(ph).OnChange(func() {
-				d.key = keySig.Get()
-			}).Key("rm-key").Label(i18n.T("Key for %s", name)).Style(style.Grow(1), style.MinWidth(0))
+			a.formInput(&d.key).Password(true).Placeholder(ph).Key("rm-key").Label(i18n.T("Key for %s", name)).Style(style.Grow(1), style.MinWidth(0))
 			if mask != "" && !d.removeKey {
 				ghostButton(i18n.T("Remove")).Key("rm-key-rm").Label(i18n.T("Remove the saved key")).OnClick(func() {
 					d.removeKey, d.key = true, ""

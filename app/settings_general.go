@@ -49,10 +49,8 @@ func (a *app) generalSettings() {
 	a.otherLanguagesRow()
 
 	sectionTitle(i18n.T("Output"))
-	settingRow("keep-result", i18n.T("Keep the result on the clipboard"), i18n.T("Off: the clipboard gets back what it held before."), func() {
-		a.settingSwitch(&a.settingsForm.keepResult, func(s *settings.Settings, on bool) { s.General.RestoreClipboard = !on }).
-			Key("keep-result-switch").Label(i18n.T("Keep the result on the clipboard"))
-	})
+	a.switchRow("keep-result", i18n.T("Keep the result on the clipboard"), i18n.T("Off: the clipboard gets back what it held before."),
+		&a.settingsForm.keepResult, func(s *settings.Settings, on bool) { s.General.RestoreClipboard = !on })
 
 	sectionTitle(i18n.T("Menu bar, Dock and login"))
 	g := a.prefs.General
@@ -69,18 +67,15 @@ func (a *app) generalSettings() {
 		a.settingSwitch(&a.settingsForm.menuBar, func(s *settings.Settings, on bool) { s.General.MenuBar = on }).
 			Key("menu-bar-switch").Label(i18n.T("Show in the menu bar")).Disabled(!g.ShowInDock)
 	})
-	settingRow("close-to-tray", i18n.T("Keep running when the window closes"), "", func() {
-		a.settingSwitch(&a.settingsForm.closeToTray, func(s *settings.Settings, on bool) { s.General.CloseToTray = on }).
-			Key("close-to-tray-switch").Label(i18n.T("Keep running when the window closes")).Disabled(!g.MenuBar && !g.ShowInDock)
-	})
+	a.switchRow("close-to-tray", i18n.T("Keep running when the window closes"), "",
+		&a.settingsForm.closeToTray, func(s *settings.Settings, on bool) { s.General.CloseToTray = on }).
+		Disabled(!g.MenuBar && !g.ShowInDock)
 	settingRowNoteTip("show-in-dock", i18n.T("Show icon in Dock"), i18n.T("Off: the icon shows only while the window is open."), dockNote, func() {
 		a.settingSwitch(&a.settingsForm.showInDock, func(s *settings.Settings, on bool) { s.General.ShowInDock = on }).
 			Key("show-in-dock-switch").Label(i18n.T("Show icon in Dock")).Disabled(!g.MenuBar)
 	})
-	settingRow("open-at-login", i18n.T("Open at login"), "", func() {
-		a.settingSwitch(&a.settingsForm.openAtLogin, func(s *settings.Settings, on bool) { s.General.LaunchAtLogin = on }).
-			Key("open-at-login-switch").Label(i18n.T("Open at login"))
-	})
+	a.switchRow("open-at-login", i18n.T("Open at login"), "",
+		&a.settingsForm.openAtLogin, func(s *settings.Settings, on bool) { s.General.LaunchAtLogin = on })
 
 	sectionTitle(i18n.T("Getting started"))
 	a.onboardingRow() // onboarding.go

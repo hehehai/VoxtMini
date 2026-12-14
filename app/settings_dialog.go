@@ -94,11 +94,7 @@ func (a *app) settingsDialog() {
 					}
 					ui.Row().Style(style.Height(px(t, 52)), style.NoShrink(true), style.Align(style.Center), style.Padding(0, px(t, sp3), 0, px(t, sp6)), style.Gap(px(t, sp2))).Children(func() {
 						ui.Text(title).Style(style.FontSize(px(t, fsSection)), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1))
-						iconButton(icons.Close, i18n.T("Close")).Key("settings-close").OnClick(func() {
-							a.settingsOpen = false
-							openSig.Set(false)
-							a.bump()
-						})
+						iconButton(icons.Close, i18n.T("Close")).Key("settings-close").OnClick(a.dismissDialog(&a.settingsOpen))
 					})
 					if a.settingsScroll == nil {
 						a.settingsScroll = map[string]*ui.ScrollState{}

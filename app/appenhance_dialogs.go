@@ -155,9 +155,8 @@ func (a *app) aeAppsDialog(g appctx.Group) {
 			bundleSig.Set("")
 		}
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
-			ui.TextInput(bundleSig).Placeholder("com.example.app").OnChange(func() {
-				p.bundleIn = bundleSig.Get()
-			}).OnSubmit(addBundle).Key("ae-bundle-in").Label(i18n.T("Bundle ID")).Style(style.Font("monospace"), style.Grow(1), style.MinWidth(0))
+			a.formInput(&p.bundleIn).Placeholder("com.example.app").OnSubmit(addBundle).Key("ae-bundle-in").Label(i18n.T("Bundle ID")).
+				Style(style.Font("monospace"), style.Grow(1), style.MinWidth(0))
 			ui.Button(i18n.T("Add")).Key("ae-bundle-add").Label(i18n.T("Add the bundle ID")).Disabled(func() bool {
 				id := strings.TrimSpace(bundleSig.Get())
 				return id == "" || strings.ContainsAny(id, " /")
@@ -264,12 +263,8 @@ func (a *app) aeBrowsersDialog() {
 			ui.Box().Style(style.Height(1), style.Background(k.Line), style.NoShrink(true), style.Margin(px(t, sp1), 0))
 			caption(i18n.T("Another browser: its bundle ID (and a name)."))
 			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				ui.TextInput(brIDSig).Placeholder("com.example.browser").OnChange(func() {
-					p.brID = brIDSig.Get()
-				}).Key("ae-br-id").Label(i18n.T("Bundle ID")).Style(style.Font("monospace"), style.Grow(1), style.Basis(px(t, 180)), style.MinWidth(0))
-				ui.TextInput(brNameSig).Placeholder(i18n.T("Name")).OnChange(func() {
-					p.brName = brNameSig.Get()
-				}).Key("ae-br-name").Label(i18n.T("Name")).Style(style.Width(px(t, 140)))
+				a.formInput(&p.brID).Placeholder("com.example.browser").Key("ae-br-id").Label(i18n.T("Bundle ID")).Style(style.Font("monospace"), style.Grow(1), style.Basis(px(t, 180)), style.MinWidth(0))
+				a.formInput(&p.brName).Placeholder(i18n.T("Name")).Key("ae-br-name").Label(i18n.T("Name")).Style(style.Width(px(t, 140)))
 				ui.Button(i18n.T("Add")).Key("ae-br-add").Label(i18n.T("Add the browser")).Disabled(func() bool {
 					id := strings.TrimSpace(brIDSig.Get())
 					return id == "" || strings.ContainsAny(id, " /") || appctx.IsBrowser(id, custom)

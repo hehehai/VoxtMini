@@ -139,11 +139,7 @@ func (a *app) orphanDialog() {
 		}
 	}, func() {
 		ui.Spacer()
-		ui.Button(i18n.T("Cancel")).Key("st-orphans-cancel").AutoFocus().OnClick(func() {
-			a.orphanOpen = false
-			openSig.Set(false)
-			a.bump()
-		})
+		ui.Button(i18n.T("Cancel")).Key("st-orphans-cancel").AutoFocus().OnClick(a.dismissDialog(&a.orphanOpen))
 		label := i18n.T("Delete")
 		if len(refs) > 0 {
 			label = i18n.T("Delete (%s)", uitext.HumanBytes(bytes))

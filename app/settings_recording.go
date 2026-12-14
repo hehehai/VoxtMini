@@ -40,14 +40,11 @@ func (a *app) recordingSettings() {
 	t := curTheme(c)
 	f := &a.settingsForm
 	sectionTitle(i18n.T("While recording"))
-	settingRow("esc-cancels", i18n.T("Escape cancels"), "", func() {
-		a.settingSwitch(&f.escCancels, func(s *settings.Settings, on bool) { s.Features.EscapeOff = !on }).
-			Key("esc-cancels-switch").Label(i18n.T("Escape cancels"))
-	})
-	settingRow("end-command", i18n.T("Voice end command"), i18n.T("Say it, then pause: the recording stops and the word is left out. Stopping by itself needs a speech model with live text (not Whisper)."), func() {
-		a.settingSwitch(&f.endCommand, func(s *settings.Settings, on bool) { s.Features.EndCommand.On = on }).
-			Key("end-command-switch").Label(i18n.T("Voice end command"))
-	})
+	a.switchRow("esc-cancels", i18n.T("Escape cancels"), "",
+		&f.escCancels, func(s *settings.Settings, on bool) { s.Features.EscapeOff = !on })
+	a.switchRow("end-command", i18n.T("Voice end command"),
+		i18n.T("Say it, then pause: the recording stops and the word is left out. Stopping by itself needs a speech model with live text (not Whisper)."),
+		&f.endCommand, func(s *settings.Settings, on bool) { s.Features.EndCommand.On = on })
 	if !f.endCommand {
 		return
 	}

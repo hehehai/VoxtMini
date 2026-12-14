@@ -364,21 +364,15 @@ func (a *app) storageSettings() {
 	}
 
 	sectionTitle(i18n.T("Reset"))
-	settingRow("st-reset-look", i18n.T("Reset the look"), i18n.T("Theme, size, sidebar and language."), func() {
-		ui.Button(i18n.T("Reset")).Key("st-reset-look").OnClick(func() {
-			a.resetLook()
-		})
-	})
-	settingRow("st-reset-settings", i18n.T("Reset all settings"), i18n.T("Your history and dictionary stay."), func() {
-		ui.Button(i18n.T("Reset")).Key("st-reset-settings").OnClick(func() {
+	buttonRow("st-reset-look", i18n.T("Reset the look"), i18n.T("Theme, size, sidebar and language."), i18n.T("Reset")).
+		OnClick(a.resetLook)
+	buttonRow("st-reset-settings", i18n.T("Reset all settings"), i18n.T("Your history and dictionary stay."), i18n.T("Reset")).
+		OnClick(func() {
 			a.resetAsk = "settings"
 		})
-	})
-	settingRow("st-erase", i18n.T("Erase everything"), i18n.T("Deletes your history, recordings, dictionary, app enhancement rules, the local models no other ActNow app uses, settings and logs, then restarts VoxtMini as new."), func() {
-		ui.Button(i18n.T("Erase")).Key("st-erase").Disabled(a.erasing).OnClick(func() {
-			a.askErase()
-		})
-	})
+	buttonRow("st-erase", i18n.T("Erase everything"),
+		i18n.T("Deletes your history, recordings, dictionary, app enhancement rules, the local models no other ActNow app uses, settings and logs, then restarts VoxtMini as new."), i18n.T("Erase")).
+		Disabled(a.erasing).OnClick(a.askErase)
 	a.storageDialogs()
 }
 

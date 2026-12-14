@@ -283,20 +283,15 @@ func (a *app) audioSettings() {
 	f := &a.settingsForm
 	sum := summary(onOff(i18n.T("Skip silence"), f.skipSilence), onOff(i18n.T("Optimize sound"), f.cleanSound), onOff(i18n.T("Mute while recording"), f.muteOutput))
 	advanced(bindSig(a, &f.audioAdvanced), sum, func() {
-		settingRow("audio-silence", i18n.T("Skip silence"), i18n.T("Recognition skips pauses; the history keeps the whole recording."), func() {
-			a.settingSwitch(&f.skipSilence, func(s *settings.Settings, on bool) { s.Audio.VAD.Off = !on }).
-				Key("audio-silence-switch").Label(i18n.T("Skip silence"))
-		})
-		settingRow("audio-clean", i18n.T("Optimize sound"), i18n.T("Filters hum and evens the volume for recognition; the history keeps the original."), func() {
-			a.settingSwitch(&f.cleanSound, func(s *settings.Settings, on bool) { s.Audio.Clean.Off = !on }).
-				Key("audio-clean-switch").Label(i18n.T("Optimize sound"))
-		})
-		settingRow("audio-mute", i18n.T("Mute system audio while recording"), i18n.T("Some devices cannot be muted by software."), func() {
-			a.settingSwitch(&f.muteOutput, func(s *settings.Settings, on bool) { s.Audio.MuteOutput = &on }).
-				Key("audio-mute-switch").Label(i18n.T("Mute system audio while recording")).OnChange(func() {
+		a.switchRow("audio-silence", i18n.T("Skip silence"), i18n.T("Recognition skips pauses; the history keeps the whole recording."),
+			&f.skipSilence, func(s *settings.Settings, on bool) { s.Audio.VAD.Off = !on })
+		a.switchRow("audio-clean", i18n.T("Optimize sound"), i18n.T("Filters hum and evens the volume for recognition; the history keeps the original."),
+			&f.cleanSound, func(s *settings.Settings, on bool) { s.Audio.Clean.Off = !on })
+		a.switchRow("audio-mute", i18n.T("Mute system audio while recording"), i18n.T("Some devices cannot be muted by software."),
+			&f.muteOutput, func(s *settings.Settings, on bool) { s.Audio.MuteOutput = &on }).
+			OnChange(func() {
 				a.muteSettingChanged(f.muteOutput) // mute_link.go: off during a recording gives the output back now
 			})
-		})
 	}).Key("audio-advanced")
 }
 

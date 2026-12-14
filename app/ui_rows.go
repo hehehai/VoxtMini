@@ -17,14 +17,46 @@ func settingRow(key, title, desc string, control func()) {
 	formRow(key, title, desc, control)
 }
 
-// settingSwitch updates the form immediately. Keep set free of UI state:
+// These rows return the control for Disabled and handlers. MyGo runs
+// chained OnChange handlers in order: the form field is updated first.
+func buttonRow(key, title, desc, action string) ui.Element {
+	var button ui.Element
+	settingRow(key, title, desc, func() {
+		button = ui.Button(action).Key(key)
+	})
+	return button
+}
+
+func (a *app) segmentRow(key, title, desc string, field *int, labels ...string) ui.Element {
+	var control ui.Element
+	settingRow(key, title, desc, func() {
+		sig := bindSig(a, field)
+		control = ui.Segmented(sig, labels...).Key(key + "-seg").Label(title).OnChange(func() {
+			*field = sig.Peek()
+		})
+	})
+	return control
+}
+
+func (a *app) switchRow(key, title, desc string, field *bool, set func(*settings.Settings, bool)) ui.Element {
+	var control ui.Element
+	settingRow(key, title, desc, func() {
+		control = a.settingSwitch(field, set).Key(key + "-switch").Label(title)
+	})
+	return control
+}
+
+// settingSwitch updates the form immediately. A nil set edits only the
+// form, e.g. until the dialog is saved. Keep set free of UI state:
 // updateSettings also runs it in the background with the captured value.
 func (a *app) settingSwitch(field *bool, set func(*settings.Settings, bool)) ui.Element {
 	sig := bindSig(a, field)
 	return ui.Switch(sig, "").OnChange(func() {
 		on := sig.Peek()
 		*field = on
-		a.updateSettings(func(s *settings.Settings) { set(s, on) })
+		if set != nil {
+			a.updateSettings(func(s *settings.Settings) { set(s, on) })
+		}
 	})
 }
 

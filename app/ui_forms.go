@@ -1,6 +1,6 @@
 package main
 
-// The kit's forms and dialogs (ui_kit.go): segmented controls, the
+// The kit's forms and dialogs (ui_kit.go): inputs, segmented controls, the
 // dialog frame and modals.
 
 import (
@@ -9,6 +9,14 @@ import (
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/icons"
 )
+
+// formInput writes edits through to a draft without waiting for a bump.
+func (a *app) formInput(field *string) *ui.TextInputElement {
+	sig := bindSig(a, field)
+	return ui.TextInput(sig).OnChange(func() {
+		*field = sig.Get()
+	})
+}
 
 // segmentedFit is ui.Segmented as wide as its segments, for a form's
 // column: there a plain Segmented stretches across, its segments keeping
@@ -79,6 +87,17 @@ func segmentedSome(selected *ui.Signal[int], labels []string, off []bool, tips [
 		}
 	})
 	return tr
+}
+
+// dismissDialog closes a bound dialog from a button. Clear both the form
+// flag and its signal before rebuilding, even if the dialog was just opened.
+func (a *app) dismissDialog(open *bool) func() {
+	sig := bindSig(a, open)
+	return func() {
+		*open = false
+		sig.Set(false)
+		a.bump()
+	}
 }
 
 // dialogFrame is a dialog in the look of the Settings dialog: a panel

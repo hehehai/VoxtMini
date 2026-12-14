@@ -117,11 +117,7 @@ func (a *app) categoryDialogs() {
 			}
 		}, func() {
 			ui.Spacer()
-			ui.Button(i18n.T("Cancel")).Key("cat-cancel").OnClick(func() {
-				d.catOpen = false
-				openSig.Set(false)
-				a.bump()
-			})
+			ui.Button(i18n.T("Cancel")).Key("cat-cancel").OnClick(a.dismissDialog(&d.catOpen))
 			primaryButton(i18n.T("Save")).Key("cat-save").Disabled(e.saving).OnClick(func() {
 				e.name = nameSig.Peek()
 				a.saveCategory()
@@ -145,11 +141,7 @@ func (a *app) categoryDialogs() {
 			}
 		}, func() {
 			ui.Spacer()
-			ui.Button(i18n.T("Cancel")).Key("cat-del-cancel").AutoFocus().OnClick(func() {
-				d.catDel = false
-				delSig.Set(false)
-				a.bump()
-			})
+			ui.Button(i18n.T("Cancel")).Key("cat-del-cancel").AutoFocus().OnClick(a.dismissDialog(&d.catDel))
 			recordButton(i18n.T("Delete")).Key("cat-del-ok").OnClick(func() {
 				d.catDel = false
 				delSig.Set(false)

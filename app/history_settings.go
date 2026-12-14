@@ -122,11 +122,7 @@ func (a *app) historySettingsDialog() {
 		a.histCleanupSection()
 	}, func() {
 		ui.Spacer()
-		primaryButton(i18n.T("Done")).Key("hist-set-done").OnClick(func() {
-			hs.open = false
-			openSig.Set(false)
-			a.bump()
-		})
+		primaryButton(i18n.T("Done")).Key("hist-set-done").OnClick(a.dismissDialog(&hs.open))
 	})
 	a.histSetQuestions()
 }
@@ -139,14 +135,7 @@ func (a *app) histRecordingsSection() {
 	h := a.lib.store.History()
 	busy := hs.busy != ""
 	sectionTitleText(i18n.T("Recordings"))
-	settingRow("hist-set-audio", i18n.T("Keep the recordings"), i18n.T("Off: only failed recordings are kept, for 7 days, to retry."), func() {
-		sig := bindSig(a, &a.settingsForm.keepAudio)
-		ui.Switch(sig, "").Key("hist-set-audio").Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory).OnChange(func() {
-			on := sig.Peek()
-			a.settingsForm.keepAudio = on
-			a.updateSettings(func(s *settings.Settings) { s.Privacy.KeepAudio = on })
-		})
-	})
+	a.keepAudioRow("hist-set-audio")
 	chosen := a.prefs.History.AudioDir
 	shown := chosen
 	if shown == "" {
@@ -331,11 +320,7 @@ func (a *app) histSetQuestions() {
 			ui.Text(i18n.T("Delete every recording?")).Style(style.FontWeight(style.Bold))
 			ui.Text(i18n.T("The recordings of every entry are deleted; the entries and their texts stay. This cannot be undone.")).Style(style.Width(px(t, 380)))
 			ui.Row().Style(style.Gap(px(t, sp2)), style.Justify(style.End)).Children(func() {
-				ui.Button(i18n.T("Cancel")).Key("hist-delaudio-cancel").AutoFocus().OnClick(func() {
-					hs.delAudioAsk = false
-					delSig.Set(false)
-					a.bump()
-				})
+				ui.Button(i18n.T("Cancel")).Key("hist-delaudio-cancel").AutoFocus().OnClick(a.dismissDialog(&hs.delAudioAsk))
 				recordButton(i18n.T("Delete the recordings")).Key("hist-delaudio-ok").OnClick(func() {
 					hs.delAudioAsk = false
 					delSig.Set(false)

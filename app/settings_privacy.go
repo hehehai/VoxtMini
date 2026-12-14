@@ -39,21 +39,14 @@ func (a *app) privacySettings() {
 			}
 		}).Key("priv-history").Label(i18n.T("Save each result"))
 	})
-	settingRow("priv-audio", i18n.T("Keep the recordings"), i18n.T("Off: only failed recordings are kept, for 7 days, to retry."), func() {
-		a.settingSwitch(&a.settingsForm.keepAudio, func(s *settings.Settings, on bool) { s.Privacy.KeepAudio = on }).
-			Key("priv-audio").Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory)
-	})
-	settingRow("priv-hist-settings", i18n.T("History settings"), "", func() {
-		ui.Button(i18n.T("Open")).Key("priv-hist-settings").OnClick(func() {
-			a.showHistorySettings()
-		})
-	})
-	settingRow("priv-clear", i18n.T("Clear the history"), i18n.T("Recordings too. The dictionary and settings stay."), func() {
-		ui.Button(i18n.T("Clear")).Key("priv-clear").OnClick(func() {
+	a.keepAudioRow("priv-audio")
+	buttonRow("priv-hist-settings", i18n.T("History settings"), "", i18n.T("Open")).
+		OnClick(a.showHistorySettings)
+	buttonRow("priv-clear", i18n.T("Clear the history"), i18n.T("Recordings too. The dictionary and settings stay."), i18n.T("Clear")).
+		OnClick(func() {
 			a.clearHistoryAsk = true
 			a.bump()
 		})
-	})
 
 	sectionTitle(i18n.T("Logs"))
 	settingRow("priv-log-text", i18n.T("Write text to the log"), i18n.T("Your words go into the log. Turn it on only to report a problem."), func() {
@@ -61,6 +54,14 @@ func (a *app) privacySettings() {
 			Key("priv-log-text").Label(i18n.T("Log what was said"))
 	})
 	a.clearHistoryDialog()
+}
+
+// keepAudioRow is shared by Privacy and History settings.
+func (a *app) keepAudioRow(key string) {
+	settingRow(key, i18n.T("Keep the recordings"), i18n.T("Off: only failed recordings are kept, for 7 days, to retry."), func() {
+		a.settingSwitch(&a.settingsForm.keepAudio, func(s *settings.Settings, on bool) { s.Privacy.KeepAudio = on }).
+			Key(key).Label(i18n.T("Save each recording")).Disabled(!a.prefs.Privacy.KeepHistory)
+	})
 }
 
 // clearHistoryDialog confirms Clear the history.

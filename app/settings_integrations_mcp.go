@@ -158,11 +158,7 @@ func (a *app) mcpEnableConfirmDialog() {
 		ui.Text(i18n.T("Data read by connected AI agents is sent to their own model providers. VoxtMini only listens on a local Unix socket and never opens a network port.")).Style(style.TextColor(k.Text2))
 	}, func() {
 		ui.Spacer()
-		ui.Button(i18n.T("Cancel")).Key("integ-mcp-confirm-cancel").OnClick(func() {
-			a.mcpEnableAsk = false
-			askSig.Set(false)
-			a.bump()
-		})
+		ui.Button(i18n.T("Cancel")).Key("integ-mcp-confirm-cancel").OnClick(a.dismissDialog(&a.mcpEnableAsk))
 		primaryButton(i18n.T("Enable")).Key("integ-mcp-confirm-enable").OnClick(func() {
 			a.mcpEnableAsk = false
 			askSig.Set(false)
