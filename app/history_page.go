@@ -214,7 +214,7 @@ func (a *app) historyPage() {
 					h.sel = ""
 				}
 			}
-			sidePanel("hist-detail", w, inline, i18n.T("Entry details"), a.scrollOf("page/hist-detail/"+sel.ID), closePanel, func() {
+			a.sidePanel("hist-detail", w, inline, false, i18n.T("Entry details"), a.scrollOf("page/hist-detail/"+sel.ID), closePanel, func() {
 				a.historyDetail(*sel)
 			})
 		}

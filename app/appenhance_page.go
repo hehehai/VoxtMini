@@ -128,7 +128,9 @@ func (a *app) appEnhancementPage() {
 			Tooltip(i18n.T("Browsers: which apps are browsers, read for their tab's address")).OnClick(a.openBrowsers)
 	})
 	ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
-		p.list.view("ae-groups", i18n.T("Groups"), inline, shown, true, px(t, aeListW), a.scrollOf("page/ae-groups"), func() { a.aeGroupList(match.GroupID()) })
+		if shown {
+			a.sidePanel("ae-groups", px(t, aeListW), inline, true, i18n.T("Groups"), a.scrollOf("page/ae-groups"), p.list.hide, func() { a.aeGroupList(match.GroupID()) })
+		}
 		ui.ScrollView().Key("ae-main").TrackScroll(a.scrollOf("page/ae-main")).Style(style.Grow(1), style.MinWidth(0), a.fades.pageTab.show("group/"+g.ID)).Children(func() {
 			ui.Column().Style(style.Padding(0, px(t, sp6), px(t, sp6)), style.Gap(px(t, sp3)), style.MaxWidth(px(t, 760))).Children(func() {
 				a.aePreviewCard(g, match)
