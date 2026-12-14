@@ -24,6 +24,7 @@ type server struct {
 	start   *startOp // the start in progress, shared by its waiters
 	leases  int      // uses holding proc
 	idle    *time.Timer
+	idleSeq uint64 // rejects a replaced timer whose callback already started
 	retired bool
 	stopped chan struct{} // closed once retired and no process is left
 	// loaded is the process that said it is ready, until it exited
@@ -180,6 +181,10 @@ func (s *server) watch(p *process) {
 func (s *server) unlease(p *process) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.unleaseLocked(p)
+}
+
+func (s *server) unleaseLocked(p *process) {
 	s.leases = max(s.leases-1, 0)
 	// The failed request and watch can both wake on p.exited. If the
 	// request wins the lock, leave the unload to watch; an exited model
@@ -196,11 +201,18 @@ func (s *server) unlease(p *process) {
 		go s.stopAndMark(p)
 		return
 	}
+	// Only warmReady leaves the timer in place during the use. Reuse
+	// it unless its callback has already started.
+	if d := s.rt.IdleTimeout(); s.idle != nil && d >= 0 && s.idle.Stop() {
+		s.idle.Reset(d)
+		return
+	}
 	s.armIdle(p)
 }
 
 // armIdle stops p after the idle timeout, from now (s.mu held).
 func (s *server) armIdle(p *process) {
+	s.idleSeq++
 	if s.idle != nil {
 		s.idle.Stop()
 		s.idle = nil
@@ -209,9 +221,10 @@ func (s *server) armIdle(p *process) {
 	if d < 0 {
 		return
 	}
+	seq := s.idleSeq
 	s.idle = time.AfterFunc(d, func() {
 		s.mu.Lock()
-		if s.proc != p || s.leases > 0 {
+		if seq != s.idleSeq || s.proc != p || s.leases > 0 {
 			s.mu.Unlock()
 			return
 		}

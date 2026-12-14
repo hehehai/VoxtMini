@@ -331,6 +331,9 @@ func (rt *Runtime) forget(s *server) {
 // use does not wait for the model's load (a session starting). It is
 // stopped again when idle.
 func (rt *Runtime) Warm(spec Spec, dir string) {
+	if rt.warmReady(spec, dir) {
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), rt.cfg.StartTimeout+time.Second)
 		defer cancel()
@@ -341,4 +344,29 @@ func (rt *Runtime) Warm(spec Spec, dir string) {
 		}
 		l.release()
 	}()
+}
+
+// warmReady does a zero-length use inline only on an exact idle hit.
+// Like Running, hold both locks so a switch or Close cannot intervene.
+// Leave contention and pending speech model switches to acquire.
+func (rt *Runtime) warmReady(spec Spec, dir string) bool {
+	if !rt.mu.TryLock() {
+		return false
+	}
+	defer rt.mu.Unlock()
+	s := rt.servers[spec.ID+"\x00"+dir]
+	if rt.closed || s == nil || (spec.ASR != nil && len(rt.draining) > 0) || !s.mu.TryLock() {
+		return false
+	}
+	defer s.mu.Unlock()
+	p := s.proc
+	if s.retired || s.start != nil || s.leases != 0 || p == nil || p != s.loaded || p.stopping() || !p.alive() {
+		return false
+	}
+	// Both Busy and Idle are needed to refresh the family's idleSince
+	// and the pressure check, even when no audio follows the warm-up.
+	s.leases++
+	s.report()
+	s.unleaseLocked(p)
+	return true
 }
