@@ -77,7 +77,7 @@ type modelsState struct {
 	modelKeepFor  string
 	// modelSet is the open Settings dialog of a model
 	// (models_settings_view.go).
-	modelSet modelSettingsForm
+	modelSet *modelSettingsForm
 
 	// presetSel is the shortcut presets' select (settings_shortcuts.go).
 	presetSel string

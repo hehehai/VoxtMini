@@ -35,7 +35,7 @@ func (a *app) chatAPI(pr providers.Preset) {
 			})
 		})
 	}
-	if !providers.SearchSupported(settings.Provider{ID: d.id, API: d.api, Endpoint: d.endpoint}) {
+	if !providers.SearchSupported(settings.Provider{ID: pr.ID, API: d.api, Endpoint: d.endpoint}) {
 		return
 	}
 	a.switchRow("rm-search", i18n.T("Search the web when rewriting"),

@@ -60,7 +60,7 @@ func TestModelSettingsDialog(t *testing.T) {
 		t.Errorf("parameters left in Advanced: %q", tt.Texts())
 	}
 	chooseMenu(t, tt, "More actions for Balanced language model", "Settings")
-	if !a.modelSet.open || a.modelSet.id != models.LLMBalanced {
+	if a.modelSet == nil || a.modelSet.id != models.LLMBalanced {
 		t.Fatalf("dialog %+v", a.modelSet)
 	}
 	for _, s := range []string{"Thinking", "Temperature", "Top-p", "Top-k", "Repetition penalty", "Max output tokens"} {
@@ -71,6 +71,12 @@ func TestModelSettingsDialog(t *testing.T) {
 	if hasExact(tt, "Min-p") {
 		t.Error("Qwen3.5 shows min-p")
 	}
+	clickBelow(t, tt, "Temperature")
+	tt.Type("NaN")
+	if !has(tt, "Temperature is out of range.") {
+		t.Error("NaN accepted")
+	}
+	click(t, tt, "Reset to default")
 	clickBelow(t, tt, "Temperature")
 	tt.Type("0.3")
 	frames(tt)
@@ -106,7 +112,7 @@ func TestModelSettingsDialog(t *testing.T) {
 		t.Errorf("from the settings: %q", a.modelSet.vals)
 	}
 	click(t, tt, "Done")
-	if a.modelSet.open {
+	if a.modelSet != nil {
 		t.Error("Done left it open")
 	}
 	// Another family: LFM2 has min-p, no thinking, no top-k.

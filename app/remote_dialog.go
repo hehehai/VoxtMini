@@ -24,32 +24,34 @@ import (
 func (a *app) providerDialogView() {
 	c := ui.Current()
 	d := &a.rmDlg
-	if !d.open {
-		if d.fam.joined { // closed unsaved after "Use this key"
-			f := d.fam
-			d.fam.joined = false
-			a.dialogClosed(f)
-		}
+	if d.preset == nil {
 		return
 	}
 	t := curTheme(c)
-	pr, _ := providers.LookupPreset(d.kind, d.id)
-	acc := providers.Account(d.kind, d.id)
+	pr := *d.preset
+	acc := providers.Account(pr.Kind, pr.ID)
 	name := uitext.PresetName(pr)
 	sub := i18n.T("Speech recognition · %s", uitext.ModeLabel(pr))
-	if d.kind == providers.LLM {
+	if pr.Kind == providers.LLM {
 		sub = i18n.T("Language model · %s", uitext.ModeLabel(pr))
 	}
-	openSig := bindSig(a, &d.open)
+	openSig := modelDialogOpen(func() {
+		if !d.saving { // an in-flight save handles its own cleanup
+			a.dialogClosed(d.fam)
+		}
+		a.syncSignals() // finish the last edit before clearing the draft
+		*d = providerDialog{}
+		a.bump()
+	})
 	endpointSig := bindSig(a, &d.endpoint)
 	modelSig := bindSig(a, &d.model)
 	dialogFrame("rm-dialog", openSig, name, sub, 560, func() {
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center), style.Wrap(true)).Children(func() {
 			what := i18n.T("When a feature uses it, your recordings are sent to %s to be recognised.", name)
 			switch {
-			case d.kind == providers.LLM && pr.Custom:
+			case pr.Kind == providers.LLM && pr.Custom:
 				what = i18n.T("When a feature uses it, recognised and selected text is sent to the server at the endpoint below.")
-			case d.kind == providers.LLM:
+			case pr.Kind == providers.LLM:
 				what = i18n.T("When a feature uses it, recognised and selected text is sent to %s.", name)
 			}
 			caption(what).Style(style.Grow(1), style.Basis(px(t, 240)))
@@ -106,7 +108,7 @@ func (a *app) providerDialogView() {
 			})
 		})
 		collapsible(i18n.T("Advanced"), bindSig(a, &d.advanced), nil, func() {
-			if d.kind == providers.ASR {
+			if pr.Kind == providers.ASR {
 				a.speechAdvanced(pr)
 			} else {
 				a.chatAdvanced(pr)
@@ -119,21 +121,14 @@ func (a *app) providerDialogView() {
 			})
 		}
 	}, func() {
-		ui.Button(i18n.T("Test connection")).Key("rm-dlg-test").Disabled(d.test.running || d.saving).Style(style.NoShrink(true)).OnClick(func() {
-			a.testDialog()
-		})
+		ui.Button(i18n.T("Test connection")).Key("rm-dlg-test").Disabled(d.test.running() || d.saving).Style(style.NoShrink(true)).OnClick(a.testDialog)
 		// The test's state, beside its button; a long reason is cut, its
 		// ⓘ tells the whole of it.
 		ui.Row().Key("rm-dlg-status").Style(style.Gap(px(t, sp1)), style.Align(style.Center), style.Grow(1), style.Shrink(1), style.Basis(0), style.MinWidth(0)).Children(func() {
 			testStatus(d.test, true)
 		})
-		ghostButton(i18n.T("Cancel")).Key("rm-dlg-cancel").Style(style.NoShrink(true)).OnClick(func() {
-			d.open = false
-			a.bump()
-		})
-		primaryButton(i18n.T("Save")).Key("rm-dlg-save").Disabled(d.saving).Style(style.NoShrink(true)).OnClick(func() {
-			a.saveProviderDialog()
-		})
+		ghostButton(i18n.T("Cancel")).Key("rm-dlg-cancel").Style(style.NoShrink(true)).OnClick(func() { openSig.Set(false) })
+		primaryButton(i18n.T("Save")).Key("rm-dlg-save").Disabled(d.saving).Style(style.NoShrink(true)).OnClick(a.saveProviderDialog)
 	})
 }
 
@@ -206,17 +201,19 @@ func (a *app) chatAdvanced(pr providers.Preset) {
 // green tick and its time once it works, a red mark and a short reason
 // when it failed, with the long one and what the service said in a
 // tooltip (and an ⓘ, when long is set: the dialog's).
-func testStatus(tr providerTest, long bool) {
+func testStatus(tr *providerTest, long bool) {
+	if tr == nil {
+		return
+	}
 	c := ui.Current()
 	t := curTheme(c)
 	k := tok(t)
 	switch {
-	case tr.running:
+	case tr.running():
 		ui.Spinner().Style(style.Width(px(t, 14)), style.Height(px(t, 14)), style.NoShrink(true))
 		if long {
 			caption(i18n.T("Testing…")).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 		}
-	case tr.res.At.IsZero() && tr.res.Err == nil && tr.res.Latency == 0:
 	case tr.res.Err == nil:
 		text := i18n.T("%d ms", tr.res.Latency.Milliseconds())
 		if long {
@@ -246,7 +243,7 @@ func (a *app) keyField(name, mask string, optional bool) {
 	if optional {
 		info = i18n.T("Optional. Saved only in this Mac's Keychain.")
 	}
-	fieldInfo(uitext.KeyLabel(d.kind, d.id), info, func() {
+	fieldInfo(uitext.KeyLabel(d.preset.Kind, d.preset.ID), info, func() {
 		ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
 			ph := i18n.T("Paste the key")
 			if mask != "" && !d.removeKey {
