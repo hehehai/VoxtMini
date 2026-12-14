@@ -35,8 +35,31 @@ func (b *Backend) Info() llm.BackendInfo { return llm.BackendInfo{ID: b.profile.
 
 // Warm loads the model ahead of its first chat.
 func (b *Backend) Warm(ctx context.Context) error {
+	if ctx.Err() != nil || b.rt.touchWarm(b.model) {
+		return ctx.Err()
+	}
 	_, err := b.rt.Load(ctx, b.model)
 	return err
+}
+
+// touchWarm counts a warm-up without a round trip only if the idle
+// process confirms our snapshot. A raw Call can change the model without
+// changing Status, and two calls can update Status out of order.
+func (r *Runtime) touchWarm(m wire.Model) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p := r.proc
+	if !r.ready() ||
+		r.inFlight != 0 || r.work != 0 || r.held != m.ID ||
+		r.status.Model == nil || *r.status.Model != m || !p.hasModel(m) {
+		return false
+	}
+	r.work++
+	r.report()
+	r.work--
+	r.report()
+	r.armIdle(p)
+	return true
 }
 
 // Prefill evaluates the shared part of req's prompt (its messages before

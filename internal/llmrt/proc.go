@@ -24,6 +24,9 @@ type proc struct {
 	pending    map[string]*call
 	closed     bool
 	killReason string
+	// candidate is a solitary load or chat's model. Trust it only once
+	// pending empties: a drop, error or overlapping call clears it.
+	candidate wire.Model
 }
 
 type call struct {
@@ -69,6 +72,9 @@ func (p *proc) handle(line []byte) {
 	case wire.KindResponse:
 		p.mu.Lock()
 		c := p.pending[m.ID]
+		if m.Error != nil {
+			p.candidate = wire.Model{}
+		}
 		delete(p.pending, m.ID)
 		p.mu.Unlock()
 		if c != nil {
@@ -164,6 +170,17 @@ func (p *proc) call(ctx context.Context, method string, params any, notify func(
 		p.mu.Unlock()
 		return nil, ErrExited
 	}
+	p.candidate = wire.Model{}
+	if len(p.pending) == 0 {
+		switch method {
+		case wire.MethodLoad:
+			v, _ := params.(wire.LoadParams)
+			p.candidate = v.Model
+		case wire.MethodChat:
+			v, _ := params.(wire.ChatParams)
+			p.candidate = v.Model
+		}
+	}
 	p.pending[id] = c
 	p.mu.Unlock()
 	if err := p.write(req); err != nil {
@@ -192,6 +209,7 @@ func (p *proc) call(ctx context.Context, method string, params any, notify func(
 		p.kill(fmt.Sprintf("chat %s did not stop within %s of being cancelled", id, p.rt.cfg.CancelGrace))
 		<-c.done
 	}
+	p.drop(id) // the chat may have succeeded just as ctx ended
 	if _, err := c.result(); err != nil {
 		return nil, fmt.Errorf("%w (%v)", ctx.Err(), err)
 	}
@@ -201,7 +219,14 @@ func (p *proc) call(ctx context.Context, method string, params any, notify func(
 func (p *proc) drop(id string) {
 	p.mu.Lock()
 	delete(p.pending, id)
+	p.candidate = wire.Model{}
 	p.mu.Unlock()
+}
+
+func (p *proc) hasModel(m wire.Model) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !p.closed && len(p.pending) == 0 && m.ID != "" && p.candidate == m
 }
 
 func (p *proc) busy() bool {
