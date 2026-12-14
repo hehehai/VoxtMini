@@ -53,14 +53,10 @@ type dictView struct {
 	// default one). Both for this run only.
 	byUse     bool
 	collapsed map[string]bool
-	// The term dialog.
-	editOpen bool
-	edit     termEdit
-	// The category dialogs (dictionary_cats.go).
-	catOpen bool
-	cat     catEdit
-	catDel  bool
-	delCat  store.Category
+	// Each dialog owns one draft until dismissed. A save may outlive it.
+	edit   *termEdit
+	cat    *catEdit
+	delCat *store.Category
 	// importing: an import runs.
 	importing bool
 }
@@ -124,6 +120,17 @@ func (a *app) loadDict() {
 				d.total = len(list)
 			}
 		})
+	})
+}
+
+// writeDict runs a single edit or deletion off the UI thread.
+func (a *app) writeDict(write func(context.Context, store.Dictionary) error, done func(error)) {
+	repo := a.lib.store.Dictionary()
+	a.async(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := write(ctx, repo)
+		a.post(func() { done(err) })
 	})
 }
 
@@ -333,7 +340,7 @@ func (a *app) termRow(term store.Term) {
 		ui.Switch(onSig, "").Key("on").Label(i18n.T("Use %s", term.Term)).OnChange(func() {
 			tm := term
 			tm.Enabled = onSig.Peek()
-			a.saveTerm(tm, false)
+			a.saveTerm(tm, nil)
 		})
 		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(px(t, 2))).Children(func() {
 			ui.Row().Style(style.Gap(px(t, sp2)), style.Align(style.Center)).Children(func() {
