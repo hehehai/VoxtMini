@@ -14,10 +14,18 @@ type openResult struct {
 }
 
 func (r *run) openStream(st asr.Streamer) <-chan openResult {
-	done := make(chan openResult, 1)
+	// Only a receive by listen transfers ownership. A buffered result
+	// could strand a stream if the session ended before the receive.
+	done := make(chan openResult)
 	go func() {
 		s, err := st.Open(r.ctx, asr.StreamRequest{SampleRate: asr.SampleRate, Lang: r.speechLang(), Others: r.settings.General.OtherLanguages, Hints: r.hints()})
-		done <- openResult{s, err}
+		select {
+		case done <- openResult{s, err}:
+		case <-r.ctx.Done():
+			if s != nil {
+				s.Close()
+			}
+		}
 	}()
 	return done
 }
@@ -58,16 +66,19 @@ func (r *run) listen() (string, bool) {
 		r.setWait(WaitNone)
 	}
 	ctx := r.ctx
+	interrupted := func(st asr.Stream) (string, bool) {
+		if ctx.Err() == context.DeadlineExceeded {
+			r.recognitionFailed = true
+			r.endFailed(r.asrProblem(r.ctxErr(ctx)), st)
+		} else {
+			r.endCancelled(st)
+		}
+		return "", false
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			if ctx.Err() == context.DeadlineExceeded {
-				r.recognitionFailed = true
-				r.endFailed(r.asrProblem(r.ctxErr(ctx)), nil)
-			} else {
-				r.endCancelled(stream)
-			}
-			return "", false
+			return interrupted(stream)
 		case <-heard:
 			startModels()
 		case <-micLimit:
@@ -102,7 +113,13 @@ func (r *run) listen() (string, bool) {
 			}
 		case o := <-openDone:
 			openDone = nil
+			if ctx.Err() != nil { // Open raced cancellation or the ASR deadline
+				return interrupted(o.st)
+			}
 			if o.err != nil {
+				if o.st != nil {
+					o.st.Close()
+				}
 				if capDone == nil {
 					r.recognitionFailed = true
 					r.endFailed(r.asrProblem(o.err), nil)
