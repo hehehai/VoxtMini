@@ -40,33 +40,20 @@ func WAV(pcm []byte, rate int) []byte {
 	return b
 }
 
-// WriteWAV writes PCM16 mono blocks as one WAV without joining them.
-func WriteWAV(w io.Writer, blocks [][]byte, rate int) error {
-	var size int
-	for _, block := range blocks {
-		size += len(block)
-		if uint64(size) > math.MaxUint32-36 {
-			return errors.New("audio too large for WAV")
-		}
-	}
-	write := func(p []byte) error {
-		n, err := w.Write(p)
-		if err == nil && n != len(p) {
-			return io.ErrShortWrite
-		}
-		return err
+// WriteWAV streams size bytes of PCM16 mono as one WAV.
+func WriteWAV(w io.Writer, pcm io.Reader, size, rate int) error {
+	if uint64(size) > math.MaxUint32-36 {
+		return errors.New("audio too large for WAV")
 	}
 	var header [wavHeaderSize]byte
 	wavHeader(header[:], size, rate)
-	if err := write(header[:]); err != nil {
+	if n, err := w.Write(header[:]); err != nil {
 		return err
+	} else if n != len(header) {
+		return io.ErrShortWrite
 	}
-	for _, block := range blocks {
-		if err := write(block); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := io.CopyN(w, pcm, int64(size))
+	return err
 }
 
 func wavHeader(b []byte, size, rate int) {

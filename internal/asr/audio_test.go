@@ -8,17 +8,17 @@ import (
 )
 
 func TestWriteWAV(t *testing.T) {
-	blocks := [][]byte{{1, 2, 3}, {4}, {5, 6}}
+	pcm := []byte{1, 2, 3, 4, 5, 6}
 	var buf bytes.Buffer
-	if err := WriteWAV(&buf, blocks, 8000); err != nil {
+	if err := WriteWAV(&buf, bytes.NewReader(pcm), len(pcm), 8000); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(buf.Bytes(), WAV(bytes.Join(blocks, nil), 8000)) {
+	if !bytes.Equal(buf.Bytes(), WAV(pcm, 8000)) {
 		t.Fatal("streamed WAV differs from the whole recording")
 	}
 	for _, limit := range []int{0, wavHeaderSize, wavHeaderSize + 3} {
 		w := &limitedWAVWriter{left: limit}
-		if err := WriteWAV(w, blocks, 0); !errors.Is(err, io.ErrShortWrite) {
+		if err := WriteWAV(w, bytes.NewReader(pcm), len(pcm), 0); !errors.Is(err, io.ErrShortWrite) {
 			t.Fatalf("short write after %d bytes: %v", limit, err)
 		}
 	}

@@ -29,7 +29,7 @@ func (r *run) openStream(st asr.Streamer) <-chan openResult {
 func (r *run) listen() (string, bool) {
 	cfg := r.m.cfg
 	// The recording, at once: the user is speaking already.
-	r.pcm, r.heardCh = newPCMBuffer(), make(chan struct{})
+	r.heardCh = make(chan struct{})
 	capCtx, capCancel := context.WithCancelCause(r.ctx)
 	defer capCancel(nil)
 	capDone := r.startCapture(capCtx, capCancel)
@@ -165,7 +165,16 @@ func (r *run) recognize(ctx context.Context, asrStart time.Time, stream asr.Stre
 		}
 		stream.Close()
 	} else if ft, ok := r.svc.ASR.(asr.FileTranscriber); ok {
-		pcm, _ := r.pcm.read(0)
+		pcm, err := r.pcm.read()
+		if r.cancelled.Load() {
+			r.endCancelled(nil)
+			return "", false
+		}
+		if err != nil {
+			r.recognitionFailed = true
+			r.endFailed(&Problem{Code: ProblemInternal, Err: err}, nil)
+			return "", false
+		}
 		upload, speech := r.prepare(pcm)
 		if speech {
 			sent := asr.Duration(upload, asr.SampleRate)

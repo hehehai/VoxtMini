@@ -154,6 +154,12 @@ func (r *run) main() {
 		go func() { selDone <- r.readSelection() }()
 	}
 
+	r.pcm = newPCMBuffer(r.inHistory())
+	defer func() {
+		if err := r.pcm.discard(); err != nil {
+			r.logf("warning", "spooling the recording: %v", err)
+		}
+	}()
 	raw, ok := r.listen()
 	if !ok {
 		return
@@ -304,11 +310,15 @@ func (r *run) ctxErr(ctx context.Context) error {
 	return &asr.Error{Kind: asr.KindCancelled, Detail: "cancelled"}
 }
 
+func (r *run) inHistory() bool {
+	return !r.req.Try && r.m.cfg.History != nil && r.settings.Privacy.KeepHistory
+}
+
 // keep writes the history entry of an ended session (and its recording),
 // when the settings keep history. Not for tries.
 func (r *run) keep(s Snapshot, status store.Status) {
 	cfg := r.m.cfg
-	if r.req.Try || cfg.History == nil || !r.settings.Privacy.KeepHistory {
+	if !r.inHistory() {
 		return
 	}
 	e := store.Entry{
@@ -381,8 +391,7 @@ func (r *run) keep(s Snapshot, status store.Status) {
 // recording: the settings keep recordings, or recognition failed (for
 // a while: Config.AudioRetention). Not for tries.
 func (r *run) keepsRecording() bool {
-	cfg := r.m.cfg
-	if r.req.Try || r.pcm == nil || cfg.History == nil || !r.settings.Privacy.KeepHistory || r.pcm.size() == 0 {
+	if !r.inHistory() || r.pcm == nil || r.pcm.size() == 0 {
 		return false
 	}
 	return r.settings.Privacy.KeepAudio || r.recognitionFailed
