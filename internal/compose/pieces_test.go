@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -108,6 +109,23 @@ func TestLanguagePieces(t *testing.T) {
 	long := strings.Repeat(zh, 20) + "Let's ship on Thursday."
 	if ps := LanguagePieces(long); len(ps) != 4 || ps[3].Text != "Let's ship on Thursday." || joinPieces(ps) != long {
 		t.Errorf("long run: %d pieces %q", len(ps), ps)
+	}
+}
+
+// Dense same-language runs still split exactly as standalone paragraphs,
+// including the whitespace before a language switch.
+func TestLanguageRunBoundaries(t *testing.T) {
+	first := strings.Repeat("会議です。42！", 150)
+	second := strings.Repeat("Send the draft. ", 60) + "Ready?"
+	last := "三点开会。"
+	want := Pieces(first)
+	want[len(want)-1].After = "\r\n\t"
+	want = append(want, Pieces(second)...)
+	want[len(want)-1].After = "\n\n"
+	want = append(want, Piece{Text: last})
+	got := LanguagePieces(first + "\r\n\t" + second + "\n\n" + last)
+	if !slices.Equal(got, want) {
+		t.Fatalf("language run boundaries differ: got %d pieces, want %d", len(got), len(want))
 	}
 }
 
