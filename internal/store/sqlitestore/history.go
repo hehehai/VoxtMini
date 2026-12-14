@@ -24,8 +24,9 @@ type historyRepo struct {
 	db  *sqlite.DB
 	dir string // the store's audio directory (DefaultAudioDir)
 
-	mu     sync.Mutex
-	custom string // the one SetAudioDir set; "" = dir
+	audioChange sync.Mutex
+	mu          sync.Mutex
+	custom      string // the one SetAudioDir set; "" = dir
 }
 
 // historyColumns are the columns an Entry has, in scanEntry's order.

@@ -21,6 +21,11 @@ import (
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
+func (r *historyRepo) LockAudioChange() func() {
+	r.audioChange.Lock()
+	return r.audioChange.Unlock
+}
+
 func (r *historyRepo) DefaultAudioDir() string { return r.dir }
 
 func (r *historyRepo) AudioDir() string {

@@ -1,9 +1,12 @@
 package session
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -47,6 +50,7 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 		return e, ErrNoRecording
 	}
 	path := cfg.History.AudioPath(e.Audio)
+	before, _ := os.Stat(path) // only a fast path for an unchanged recording
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return e, fmt.Errorf("%w: %v", ErrNoRecording, err)
@@ -59,6 +63,12 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	defer cancel()
 	r := &run{m: m, id: e.ID, req: StartRequest{Kind: e.Kind}, settings: cfg.Settings(), ctx: ctx, cancel: cancel,
 		audioLen: asr.Duration(pcm, asr.SampleRate), target: e.TargetLang}
+	retire := !e.AudioUntil.IsZero() && !r.settings.Privacy.KeepAudio
+	var digest [sha256.Size]byte
+	if retire {
+		// pcm aliases raw. Fingerprint the WAV before processing it.
+		digest = sha256.Sum256(raw)
+	}
 	r.retryScene(e)
 	if req.OnStage == nil {
 		req.OnStage = func(State) {}
@@ -73,12 +83,18 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	} else {
 		out.Status = store.StatusDone // Error: a clean-up's failure, the text going on as recognised
 		if !out.AudioUntil.IsZero() {
-			if !r.settings.Privacy.KeepAudio {
+			if retire {
 				out.Audio = ""
 			}
 			out.AudioUntil = time.Time{}
 		}
 		r.logf("info", "retry done in %v", time.Duration(out.TotalMS)*time.Millisecond)
+	}
+	if out.Audio == "" {
+		// A move must either see and move the recording before we retire
+		// it, or start after it has gone. Don't lock during recognition.
+		unlock := cfg.History.LockAudioChange()
+		defer unlock()
 	}
 	if perr := r.putHistory(out); perr != nil {
 		out.Audio, out.AudioUntil = e.Audio, e.AudioUntil
@@ -86,10 +102,46 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 			err = perr
 		}
 	} else if out.Audio == "" {
-		// Only retire the temporary recording after history has its result.
-		_ = os.Remove(path)
+		// History now has the result. Look up the recording again: a move
+		// during recognition may have copied it into a new folder.
+		if cause := removeRetryRecording(cfg.History.AudioPath(e.Audio), before, digest); cause != nil && !errors.Is(cause, os.ErrNotExist) {
+			err = fmt.Errorf("removing the temporary recording after retry: %w", cause)
+			r.logf("warning", "%v", err)
+		}
 	}
 	return out, err
+}
+
+// A move makes a new inode, but never changes the recording's bytes.
+// Don't delete an unrelated file that happens to have the same name.
+func removeRetryRecording(path string, before os.FileInfo, digest [sha256.Size]byte) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		return errors.New("the recording is not a regular file")
+	}
+	if before != nil && os.SameFile(before, fi) && before.Size() == fi.Size() && before.ModTime().Equal(fi.ModTime()) {
+		return os.Remove(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	now, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(fi, now) || !bytes.Equal(h.Sum(nil), digest[:]) {
+		return errors.New("the recording was replaced")
+	}
+	return os.Remove(path)
 }
 
 // retryScene decides a retry's app enhancement group from what its entry

@@ -73,6 +73,8 @@ func CheckTarget(from, to string) error {
 // be deleted stays (a file left over, never an entry without its
 // recording). progress gets the recordings done and their number.
 func Move(ctx context.Context, hs store.History, to string, commit func() error, progress func(done, total int)) (MoveResult, error) {
+	unlock := hs.LockAudioChange()
+	defer unlock()
 	var res MoveResult
 	from, def := hs.AudioDir(), hs.DefaultAudioDir()
 	if err := CheckTarget(from, to); err != nil {
@@ -97,16 +99,28 @@ func Move(ctx context.Context, hs store.History, to string, commit func() error,
 	// place copies a recording from src into to.
 	place := func(name, src string, source fs.FileInfo) error {
 		dst := filepath.Join(to, name)
-		if fi, err := os.Stat(dst); err == nil {
-			// A fallback or late recording may already be at its destination.
-			// Never queue the destination itself for deletion, even via an alias.
-			if fi.Mode().IsRegular() && os.SameFile(source, fi) {
+		// A symlink to the original would break when we delete it.
+		if fi, err := os.Lstat(dst); err == nil {
+			if !fi.Mode().IsRegular() || (!os.SameFile(source, fi) && !sameFile(src, dst)) {
+				return fmt.Errorf("%s holds another %s already", to, name)
+			}
+			// Same name in the same directory (including directory aliases):
+			// the fallback or late recording is already at its destination.
+			// A hard link in another directory still needs its old name removed.
+			fromDir, err := os.Stat(filepath.Dir(src))
+			if err != nil {
+				return err
+			}
+			toDir, err := os.Stat(to)
+			if err != nil {
+				return err
+			}
+			if os.SameFile(fromDir, toDir) {
 				done[name] = true
 				return nil
 			}
-			if !fi.Mode().IsRegular() || !sameFile(src, dst) {
-				return fmt.Errorf("%s holds another %s already", to, name)
-			}
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
 		} else {
 			tmp := dst + ".part"
 			if _, err := copyFile(src, tmp); err != nil {

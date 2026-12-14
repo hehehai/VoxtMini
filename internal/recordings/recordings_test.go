@@ -304,3 +304,62 @@ func TestSameRecordingAcrossChunks(t *testing.T) {
 		}
 	}
 }
+
+// A hard link is a second directory entry. The old one should disappear
+// on commit, so a later history deletion removes the last copy.
+func TestMoveHardLink(t *testing.T) {
+	h := openHistory(t, 2)
+	old, to := t.TempDir(), t.TempDir()
+	src, dst := filepath.Join(old, "e0.wav"), filepath.Join(to, "e0.wav")
+	if err := os.Rename(h.AudioPath("e0.wav"), src); err != nil {
+		t.Fatal(err)
+	}
+	h.SetAudioDir(old)
+	if err := os.Link(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Move(ctx, h, to, func() error { h.SetAudioDir(to); return nil }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("old link remains after move: %v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "RIFF e0" {
+		t.Fatalf("destination: %q, %v", got, err)
+	}
+	if err := h.Delete(ctx, "e0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Errorf("destination remains after delete: %v", err)
+	}
+}
+
+func TestMoveDirectoryAlias(t *testing.T) {
+	h := openHistory(t, 2)
+	to := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(h.AudioDir(), to); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Move(ctx, h, to, func() error { h.SetAudioDir(to); return nil }, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(to, "e0.wav")); err != nil || string(got) != "RIFF e0" {
+		t.Fatalf("destination: %q, %v", got, err)
+	}
+}
+
+func TestMoveRejectsDestinationSymlink(t *testing.T) {
+	h := openHistory(t, 2)
+	from, to := h.AudioDir(), t.TempDir()
+	dst := filepath.Join(to, "e0.wav")
+	if err := os.Symlink(h.AudioPath("e0.wav"), dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Move(ctx, h, to, func() error { h.SetAudioDir(to); return nil }, nil); err == nil || h.AudioDir() != from {
+		t.Fatalf("accepted a link to the old recording: %v", err)
+	}
+	if got, err := os.ReadFile(dst); err != nil || string(got) != "RIFF e0" {
+		t.Fatalf("broken link: %q, %v", got, err)
+	}
+}
