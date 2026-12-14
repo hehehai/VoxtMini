@@ -35,6 +35,11 @@ convolution (including the last chunk's padding, see upstream #4589), output
 projection, prompt and decoder are unchanged. No KV sharing,
 token guesses, precision changes or new MLX build.
 
+After positional encoding, reshape the contiguous rows into one batch of
+full windows and at most one shorter tail. Only the last chunk can have
+unused padding. Keep Swift's credited window length separate from the
+number of rows actually retained, even for nonstandard chunk sizes.
+
 For the handoff (inspired by upstream [#4589](https://github.com/sgl-project/sglang-omni/pull/4589)),
 `transcription_session.updated` advertises an optional opaque `realtime_session`.
 The Go client keeps the socket open during an eligible uncut Final and sends
@@ -54,7 +59,8 @@ replaced or released, independently of MLX's free-buffer cache limit.
 On an Apple Silicon Mac, build with `scripts/build_runtime.sh "$out"` and
 run `"$out/bin/qwen3_asr_transcribe" --model-path "$model" --check-window-cache`
 for each shipped Qwen3-ASR checkpoint. It checks hits and misses across
-synthetic mel prefixes and compares every output byte with a fresh encode.
+synthetic mel prefixes, checks row and batch sizes at chunk and window
+boundaries and compares every output byte with a fresh encode.
 Also replay the same 20 s recording over `/v1/realtime` before and after,
 waiting for each preview at the same cuts across 8 and 16 s; compare text
 including the final segment. A free-running stream may refresh at different

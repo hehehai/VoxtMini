@@ -25,7 +25,7 @@ void CheckWindowCache(const qwen3_asr::Qwen3ASR &model) {
   using qwen3_asr::AudioLayout;
   using qwen3_asr::kMelBinCount;
   qwen3_asr::AudioWindowCache windows;
-  const auto check = [&](int frames, bool changed, bool expect_hit,
+  const auto check = [&](int frames, int rows, bool changed, bool expect_hit,
                          AudioLayout layout = AudioLayout::kReference) {
     std::vector<float> features(kMelBinCount * frames);
     for (int bin = 0; bin < kMelBinCount; ++bin) {
@@ -52,22 +52,35 @@ void CheckWindowCache(const qwen3_asr::Qwen3ASR &model) {
               << Ms(mid - start).count() << "ms, fresh "
               << Ms(end - mid).count() << "ms" << std::endl;
     if (hit != expect_hit || windows.has_value() != (frames >= 800) ||
-        actual.dtype() != fresh.dtype() ||
+        actual.shape(0) != rows || actual.dtype() != fresh.dtype() ||
+        (windows && (windows->input.shape(0) != rows / 104 ||
+                     windows->input.shape(1) != 104)) ||
         !mx::array_equal(mx::view(actual, mx::uint8), mx::view(fresh, mx::uint8))
              .item<bool>()) {
       throw std::runtime_error("encoder window cache parity failed");
     }
   };
-  check(799, false, false);
-  check(825, false, false);
-  check(875, false, true);
-  check(885, true, false);
-  check(1625, true, false);
-  check(1675, true, true);
+  // A lone chunk is not padded to 100 frames. Swift credits seven
+  // rows for 25 frames, but can only keep them in a padded chunk.
+  check(25, 4, false, false, AudioLayout::kVoxtSwift);
+  check(100, 13, false, false);
+  check(125, 20, false, false, AudioLayout::kVoxtSwift);
+  check(799, 104, false, false);
+  check(800, 104, false, false);
+  check(801, 105, false, true);
+  check(825, 108, false, true);
+  check(875, 114, false, true);
+  check(885, 115, true, false);
+  // The padded final chunk already fills a second attention window.
+  check(1599, 208, true, false);
+  check(1600, 208, true, false);
+  check(1601, 209, true, true);
+  check(1625, 212, true, true);
+  check(1675, 218, true, true);
   // The app uses the reference layout for previews and voxt_swift for
   // the independent Final. A changed prefix must still force a miss.
-  check(1701, true, true, AudioLayout::kVoxtSwift);
-  check(1701, false, false, AudioLayout::kVoxtSwift);
+  check(1701, 222, true, true, AudioLayout::kVoxtSwift);
+  check(1701, 222, false, false, AudioLayout::kVoxtSwift);
 }
 
 } // namespace
