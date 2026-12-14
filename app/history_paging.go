@@ -34,12 +34,14 @@ func (a *app) searchHistory() {
 	h.cancel = ui.Current().After(historySearchDelay, a.historyShown)
 }
 
-// A refresh replaces the prefix the user already loaded. A different
-// filter always starts with one page, at the top.
+// A refresh replaces the prefix the user already loaded. A new filter or
+// a jump from Home starts at the top, keeping the open panel until we
+// know whether the entry is still among the newest matches.
 func (a *app) loadHistory() {
 	h := &a.hist
 	q := store.HistoryQuery{Kind: h.kind(), Search: a.histSearch()}
-	if q != h.filter {
+	if q != h.filter || !h.read {
+		h.anchor = h.selected()
 		h.filter, h.next, h.keyRow = q, "", ""
 		delete(a.scrolls, "page/hist-list")
 		h.list, h.read = nil, false
@@ -108,15 +110,13 @@ func (a *app) readHistory(offset, n int) {
 				a.readHistory(0, offset+n)
 				return
 			}
-			next := ""
+			old := h.selected()
+			h.err, h.next, h.anchor = "", "", nil
 			if len(rows) > n {
-				// An insert may have pushed the open row beyond this prefix.
-				// Keep its panel intact until we reach its position in store order.
-				if offset == 0 && h.selectedBeyond(&rows[n]) {
-					a.readHistory(0, n+historyPageSize)
-					return
+				if selectedBeyond(old, &rows[n]) {
+					h.anchor = old
 				}
-				next = rows[n].ID
+				h.next = rows[n].ID
 				rows = rows[:n]
 			}
 			if offset == 0 {
@@ -124,8 +124,12 @@ func (a *app) readHistory(offset, n int) {
 			} else {
 				h.list = append(h.list, rows...)
 			}
-			h.err, h.next = "", next
-			if h.selected() == nil {
+			if h.entry(h.sel) != nil {
+				h.anchor = nil
+			} else if h.anchor != nil {
+				// Extend only as far as the selection, without rereading the prefix.
+				a.readHistory(len(h.list), historyPageSize)
+			} else {
 				h.sel = ""
 			}
 		})
@@ -151,7 +155,6 @@ func (h *historyView) continues(rows []store.Entry) bool {
 }
 
 // The store orders newest first, breaking ties by descending ID.
-func (h *historyView) selectedBeyond(next *store.Entry) bool {
-	old := h.selected()
+func selectedBeyond(old, next *store.Entry) bool {
 	return old != nil && (old.CreatedAt.Before(next.CreatedAt) || old.CreatedAt.Equal(next.CreatedAt) && old.ID <= next.ID)
 }

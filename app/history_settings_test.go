@@ -422,3 +422,55 @@ func TestHistorySettingsLateReads(t *testing.T) {
 		t.Fatalf("new recording not counted: %q", tt.Texts())
 	}
 }
+
+func TestHistoryCleanupDoneDuringCount(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	seedAged(t, a, 10)
+	openHistSettings(t, a, tt)
+	deferCount := func(days int) func() {
+		t.Helper()
+		var reply func()
+		a.postQueue = func(fn func()) { reply = fn }
+		a.askCleanup(settings.History{KeepDays: days})
+		a.postQueue = nil
+		click(t, tt, "Done")
+		if a.histSet.open {
+			t.Fatal("Done did not close the dialog")
+		}
+		return reply
+	}
+	deferCount(30)() // deletes nothing: Done must not discard the choice
+	if a.settings.Get().History.KeepDays != 30 || a.prefs.History.KeepDays != 30 {
+		t.Fatal("lost a safe choice on Done")
+	}
+	click(t, tt, "History settings")
+	deferCount(7)() // would delete a recording: Done is not consent
+	frames(tt)
+	if a.histSet.pruneAsk || a.settings.Get().History.KeepDays != 30 || len(entryIDs(t, a)) != 1 {
+		t.Fatal("late count asked or saved a destructive change")
+	}
+	click(t, tt, "History settings")
+	stale := deferCount(180)
+	click(t, tt, "History settings")
+	click(t, tt, "Clean up the history")
+	stale()
+	if h := a.settings.Get().History; !h.CleanupOff || h.KeepDays != 30 {
+		t.Fatalf("late count replaced a newer choice: %+v", h)
+	}
+}
+
+func TestHistoryCleanupEscapeDuringCount(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	openHistSettings(t, a, tt)
+	var reply func()
+	a.postQueue = func(fn func()) { reply = fn }
+	a.askCleanup(settings.History{KeepDays: 7})
+	a.postQueue = nil
+	tt.Key(0, ui.KeyEscape)
+	frames(tt)
+	reply()
+	frames(tt)
+	if a.histSet.open || a.settings.Get().History.KeepDays != 0 {
+		t.Fatal("a dismissed choice should not be saved")
+	}
+}

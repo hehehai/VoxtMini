@@ -220,3 +220,84 @@ func TestHistoryPagingLeaveBeforeBuild(t *testing.T) {
 		t.Fatal("did not load history on return")
 	}
 }
+
+func TestHistoryPagingJumpFromHome(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	hs := a.lib.store.History()
+	now := time.Now()
+	// Only successful results make it into Home, but History pages all entries.
+	for i := 1; i <= historyLimit+1; i++ {
+		e := store.Entry{ID: fmt.Sprintf("JUMP%04d", i), Kind: store.KindTranscribe, CreatedAt: now.Add(-time.Duration(i) * time.Second), Status: store.StatusFailed}
+		if i == historyPageSize+1 || i >= historyLimit {
+			e.Status, e.Result = store.StatusDone, "Result "+e.ID
+		}
+		if err := hs.Put(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home, err := readHome(t.Context(), hs, now, true)
+	if err != nil || len(home.recent) != 3 {
+		t.Fatalf("recent results: %+v, %v", home, err)
+	}
+	h := &a.hist
+	for _, i := range []int{1, 2, 0} {
+		a.navigate("/home")
+		e := home.recent[i]
+		a.openHistoryEntry(e)
+		frames(tt)
+		if i == 2 {
+			if h.selected() != nil || h.sel != "" || len(h.list) != historyLimit {
+				t.Fatalf("kept an entry outside the cap: %q, %d rows", h.sel, len(h.list))
+			}
+			continue
+		}
+		if h.sel != e.ID || h.entry(e.ID) == nil || !has(tt, "Entry details") {
+			t.Fatalf("did not open %q: selection %q, %d rows", e.ID, h.sel, len(h.list))
+		}
+		if i == 0 && (len(h.list) != 2*historyPageSize || h.next == "") {
+			t.Fatalf("loaded %d rows instead of stopping on the second page", len(h.list))
+		}
+	}
+}
+
+func TestHistoryPagingSearchKeepsPanel(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	seedHistory(t, a)
+	seedHistoryRows(t, a, historyPageSize)
+	h := &a.hist
+	r := &fakeRec{}
+	h.play.open = func(string) (recPlayer, error) { return r, nil }
+	h.query = "Thursday"
+	a.navigate("/history")
+	click(t, tt, "Let's move the design review to Thursday afternoon.")
+	click(t, tt, "Play")
+	h.ask.input = "My draft"
+	checkPanel := func() {
+		t.Helper()
+		a.bump() // unrelated redraw while a read is still outstanding
+		frames(tt)
+		if !has(tt, "Entry details") || h.sel != histInserted || !r.playing || h.ask.input != "My draft" {
+			t.Fatalf("selection %q, playing %v, draft %q", h.sel, r.playing, h.ask.input)
+		}
+	}
+	// Clearing the search moves the entry to page two. Hold each reply in turn.
+	var reply func()
+	a.postQueue = func(fn func()) { reply = fn }
+	h.query = ""
+	a.loadHistory()
+	checkPanel()
+	reply()
+	checkPanel()
+	a.postQueue = nil
+	reply()
+	checkPanel()
+	if h.entry(histInserted) == nil {
+		t.Fatal("did not load the selected entry")
+	}
+	h.query = "Anna"
+	a.loadHistory()
+	frames(tt)
+	if h.sel != "" || !r.closed || h.ask.input != "" {
+		t.Fatal("kept panel after filtering out the selection")
+	}
+}

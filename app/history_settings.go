@@ -34,9 +34,10 @@ type histSettingsState struct {
 	exportSel         string
 	// The question before a clean-up setting deletes entries: open, how
 	// many, the setting.
-	pruneAsk bool
-	pruneN   int
-	pruneTo  *settings.History
+	pruneAsk  bool
+	pruneN    int
+	pruneTo   *settings.History
+	pruneDone bool // Done while counting: save only if nothing would be deleted
 	// The question before deleting every recording.
 	delAudioAsk bool
 	usage       *recordingUsage // nil to measure again
@@ -120,12 +121,24 @@ func (a *app) historySettingsDialog() {
 	}
 	a.syncHistForm()
 	openSig := bindSig(a, &hs.open)
+	ui.Effect(func() {
+		if !openSig.Get() && hs.open { // Escape, backdrop or ×, not Done
+			hs.open = false
+			a.bump()
+		}
+	})
 	dialogFrame("hist-set", openSig, i18n.T("History settings"), "", 560, func() {
 		a.histRecordingsSection()
 		a.histCleanupSection()
 	}, func() {
 		ui.Spacer()
-		primaryButton(i18n.T("Done")).Key("hist-set-done").OnClick(a.dismissDialog(&hs.open))
+		dismiss := a.dismissDialog(&hs.open)
+		primaryButton(i18n.T("Done")).Key("hist-set-done").OnClick(func() {
+			if hs.formFor == "asking" && !hs.pruneAsk {
+				hs.pruneDone = true
+			}
+			dismiss()
+		})
 	})
 	a.histSetQuestions()
 }

@@ -344,11 +344,12 @@ func (a *app) homeRecentList() {
 // details open.
 func (a *app) openHistoryEntry(e store.Entry) {
 	h := &a.hist
-	if i := slices.Index(store.Kinds, e.Kind); i >= 0 && h.tab != i {
-		h.tab, h.read = i, false
+	if i := slices.Index(store.Kinds, e.Kind); i >= 0 {
+		h.tab = i
 	}
-	h.query = ""
-	h.sel = e.ID
+	h.stopRead()
+	h.query, h.read = "", false
+	h.sel, h.anchor = e.ID, &e
 	a.navigate("/history")
 }
 

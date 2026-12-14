@@ -102,14 +102,24 @@ func (a *app) pruneHistory() {
 // delete entries now (the dialog's question shows their number).
 func (a *app) askCleanup(next settings.History) {
 	hs := &a.histSet
-	hs.formFor, hs.pruneTo = "asking", &next
+	hs.formFor, hs.pruneTo, hs.pruneDone = "asking", &next, false
 	rt := retention(next, time.Now())
 	h := a.lib.store.History()
 	a.async(func() {
 		n, err := h.CountPrune(context.Background(), rt)
 		a.dispatch(func() {
-			if !hs.open || hs.formFor != "asking" || hs.pruneTo != &next {
-				return // the dialog closed or the user made another choice
+			if hs.pruneTo != &next {
+				return // a newer choice superseded this one
+			}
+			if hs.pruneDone {
+				hs.pruneTo, hs.pruneDone = nil, false
+				if err == nil && n == 0 {
+					a.saveCleanup(next)
+				}
+				return // never show a late confirmation, even after reopening
+			}
+			if !hs.open || hs.formFor != "asking" {
+				return
 			}
 			if err != nil {
 				a.toast(i18n.T("Could not read the history: %v", err))
@@ -127,10 +137,10 @@ func (a *app) askCleanup(next settings.History) {
 
 // saveCleanup saves the clean-up's part of h (the folder stays).
 func (a *app) saveCleanup(h settings.History) {
+	a.histSet.formFor, a.histSet.pruneTo, a.histSet.pruneDone = "", nil, false
 	a.updateSettings(func(s *settings.Settings) {
 		s.History.CleanupOff, s.History.KeepDays, s.History.KeepCount = h.CleanupOff, h.KeepDays, h.KeepCount
 	})
-	a.histSet.formFor = ""
 }
 
 // applyAudioDir makes the saved recordings folder the store's, or, when

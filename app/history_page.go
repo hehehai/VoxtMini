@@ -57,6 +57,7 @@ type historyView struct {
 	stale  bool               // an entry changed while the page was not shown
 	err    string             // the last read's error
 	sel    string             // the entry in the details panel
+	anchor *store.Entry       // its snapshot while we page to it in a new list
 	keyRow string             // keyboard target for the history list
 	// The Delete dialog: open, and the entry it deletes.
 	delAsk bool
@@ -75,7 +76,12 @@ func (h *historyView) kind() store.Kind {
 }
 
 // selected is the entry in the details panel, nil for none.
-func (h *historyView) selected() *store.Entry { return h.entry(h.sel) }
+func (h *historyView) selected() *store.Entry {
+	if h.anchor != nil && h.anchor.ID == h.sel {
+		return h.anchor
+	}
+	return h.entry(h.sel)
+}
 
 func (h *historyView) entry(id string) *store.Entry {
 	if id == "" {
