@@ -15,7 +15,7 @@ type capResult struct {
 	err error
 }
 
-func (r *run) startCapture(ctx context.Context, cancel context.CancelCauseFunc) <-chan capResult {
+func (r *run) startCapture(ctx context.Context, cancel context.CancelFunc) <-chan capResult {
 	cfg := r.m.cfg
 	capDone := make(chan capResult, 1)
 	if ec := r.settings.Features.EndCommand; ec.On {
@@ -33,7 +33,7 @@ func (r *run) startCapture(ctx context.Context, cancel context.CancelCauseFunc) 
 	return capDone
 }
 
-func (r *run) capture(ctx context.Context, cancel context.CancelCauseFunc) capResult {
+func (r *run) capture(ctx context.Context, cancel context.CancelFunc) capResult {
 	cfg := r.m.cfg
 	devices := r.settings.Audio.Devices
 	if r.req.DeviceOverride != nil {
@@ -49,16 +49,49 @@ func (r *run) capture(ctx context.Context, cancel context.CancelCauseFunc) capRe
 		}
 	}
 	params := proto.CaptureParams{Devices: devices, SampleRate: asr.SampleRate, MaxSeconds: cfg.MaxRecording.Seconds()}
-	res, err := cfg.Audio.Record(ctx, r.id, params, func(ev AudioEvent) { r.onAudio(ev, cancel) })
-	if cause, ok := context.Cause(ctx).(*proto.Error); ok {
-		err = cause // an override in fail mode fell back to another device
+	// Record delivers events in order before returning. Keep a rejection
+	// here, not in context.Cause: StopGrace may have cancelled first.
+	strict := r.req.DeviceOverride.FailMode()
+	var rejected error
+	res, err := cfg.Audio.Record(ctx, r.id, params, func(ev AudioEvent) {
+		if rejected != nil {
+			return
+		}
+		if strict {
+			if st := ev.Started; st != nil && st.FellBack {
+				rejected = r.rejectDevice(st)
+				cancel()
+				return
+			}
+			if ev.PCM != nil && !r.micOn.Load() {
+				return // no audio until capture.started confirms the input
+			}
+		}
+		r.onAudio(ev)
+	})
+	if rejected != nil {
+		err = rejected
 	}
 	return capResult{res, err}
 }
 
+func (r *run) rejectDevice(st *proto.CaptureStartedParams) error {
+	r.m.update(r, func(s *Snapshot) {
+		s.DeviceID, s.Device, s.FellBack = st.Device, st.DeviceName, st.FellBack
+	})
+	reason := st.FallbackReason
+	if reason == "" {
+		reason = "fell back to another microphone"
+	}
+	return &proto.Error{
+		Code:    proto.CodeDeviceUnavailable,
+		Message: fmt.Sprintf("microphone %q unavailable: %s", r.req.DeviceOverride.Query, reason),
+	}
+}
+
 // onAudio handles the recording's events (on the helper's reader
 // goroutine: it must not block).
-func (r *run) onAudio(ev AudioEvent, cancel context.CancelCauseFunc) {
+func (r *run) onAudio(ev AudioEvent) {
 	switch {
 	case ev.PCM != nil:
 		r.pcm.append(ev.PCM.Data)
@@ -67,21 +100,6 @@ func (r *run) onAudio(ev AudioEvent, cancel context.CancelCauseFunc) {
 		}
 	case ev.Started != nil:
 		st, at := ev.Started, r.now()
-		if r.req.DeviceOverride != nil && r.req.DeviceOverride.FailMode() && st.FellBack {
-			reason := st.FallbackReason
-			if reason == "" {
-				reason = "fell back to another microphone"
-			}
-			err := &proto.Error{
-				Code:    proto.CodeDeviceUnavailable,
-				Message: fmt.Sprintf("microphone %q unavailable: %s", r.req.DeviceOverride.Query, reason),
-			}
-			r.m.update(r, func(s *Snapshot) {
-				s.DeviceID, s.Device, s.FellBack = st.Device, st.DeviceName, st.FellBack
-			})
-			cancel(err)
-			return
-		}
 		r.m.update(r, func(s *Snapshot) {
 			s.HeardAt, s.DeviceID, s.Device, s.FellBack = at, st.Device, st.DeviceName, st.FellBack
 			if s.Waiting != WaitModel {

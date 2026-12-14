@@ -38,8 +38,8 @@ func (r *run) listen() (string, bool) {
 	cfg := r.m.cfg
 	// The recording, at once: the user is speaking already.
 	r.heardCh = make(chan struct{})
-	capCtx, capCancel := context.WithCancelCause(r.ctx)
-	defer capCancel(nil)
+	capCtx, capCancel := context.WithCancel(r.ctx)
+	defer capCancel()
 	capDone := r.startCapture(capCtx, capCancel)
 	micNote, micLimit := r.micTimers()
 	heard, stop := r.heardCh, r.stop
@@ -84,7 +84,7 @@ func (r *run) listen() (string, bool) {
 		case <-micLimit:
 			micLimit = nil
 			if !r.micOn.Load() {
-				capCancel(nil)
+				capCancel()
 				r.endFailed(r.micProblem(false), nil)
 				return "", false
 			}
@@ -141,7 +141,7 @@ func (r *run) listen() (string, bool) {
 			stopTimer = r.stopCapture()
 		case <-stopTimer:
 			r.logf("warning", "the recording did not end %v after Stop: discarding the capture job", cfg.StopGrace)
-			capCancel(nil)
+			capCancel()
 		case c := <-capDone:
 			if !r.recorded(c, stop == nil, stream) {
 				return "", false
