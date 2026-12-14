@@ -3,6 +3,7 @@ package session
 // An opt-in, headless local-ASR probe. Replay a bundled synthetic clip
 // at microphone pace; no microphone, LLM, clipboard, UI or history writes.
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -73,6 +74,40 @@ func latencyClip(t *testing.T, long bool) eval.Clip {
 	return clip
 }
 
+func latencyTail(pcm []byte, raw string) ([]byte, error) {
+	if raw == "" {
+		return pcm, nil
+	}
+	ms, err := strconv.ParseUint(raw, 10, 16)
+	if err != nil || ms < 1 || ms > 1000 {
+		return nil, fmt.Errorf("VOXTMINI_EVAL_TAIL_MS must be an integer from 1 to 1000, got %q", raw)
+	}
+	out := make([]byte, len(pcm)+int(ms)*asr.BytesPerSecond/1000)
+	copy(out, pcm)
+	return out, nil
+}
+
+func TestLatencyTail(t *testing.T) {
+	for _, raw := range []string{"0", "-1", "1001", "1.5", "100ms", "65537"} {
+		if _, err := latencyTail(nil, raw); err == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	for _, tc := range []struct {
+		raw string
+		ms  int
+	}{{"", 0}, {"1", 1}, {"137", 137}, {"1000", 1000}} {
+		// Spare capacity must not be used for the silence.
+		source := bytes.Repeat([]byte{42}, 4+asr.BytesPerSecond)
+		before := bytes.Clone(source)
+		got, err := latencyTail(source[:4], tc.raw)
+		want := append(before[:4:4], make([]byte, tc.ms*32)...)
+		if err != nil || !bytes.Equal(got, want) || !bytes.Equal(source, before) {
+			t.Errorf("%q: got %d bytes, %v; want intact input plus %d ms of silence", tc.raw, len(got), err, tc.ms)
+		}
+	}
+}
+
 func TestLocalPreviewLatency(t *testing.T) {
 	fast, whisper := os.Getenv("VOXTMINI_EVAL_ASR_FAST_DIR"), os.Getenv("VOXTMINI_EVAL_WHISPER_DIR")
 	if fast == "" && whisper == "" {
@@ -83,6 +118,10 @@ func TestLocalPreviewLatency(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip := latencyClip(t, os.Getenv("VOXTMINI_EVAL_LATENCY_21S") == "1")
+	clip.PCM, err = latencyTail(clip.PCM, os.Getenv("VOXTMINI_EVAL_TAIL_MS"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if fast != "" {
 		t.Run(omni.ASRFast, func(t *testing.T) { replayLatency(t, bin, omni.ASRFast, fast, clip) })
 	}

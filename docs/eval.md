@@ -23,6 +23,13 @@ same input. It needs `bin/whisper_server` and one model folder containing both
 the supported FP16 MLX checkpoint and the OpenAI tokenizer files. A 4-bit
 Whisper snapshot is not compatible with the pinned Whisper server.
 
+To exercise Stop during or just after a Qwen preview, vary the trailing
+silence with `VOXTMINI_EVAL_TAIL_MS=150` (whole milliseconds, 1–1000).
+This adds exactly that much silence after the full clip (after padding to
+21 s in long mode), without cutting speech. Leave it unset for the original input.
+The last frame can be short: `audio` stays exact, but the scheduled Stop
+rounds the total duration up to a 100 ms tick.
+
 - From session start: `first-audio` (the synthetic first tick), `resolve`
   (the test resolver starts warming the model), `ready` (the runtime's model
   loaded notification, or `warm` if already loaded), `open` (realtime session
