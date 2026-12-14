@@ -200,3 +200,23 @@ func TestHistoryPagingError(t *testing.T) {
 		t.Fatal("retry failed")
 	}
 }
+
+func TestHistoryPagingLeaveBeforeBuild(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	seedHistory(t, a)
+	var pending func()
+	a.postQueue = func(fn func()) { pending = fn }
+	a.navigate("/history")
+	a.postQueue = nil
+	a.navigate("/logs")
+	pending()
+	frames(tt)
+	if !a.hist.stale || len(a.hist.list) > 0 || a.hist.cancel != nil {
+		t.Fatal("unmounted history accepted a late read")
+	}
+	a.navigate("/history")
+	frames(tt)
+	if !has(tt, "4 entries") {
+		t.Fatal("did not load history on return")
+	}
+}

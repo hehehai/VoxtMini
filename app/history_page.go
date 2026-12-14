@@ -75,12 +75,14 @@ func (h *historyView) kind() store.Kind {
 }
 
 // selected is the entry in the details panel, nil for none.
-func (h *historyView) selected() *store.Entry {
-	if h.sel == "" {
+func (h *historyView) selected() *store.Entry { return h.entry(h.sel) }
+
+func (h *historyView) entry(id string) *store.Entry {
+	if id == "" {
 		return nil
 	}
 	for i := range h.list {
-		if h.list[i].ID == h.sel {
+		if h.list[i].ID == id {
 			return &h.list[i]
 		}
 	}
@@ -98,6 +100,7 @@ func (a *app) refreshHistory() {
 	if a.win == nil && a.uiCtx == nil {
 		return // startup clean-up before the window or menu exists
 	}
+	a.histSet.usage = nil // a session or clean-up may have changed the recordings
 	for _, fn := range a.onHistory {
 		fn()
 	}
@@ -126,7 +129,7 @@ func (a *app) historyPage() {
 		}
 	})
 	// A read that pageShown did not start: the first, or after a change.
-	if !a.winAway && !a.settingsOpen && h.cancel == nil && (!h.read || h.stale) {
+	if h.cancel == nil && (!h.read || h.stale) && a.historyVisible() {
 		a.loadHistory()
 	}
 	pageHeader(i18n.T("History"), func() {
@@ -189,12 +192,11 @@ func (a *app) historyPage() {
 				a.historyList()
 			}
 		})
-		cur := ""
-		if sel != nil {
-			cur = sel.ID
+		if h.play.id != "" && (sel == nil || sel.ID != h.play.id || sel.Audio == "") {
+			a.stopRecording() // the recording can go even if its entry stays
 		}
-		if (h.play.id != "" && h.play.id != cur) || (h.ask.id != "" && h.ask.id != cur) {
-			a.closeEntry() // history_followup.go: its entry is no longer shown
+		if h.ask.id != "" && (sel == nil || sel.ID != h.ask.id) {
+			a.resetFollowUps()
 		}
 		if sel != nil {
 			closePanel := func() {
@@ -275,7 +277,7 @@ func (a *app) historyRow(e store.Entry) {
 		row.Style(s.Background(k.Pressed))
 	}
 	row.OnClick(func() {
-		// The keys act on the row clicked last (historyKeys): the list
+		// The keys act on the row clicked last (entryKeys): the list
 		// takes the keyboard as a click in it does on the Mac, the row
 		// itself without Full Keyboard Access. The row does not take it
 		// itself (Focus): that showed a focus ring and scrolled it into
@@ -323,44 +325,4 @@ func entryMarks(e store.Entry) {
 	case "copy":
 		tagChip(i18n.T("Copied")).Tooltip(i18n.T("Copied from the answer card"))
 	}
-}
-
-// historyKeys gives the list ⌘C and ⌫ for the row clicked last (keyRow),
-// as a focused row takes them (entryMenu): a click on a row focuses the
-// list, the row itself only under Full Keyboard Access.
-func (a *app) historyKeys(l ui.Element) {
-	h := &a.hist
-	entry := func() (store.Entry, bool) {
-		for _, e := range h.list {
-			if e.ID == h.keyRow {
-				return e, true
-			}
-		}
-		return store.Entry{}, false
-	}
-	l.ObserveInput(func(ev ui.InputEvent) {
-		if ev.Kind != ui.InputCommand || ev.Text != "copy" {
-			return
-		}
-		if e, ok := entry(); ok && entryCopyText(e) != "" {
-			a.copyEntry(entryCopyText(e))
-		}
-	})
-	l.OnKey(func(k ui.KeyEvent) bool {
-		e, ok := entry()
-		if !ok {
-			return false
-		}
-		switch {
-		case k.Mods == ui.Cmd && k.Key == ui.KeyC:
-			if text := entryCopyText(e); text != "" {
-				a.copyEntry(text)
-				return true
-			}
-		case k.Mods == 0 && (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete):
-			a.askDeleteEntry(e.ID)
-			return true
-		}
-		return false
-	})
 }

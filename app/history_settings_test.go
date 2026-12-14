@@ -314,9 +314,15 @@ func TestHistoryRecordingsFolder(t *testing.T) {
 	if !hasPrefix(tt, ext+" is not available") {
 		t.Errorf("no notice: %q", firstTexts(tt))
 	}
-	// It comes back: opening the dialog finds it.
+	// It comes back: opening the dialog finds it. A check from before
+	// the drive returned must not switch the store back to the default.
+	var late func()
+	b.postQueue = func(fn func()) { late = fn }
+	b.applyAudioDir()
+	b.postQueue = nil
 	os.Rename(ext+"-away", ext)
 	click(t, tt, "History settings")
+	late()
 	if b.lib.store.History().AudioDir() != ext || b.histSet.audioMissing != "" {
 		t.Errorf("back: %s %q", b.lib.store.History().AudioDir(), b.histSet.audioMissing)
 	}
@@ -389,4 +395,30 @@ func historySettingsShots(a *app, save func(string)) {
 	hs.pruneAsk, hs.pruneN = true, 12
 	save("history-settings-ask")
 	hs.pruneAsk, hs.open, hs.formFor = false, false, ""
+}
+
+func TestHistorySettingsLateReads(t *testing.T) {
+	a, _, tt := newTestApp(t)
+	seedAged(t, a, 1, 10)
+	openHistSettings(t, a, tt)
+	var queue []func()
+	a.postQueue = func(fn func()) { queue = append(queue, fn) }
+	a.loadRecordingUsage()
+	a.askCleanup(settings.History{KeepDays: 7})
+	a.postQueue = nil
+	click(t, tt, "Done")
+	seedAged(t, a, 2)
+	click(t, tt, "History settings")
+	rev := a.rev.Peek()
+	for _, fn := range queue {
+		fn()
+	}
+	if a.rev.Peek() != rev || a.histSet.pruneAsk || !has(tt, "3 recordings · 34 B") {
+		t.Fatalf("late measurement or question in reopened dialog: %q", tt.Texts())
+	}
+	seedAged(t, a, 3)
+	a.historyChanged()
+	if !has(tt, "4 recordings · 45 B") {
+		t.Fatalf("new recording not counted: %q", tt.Texts())
+	}
 }

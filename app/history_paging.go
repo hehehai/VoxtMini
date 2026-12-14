@@ -66,7 +66,7 @@ func (a *app) historyList() {
 	}).Key("hist-list").TrackScroll(a.scrollOf("page/hist-list")).Style(s.Grow(1), s.MinHeight(0), s.Gap(px(t, 2)), s.Padding(0, 0, px(t, sp4)))
 	// A click keeps keyboard actions on the list, without a focus ring.
 	l.Focusable().FocusRing(false)
-	a.historyKeys(l)
+	a.entryKeys(l, func() *store.Entry { return h.entry(h.keyRow) })
 }
 
 // Read one row ahead for the header and check that the next offset still
@@ -88,8 +88,16 @@ func (a *app) readHistory(offset, n int) {
 			if seq != h.seq {
 				return
 			}
+			if !a.historyVisible() { // navigation can precede the page's first build
+				a.historyShown()
+				return
+			}
 			if a.uiCtx != nil {
-				a.uiCtx.Post(a.bump)
+				a.uiCtx.Post(func() {
+					if seq == h.seq && a.historyVisible() {
+						a.bump()
+					}
+				})
 			}
 			h.read, h.cancel = true, nil
 			if err != nil {
