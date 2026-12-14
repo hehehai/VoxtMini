@@ -10,7 +10,7 @@ import (
 
 func BenchmarkOpenAIStream(b *testing.B) {
 	body := strings.Repeat("data: {\"choices\":[{\"delta\":{\"content\":\"word\"}}]}\n\n", 500) + "data: [DONE]\n\n"
-	o := NewOpenAI(Preset{}, nil, nil)
+	o := &httpTransport{preset: Preset{Transport: TransportOpenAI}}
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := o.readStream(b.Context(), strings.NewReader(body), func(string) {}, 0); err != nil {
@@ -34,7 +34,7 @@ func BenchmarkThinkFilter(b *testing.B) {
 // Use the real client, stream parser, reasoning filter and deadlines, but
 // feed the transport from memory to exclude server and socket timing.
 type recordedStream struct {
-	*OpenAI
+	*httpTransport
 	body string
 }
 
@@ -47,7 +47,7 @@ func BenchmarkClientStream(b *testing.B) {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {
 			const word = "word"
 			body := strings.Repeat("data: {\"choices\":[{\"delta\":{\"content\":\"word\"}}]}\n\n", n) + "data: [DONE]\n\n"
-			client := Client{Backend: recordedStream{NewOpenAI(Preset{}, nil, nil), body}}
+			client := Client{Backend: recordedStream{&httpTransport{preset: Preset{Transport: TransportOpenAI}}, body}}
 			var got int
 			req := Request{FirstTokenTimeout: time.Second * 5, StallTimeout: time.Second * 5, OnDelta: func(s string) { got += len(s) }}
 			b.ReportAllocs()

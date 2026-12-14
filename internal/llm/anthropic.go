@@ -1,10 +1,6 @@
 package llm
 
-import (
-	"maps"
-	"net/http"
-	"strings"
-)
+import "strings"
 
 // AnthropicVersion is the anthropic-version header sent.
 const AnthropicVersion = "2023-06-01"
@@ -13,39 +9,8 @@ const AnthropicVersion = "2023-06-01"
 // and the request leaves it 0.
 const DefaultMaxTokens = 4096
 
-// Anthropic is the Anthropic Messages API transport
-// (POST {base}/messages, GET {base}/models).
-type Anthropic struct{ httpTransport }
-
-// NewAnthropic returns a backend for p (a resolved preset, base ending in /v1).
-func NewAnthropic(p Preset, client *http.Client, secrets Secrets) *Anthropic {
-	p.Transport, p.JSONMode = TransportAnthropic, JSONPromptMode
-	h := make(map[string]string, len(p.Headers)+1)
-	maps.Copy(h, p.Headers)
-	if h["anthropic-version"] == "" {
-		h["anthropic-version"] = AnthropicVersion
-	}
-	p.Headers = h
-	if p.Auth == "" {
-		p.Auth = AuthXAPIKey
-	}
-	return &Anthropic{httpTransport{preset: p, client: client, secrets: secrets}}
-}
-
 func (a *httpTransport) anthropicBody(req Request) map[string]any {
-	var system []string
-	out := make([]Message, 0, len(req.Messages))
-	for _, m := range req.Messages {
-		if m.Role == System {
-			system = append(system, m.Content)
-			continue
-		}
-		if n := len(out); n > 0 && out[n-1].Role == m.Role {
-			out[n-1].Content += "\n\n" + m.Content // the API wants alternating turns
-			continue
-		}
-		out = append(out, m)
-	}
+	system, out := a.splitMessages(req.Messages)
 	if len(out) == 0 || out[0].Role != User {
 		out = append([]Message{{Role: User, Content: "(continue)"}}, out...)
 	}

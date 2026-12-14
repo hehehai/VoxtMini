@@ -112,6 +112,23 @@ func (t *httpTransport) sendOpenAI(ctx context.Context, req Request) (*http.Resp
 	}
 }
 
+// Responses and Anthropic take system messages separately. Only Anthropic
+// wants alternating turns, including across an intervening system message.
+func (t *httpTransport) splitMessages(msgs []Message) (system []string, turns []Message) {
+	alternating := t.preset.Transport == TransportAnthropic
+	turns = make([]Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Role == System {
+			system = append(system, m.Content)
+		} else if n := len(turns); alternating && n > 0 && turns[n-1].Role == m.Role {
+			turns[n-1].Content += "\n\n" + m.Content
+		} else {
+			turns = append(turns, m)
+		}
+	}
+	return system, turns
+}
+
 func setJSONFormat(b map[string]any, schema *Schema, mode JSONMode, responses bool) {
 	if mode != JSONSchemaMode && mode != JSONObjectMode {
 		return

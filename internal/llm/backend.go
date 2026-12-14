@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 )
@@ -19,30 +20,47 @@ const (
 // NewBackend builds the HTTP backend of a remote service (remote models,
 // docs/remote-models.md): its preset's transport, or the Responses API
 // when cfg.API asks for it, over client (the family's proxy) with the key
-// from secrets. Web search is
-// on when cfg.WebSearch is and the service supports it on that transport
-// (SearchSupported); it then applies to SkillRewrite requests only.
+// from secrets. Only SkillRewrite can use web search, and only when
+// cfg.WebSearch is set and the transport supports it.
 func NewBackend(cfg ProviderConfig, client *http.Client, secrets Secrets) (Backend, error) {
 	p, err := cfg.Resolve()
 	if err != nil {
 		return nil, err
 	}
-	search := cfg.WebSearch && SearchSupported(p, "")
-	switch p.Transport {
-	case TransportOpenAI:
-		b := NewOpenAI(p, client, secrets)
-		b.search = search
-		return b, nil
-	case TransportAnthropic:
-		b := NewAnthropic(p, client, secrets)
-		b.search = search
-		return b, nil
-	case TransportResponses:
-		b := NewResponses(p, client, secrets)
-		b.search = search
-		return b, nil
+	return newHTTPBackend(p, client, secrets, cfg.WebSearch)
+}
+
+// NewBackendWithKey is NewBackend with a single key, scoped to the resolved
+// preset's secret name (including shared names and custom setups).
+func NewBackendWithKey(cfg ProviderConfig, client *http.Client, key string) (Backend, error) {
+	p, err := cfg.Resolve()
+	if err != nil {
+		return nil, err
 	}
-	return nil, newErr(CodeConfig, "provider", p.ID, "field", "transport")
+	return newHTTPBackend(p, client, StaticSecrets{p.SecretName(): key}, cfg.WebSearch)
+}
+
+func newHTTPBackend(p Preset, client *http.Client, secrets Secrets, webSearch bool) (Backend, error) {
+	switch p.Transport {
+	case TransportOpenAI, TransportResponses:
+	case TransportAnthropic:
+		p.JSONMode = JSONPromptMode
+		if p.Auth == "" {
+			p.Auth = AuthXAPIKey
+		}
+		if p.Headers["anthropic-version"] == "" {
+			h := make(map[string]string, len(p.Headers)+1)
+			maps.Copy(h, p.Headers)
+			h["anthropic-version"] = AnthropicVersion
+			p.Headers = h
+		}
+	default:
+		return nil, newErr(CodeConfig, "provider", p.ID, "field", "transport")
+	}
+	return &httpTransport{
+		preset: p, client: client, secrets: secrets,
+		search: webSearch && SearchSupported(p, ""),
+	}, nil
 }
 
 // ModelInfo is one entry of a remote service's model list.

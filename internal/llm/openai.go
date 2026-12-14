@@ -2,20 +2,8 @@ package llm
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 )
-
-// OpenAI is the OpenAI-compatible chat-completions transport
-// (POST {base}/chat/completions, GET {base}/models).
-type OpenAI struct{ httpTransport }
-
-// NewOpenAI returns a backend for p (a resolved preset). client nil means
-// http.DefaultClient; secrets may be nil for keyless local servers.
-func NewOpenAI(p Preset, client *http.Client, secrets Secrets) *OpenAI {
-	p.Transport = TransportOpenAI
-	return &OpenAI{httpTransport{preset: p, client: client, secrets: secrets}}
-}
 
 type oaUsage struct {
 	PromptTokens     int `json:"prompt_tokens"`
