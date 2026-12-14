@@ -26,14 +26,25 @@ clip; Whisper groups clips by language hint before running the tool.
 Adapted the completed-window idea from SGLang-Omni
 [#4182](https://github.com/sgl-project/sglang-omni/pull/4182) (`9e6d95f96`).
 Keep just one batch of full attention windows per live segment, for its
-refreshes and its WebSocket final. A job reuses the encoder layers' output
+refreshes, its WebSocket final or an eligible HTTP Final. A job reuses the encoder layers' output
 only for the same shape, dtype and byte-identical input **after** convolution
 and positional encoding. This catches changed mel floors, reflected tails
 and rounding. A new batch size means a miss, not a partial re-encode: that
 would change matrix shapes and could change greedy results. The full
 convolution (including the last chunk's padding, see upstream #4589), output
-projection, prompt, decoder and HTTP Final are unchanged. No KV sharing,
+projection, prompt and decoder are unchanged. No KV sharing,
 token guesses, precision changes or new MLX build.
+
+For the handoff (inspired by upstream [#4589](https://github.com/sgl-project/sglang-omni/pull/4589)),
+`transcription_session.updated` advertises an optional opaque `realtime_session`.
+The Go client keeps the socket open during an eligible uncut Final and sends
+that identifier once, alongside the complete WAV. It does not wait for more
+preview audio. The server holds just a weak reference to the latest socket;
+only a matching live first segment can hand off its windows. The handoff
+cancels preview work, not the HTTP request. Only the serial model worker
+uses the arrays. A cancelled refresh leaves the last completed batch intact.
+A missing, displaced or stale session, changed input, or a different batch
+shape takes the ordinary full decode. No text, token, or prompt is reused.
 
 This trades a GPU comparison and synchronization for skipping encoder
 layers. It won't help clips under 8 s or repeatedly changing inputs. One

@@ -69,8 +69,11 @@ File-only ASR, Retry, model processes, and an I/O backlog are separate costs.
 
 For the native encoder, follow [the window cache check](../sglang_omni_mlx/native/LOCAL_CHANGES.md#qwen3-asr-realtime-encoder-reuse).
 Measure replay separately: encoding a hit is not a measurement of the
-whole preview or Stop latency. In particular, the HTTP Final does not
-reuse this cache.
+whole preview or Stop latency. For a continuous Qwen3 recording of at least 8 seconds, the HTTP Final
+can reuse a matching complete encoder batch, never the live transcript.
+Measure `after-end` with the 21-second option and a shorter negative control.
+Compare both socket and server versions together; an old peer takes the
+normal full-decode path.
 
 ## The eval set
 

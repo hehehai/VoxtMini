@@ -25,7 +25,8 @@ void CheckWindowCache(const qwen3_asr::Qwen3ASR &model) {
   using qwen3_asr::AudioLayout;
   using qwen3_asr::kMelBinCount;
   qwen3_asr::AudioWindowCache windows;
-  const auto check = [&](int frames, bool changed, bool expect_hit) {
+  const auto check = [&](int frames, bool changed, bool expect_hit,
+                         AudioLayout layout = AudioLayout::kReference) {
     std::vector<float> features(kMelBinCount * frames);
     for (int bin = 0; bin < kMelBinCount; ++bin) {
       for (int i = 0; i < frames; ++i) {
@@ -38,10 +39,10 @@ void CheckWindowCache(const qwen3_asr::Qwen3ASR &model) {
     const mx::array mel(features.data(), {kMelBinCount, frames}, mx::float32);
     const auto previous = windows;
     const auto start = std::chrono::steady_clock::now();
-    const auto actual = model.EncodeAudio(mel, AudioLayout::kReference, &windows);
+    const auto actual = model.EncodeAudio(mel, layout, &windows);
     mx::eval(actual);
     const auto mid = std::chrono::steady_clock::now();
-    const auto fresh = model.EncodeAudio(mel, AudioLayout::kReference);
+    const auto fresh = model.EncodeAudio(mel, layout);
     mx::eval(fresh);
     const auto end = std::chrono::steady_clock::now();
     const bool hit = windows && previous &&
@@ -63,6 +64,10 @@ void CheckWindowCache(const qwen3_asr::Qwen3ASR &model) {
   check(885, true, false);
   check(1625, true, false);
   check(1675, true, true);
+  // The app uses the reference layout for previews and voxt_swift for
+  // the independent Final. A changed prefix must still force a miss.
+  check(1701, true, true, AudioLayout::kVoxtSwift);
+  check(1701, false, false, AudioLayout::kVoxtSwift);
 }
 
 } // namespace
