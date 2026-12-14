@@ -8,11 +8,9 @@
 package mimo
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"strings"
 	"time"
 
@@ -36,8 +34,8 @@ const MaxBytes = 20 << 20
 
 // Client is a configured transcriber. Goroutine-safe.
 type Client struct {
-	endpoint, model, key string
-	http                 *http.Client
+	transport *asr.FileTransport
+	model     string
 }
 
 var _ asr.FileTranscriber = (*Client)(nil)
@@ -45,23 +43,12 @@ var _ asr.FileTranscriber = (*Client)(nil)
 // New checks cfg and returns a client. The endpoint may be the full
 // chat completions URL or an API root (…/v1).
 func New(cfg asr.Config) (*Client, error) {
-	key := strings.TrimSpace(cfg.Key)
-	if key == "" {
-		return nil, asr.Errorf(ID, asr.KindConfig, "no API key")
-	}
-	ep := Endpoint(cfg.Endpoint)
-	if _, err := asr.CheckEndpoint(ID, ep, "https"); err != nil {
+	model := cmp.Or(strings.TrimSpace(cfg.Model), DefaultModel)
+	transport, err := cfg.FileTransport(ID, Endpoint(cfg.Endpoint))
+	if err != nil {
 		return nil, err
 	}
-	model := strings.TrimSpace(cfg.Model)
-	if model == "" {
-		model = DefaultModel
-	}
-	client := cfg.HTTPClient
-	if client == nil {
-		client = asr.NewHTTPClient(cfg.Proxy, 60*time.Second)
-	}
-	return &Client{endpoint: ep, model: model, key: key, http: client}, nil
+	return &Client{transport: transport, model: model}, nil
 }
 
 // Endpoint is the chat completions URL for what the user typed: ""
@@ -111,37 +98,22 @@ func (c *Client) Transcribe(ctx context.Context, req asr.FileRequest) (asr.Resul
 		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 20 MB limit", size>>20)
 	}
 	body := c.body(req)
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 120*time.Second)
-		defer cancel()
-	}
+	ctx, cancel := asr.FileContext(ctx)
+	defer cancel()
 	start := time.Now()
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	resp, err := c.transport.Post(ctx, body, map[string]string{
+		"Content-Type":  "application/json",
+		"Accept":        "application/json",
+		"Authorization": "Bearer " + c.transport.Key,
+	})
 	if err != nil {
-		return asr.Result{}, &asr.Error{Kind: asr.KindConfig, Provider: ID, Detail: "bad endpoint", Err: err}
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("Accept", "application/json")
-	hr.Header.Set("Authorization", "Bearer "+c.key)
-	hr.Header.Set("User-Agent", "VoxtMini")
-	resp, err := c.http.Do(hr)
-	if err != nil {
-		return asr.Result{}, asr.NetError(ctx, ID, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return asr.Result{}, asr.NetError(ctx, ID, err)
+		return asr.Result{}, err
 	}
 	if resp.StatusCode/100 != 2 {
-		code, msg := asr.ErrorBody(raw)
-		if msg == "" {
-			msg = resp.Status
-		}
+		code, msg := resp.ErrorBody()
 		return asr.Result{}, asr.HTTPError(ID, resp.StatusCode, code, msg)
 	}
-	text, err := parse(raw)
+	text, err := parse(resp.Body)
 	if err != nil {
 		return asr.Result{}, err
 	}

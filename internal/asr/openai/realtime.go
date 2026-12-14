@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -109,7 +110,7 @@ func (c *RealtimeClient) Open(ctx context.Context, req asr.StreamRequest) (asr.S
 		settleGrace:   sg,
 		resamp:        newResampler(req.SampleRate, realtimeSampleRate),
 	}
-	prompt := Prompt(firstNonEmpty(req.Prompt, c.prompt), req.Hints)
+	prompt := Prompt(cmp.Or(strings.TrimSpace(req.Prompt), c.prompt), req.Hints)
 	if err := s.Start(s.read, s.audio, "the service did not start the session in time", sessionUpdateMessage(c.model, req.Lang, prompt)); err != nil {
 		return nil, err
 	}

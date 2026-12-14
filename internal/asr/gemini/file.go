@@ -1,11 +1,10 @@
 package gemini
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -31,9 +30,7 @@ const fileSystemInstruction = "You are a speech-to-text transcription engine. " 
 // appended; a full :generateContent URL is kept as-is.
 func FileEndpoint(raw, model string) string {
 	model = strings.TrimPrefix(strings.TrimSpace(model), "models/")
-	if model == "" {
-		model = DefaultModel
-	}
+	model = cmp.Or(model, DefaultModel)
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return defaultFileBase + "/v1beta/models/" + url.PathEscape(model) + ":generateContent"
@@ -67,11 +64,9 @@ func FileEndpoint(raw, model string) string {
 // FileClient is a non-streaming Gemini generateContent audio transcriber.
 // Goroutine-safe.
 type FileClient struct {
-	endpoint string
-	model    string
-	key      string
-	prompt   string
-	http     *http.Client
+	transport *asr.FileTransport
+	model     string
+	prompt    string
 }
 
 var _ asr.FileTranscriber = (*FileClient)(nil)
@@ -81,36 +76,19 @@ var _ asr.FileTranscriber = (*FileClient)(nil)
 // (see FileEndpoint) must be https (http only on loopback or private
 // networks).
 func NewFile(cfg asr.Config) (*FileClient, error) {
-	key := strings.TrimSpace(cfg.Key)
-	if key == "" {
-		return nil, asr.Errorf(ID, asr.KindConfig, "no API key")
-	}
-	model := strings.TrimSpace(cfg.Model)
-	if model == "" {
-		model = DefaultModel
-	}
-	ep := FileEndpoint(cfg.Endpoint, model)
-	if _, err := asr.CheckEndpoint(ID, ep, "https"); err != nil {
+	model := cmp.Or(strings.TrimSpace(cfg.Model), DefaultModel)
+	transport, err := cfg.FileTransport(ID, FileEndpoint(cfg.Endpoint, model))
+	if err != nil {
 		return nil, err
 	}
-	client := cfg.HTTPClient
-	if client == nil {
-		client = asr.NewHTTPClient(cfg.Proxy, 60*time.Second)
-	}
-	return &FileClient{
-		endpoint: ep,
-		model:    model,
-		key:      key,
-		prompt:   strings.TrimSpace(cfg.Prompt),
-		http:     client,
-	}, nil
+	return &FileClient{transport: transport, model: model, prompt: strings.TrimSpace(cfg.Prompt)}, nil
 }
 
 // Model is the model the client asks for.
 func (c *FileClient) Model() string { return c.model }
 
 // Endpoint is the client's generateContent URL, without any key.
-func (c *FileClient) Endpoint() string { return c.endpoint }
+func (c *FileClient) Endpoint() string { return c.transport.Endpoint() }
 
 // Caps reports a file transcriber that takes a prompt and dictionary hints.
 func (c *FileClient) Caps() asr.Caps {
@@ -124,11 +102,8 @@ func (c *FileClient) Transcribe(ctx context.Context, req asr.FileRequest) (asr.R
 	if size := req.FileSize(); size > MaxFileBytes {
 		return asr.Result{}, asr.Errorf(ID, asr.KindAudio, "the recording is %d MB, over the 20 MB limit", size>>20)
 	}
-	if _, ok := ctx.Deadline(); !ok {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 120*time.Second)
-		defer cancel()
-	}
+	ctx, cancel := asr.FileContext(ctx)
+	defer cancel()
 	start := time.Now()
 	text, err := c.doGenerate(ctx, req, true)
 	if err != nil {
@@ -141,38 +116,29 @@ func (c *FileClient) Transcribe(ctx context.Context, req asr.FileRequest) (asr.R
 		}
 	}
 	if err != nil {
-		return asr.Result{}, redact(err, c.key)
+		return asr.Result{}, redact(err, c.transport.Key)
 	}
 	return asr.Result{Text: text, Model: c.model, Latency: time.Since(start)}, nil
 }
 
 func (c *FileClient) doGenerate(ctx context.Context, req asr.FileRequest, disableThinking bool) (string, error) {
 	body := c.generateBody(req, disableThinking)
-	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	resp, err := c.transport.Post(ctx, body, map[string]string{
+		"Content-Type":   "application/json",
+		"Accept":         "application/json",
+		"x-goog-api-key": c.transport.Key,
+	})
 	if err != nil {
-		return "", &asr.Error{Kind: asr.KindConfig, Provider: ID, Detail: "bad endpoint", Err: err}
-	}
-	hr.Header.Set("Content-Type", "application/json")
-	hr.Header.Set("Accept", "application/json")
-	hr.Header.Set("x-goog-api-key", c.key)
-	hr.Header.Set("User-Agent", "VoxtMini")
-	resp, err := c.http.Do(hr)
-	if err != nil {
-		return "", asr.NetError(ctx, ID, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if err != nil {
-		return "", asr.NetError(ctx, ID, err)
+		return "", err
 	}
 	if resp.StatusCode/100 != 2 {
-		e := httpError(resp.StatusCode, resp.Status, raw)
+		e := httpError(resp)
 		if resp.StatusCode/100 == 4 && asr.NoSpeech(e.Code, e.Detail) {
 			return "", nil
 		}
 		return "", e
 	}
-	return parseGenerateContent(raw)
+	return parseGenerateContent(resp.Body)
 }
 
 func audioType(format string) string {
@@ -201,10 +167,7 @@ func (c *FileClient) buildPrompt(req asr.FileRequest) string {
 	if vocab := vocabulary(req.Hints); len(vocab) > 0 {
 		b.WriteString("\nPrefer these exact spellings/terms when heard: " + strings.Join(vocab, ", "))
 	}
-	prompt := strings.TrimSpace(req.Prompt)
-	if prompt == "" {
-		prompt = c.prompt
-	}
+	prompt := cmp.Or(strings.TrimSpace(req.Prompt), c.prompt)
 	if prompt != "" {
 		b.WriteString("\nAdditional context: " + prompt)
 	}
@@ -224,29 +187,26 @@ func (c *FileClient) generateBody(req asr.FileRequest, disableThinking bool) []b
 	return req.InlineJSON(prefix, suffix)
 }
 
-func httpError(status int, statusText string, raw []byte) *asr.Error {
+func httpError(resp asr.FileResponse) *asr.Error {
 	var env struct {
 		Error json.RawMessage `json:"error"`
 	}
-	if json.Unmarshal(raw, &env) == nil && len(env.Error) > 0 && string(env.Error) != "null" {
+	if json.Unmarshal(resp.Body, &env) == nil && len(env.Error) > 0 && string(env.Error) != "null" {
 		var ge struct {
 			Code    any    `json:"code"`
 			Message string `json:"message"`
 			Status  string `json:"status"`
 		}
 		if json.Unmarshal(env.Error, &ge) == nil && (ge.Message != "" || ge.Status != "") {
-			code := status
+			code := resp.StatusCode
 			if f, ok := ge.Code.(float64); ok && f >= 100 && f <= 599 {
 				code = int(f)
 			}
 			return serviceError(code, ge.Status, ge.Message)
 		}
 	}
-	code, msg := asr.ErrorBody(raw)
-	if msg == "" {
-		msg = statusText
-	}
-	return serviceError(status, code, msg)
+	code, msg := resp.ErrorBody()
+	return serviceError(resp.StatusCode, code, msg)
 }
 
 func parseGenerateContent(raw []byte) (string, error) {

@@ -116,6 +116,9 @@ func TestFileTranscribe(t *testing.T) {
 		gotBody  generateRequest
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") != "application/json" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("headers: %v", r.Header)
+		}
 		gotPath = r.URL.Path
 		gotQuery = r.URL.RawQuery
 		gotKey = r.Header.Get("x-goog-api-key")
@@ -247,6 +250,7 @@ func TestFileSilenceAndBlocks(t *testing.T) {
 		{"empty text part", 200, `{"candidates":[{"content":{"parts":[{"text":"   "}]},"finishReason":"STOP"}]}`, "", ""},
 		{"no parts", 200, `{"candidates":[{"content":{},"finishReason":"STOP"}]}`, "", ""},
 		{"400 no speech", 400, `{"error":{"code":400,"message":"no speech detected","status":"INVALID_ARGUMENT"}}`, "", ""},
+		{"500 no speech", 500, `{"error":{"code":400,"message":"no speech detected","status":"INVALID_ARGUMENT"}}`, "", asr.KindProtocol},
 		{"prompt blocked", 200, `{"promptFeedback":{"blockReason":"SAFETY"}}`, "", asr.KindProtocol},
 		{"candidate safety", 200, `{"candidates":[{"content":{},"finishReason":"SAFETY"}]}`, "", asr.KindProtocol},
 		{"bad json", 200, `not json`, "", asr.KindProtocol},
@@ -317,7 +321,7 @@ func TestFileErrorsAndRedaction(t *testing.T) {
 	}
 
 	// Audio over MaxFileBytes fails before any HTTP request.
-	c, err := NewFile(asr.Config{Endpoint: "https://example.com", Model: "gemini-4-hydrogen", Key: testKey})
+	c, err := NewFile(asr.Config{Endpoint: "http://127.0.0.1:1", Model: "gemini-4-hydrogen", Key: testKey})
 	if err != nil {
 		t.Fatal(err)
 	}

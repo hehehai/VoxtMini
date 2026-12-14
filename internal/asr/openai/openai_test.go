@@ -122,6 +122,7 @@ func TestErrors(t *testing.T) {
 		{429, "error-429-quota.json", asr.KindQuota, 1, core.ErrBusy},
 		{400, "error-400-model.json", asr.KindConfig, 1, core.ErrInvalid},
 		{413, `{"error":{"message":"Maximum content size limit exceeded"}}`, asr.KindAudio, 1, core.ErrInvalid},
+		{500, `{"error":{"message":"no speech detected"}}`, asr.KindServer, 2, nil},
 		{503, `{"error":{"message":"overloaded"}}`, asr.KindServer, 2, nil},
 		{200, `{"error":{"message":"internal"}}`, asr.KindServer, 2, nil},
 		{200, `{"task":"transcribe"}`, asr.KindProtocol, 1, nil},

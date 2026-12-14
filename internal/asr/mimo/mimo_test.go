@@ -22,6 +22,10 @@ func TestTranscribe(t *testing.T) {
 		if r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("path %s", r.URL.Path)
 		}
+		if r.Header.Get("Accept") != "application/json" || r.Header.Get("Content-Type") != "application/json" ||
+			r.Header.Get("x-goog-api-key") != "" {
+			t.Errorf("headers: %v", r.Header)
+		}
 		auth = r.Header.Get("Authorization")
 		raw, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(raw, &got)
@@ -54,6 +58,11 @@ func TestTranscribe(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/silence/chat/completions" {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"error":{"message":"no speech detected"}}`)
+			return
+		}
 		w.WriteHeader(http.StatusUnauthorized)
 		io.WriteString(w, `{"error":{"message":"invalid api key"}}`)
 	}))
@@ -62,6 +71,14 @@ func TestErrors(t *testing.T) {
 	_, err := c.Transcribe(context.Background(), asr.FileRequest{Audio: asr.Silence(10 * time.Millisecond), Format: "pcm"})
 	if asr.KindOf(err) != asr.KindAuth {
 		t.Errorf("err %v, want auth", err)
+	}
+	// Unlike OpenAI and Gemini, MiMo treats a no-speech 400 as an error.
+	quiet, err := New(asr.Config{Endpoint: srv.URL + "/silence", Key: "sk-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := quiet.Transcribe(t.Context(), asr.FileRequest{}); asr.KindOf(err) != asr.KindProtocol {
+		t.Errorf("silence: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
