@@ -105,7 +105,7 @@ func (a *app) termDialog() {
 	if e.term.ID != "" {
 		title = i18n.T("Edit term")
 	}
-	open := modelDialogOpen(func() { d.edit = nil })
+	open := draftDialogOpen(func() { d.edit = nil })
 	save := func() { a.submitTerm(e) }
 	dialogFrame("term-dlg", open, title, "", 460, func() {
 		fieldInfo(i18n.T("Term"), "", func() {

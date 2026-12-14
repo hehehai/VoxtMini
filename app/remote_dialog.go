@@ -35,7 +35,7 @@ func (a *app) providerDialogView() {
 	if pr.Kind == providers.LLM {
 		sub = i18n.T("Language model · %s", uitext.ModeLabel(pr))
 	}
-	openSig := modelDialogOpen(func() {
+	openSig := draftDialogOpen(func() {
 		if !d.saving { // an in-flight save handles its own cleanup
 			a.dialogClosed(d.fam)
 		}

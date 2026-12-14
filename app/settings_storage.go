@@ -375,7 +375,7 @@ func (a *app) storageSettings() {
 func (a *app) resetModal(cancelKey string, body func(), action func(*ui.Signal[bool])) {
 	t := curTheme(ui.Current())
 	which := a.resetAsk
-	open := modelDialogOpen(func() {
+	open := draftDialogOpen(func() {
 		if a.resetAsk == which {
 			a.resetAsk = ""
 			a.bump()

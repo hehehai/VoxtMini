@@ -195,7 +195,7 @@ func (a *app) modelSettingsDialog() {
 		f.seen = p.Normalized()
 		a.updateSettings(func(s *settings.Settings) { s.Models.Params = s.Models.WithParams(id, p) })
 	}
-	open := modelDialogOpen(func() { a.modelSet = nil })
+	open := draftDialogOpen(func() { a.modelSet = nil })
 	dialogFrame("model-set", open, uitext.ModelName(id), "", 520, func() {
 		for _, fl := range fields {
 			if !fl.Knob.Switch() {
@@ -257,16 +257,4 @@ func (a *app) modelSettingsDialog() {
 		ui.Spacer()
 		primaryButton(i18n.T("Done")).Key("model-set-done").OnClick(func() { open.Set(false) })
 	})
-}
-
-// The close button, Escape, backdrop and footer all dismiss the form
-// immediately, without waiting for another settings change to sync it.
-func modelDialogOpen(close func()) *ui.Signal[bool] {
-	open := ui.NewSignal(true)
-	ui.Watch(open.Get, func(on, _ bool) {
-		if !on {
-			close()
-		}
-	})
-	return open
 }

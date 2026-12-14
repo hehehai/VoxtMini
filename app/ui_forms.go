@@ -165,3 +165,15 @@ func modal(open *ui.Signal[bool], fn func()) {
 		fn()
 	})
 }
+
+// The close button, Escape, backdrop and footer all dismiss the form
+// immediately, without waiting for another settings change to sync it.
+func draftDialogOpen(close func()) *ui.Signal[bool] {
+	open := ui.NewSignal(true)
+	ui.Watch(open.Get, func(on, _ bool) {
+		if !on {
+			close()
+		}
+	})
+	return open
+}

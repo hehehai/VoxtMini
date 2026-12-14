@@ -225,7 +225,7 @@ func (a *app) shortcutPromptDialog() {
 	cf := *a.scPrompt
 	other := familyAppName(cf.Other)
 	link := cf.Other.Links[registry.LinkShortcuts]
-	openSig := modelDialogOpen(func() {
+	openSig := draftDialogOpen(func() {
 		if a.scPrompt != nil { // Escape: as Ignore
 			a.answerPrompt()
 		}

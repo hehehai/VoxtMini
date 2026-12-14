@@ -94,7 +94,7 @@ func (a *app) categoryDialogs() {
 		if e.cat.ID != "" {
 			title = i18n.T("Rename category")
 		}
-		open := modelDialogOpen(func() { d.cat = nil })
+		open := draftDialogOpen(func() { d.cat = nil })
 		save := func() { a.saveCategory(e) }
 		dialogFrame("cat-dlg", open, title, "", 400, func() {
 			e.input(a, save).Placeholder(i18n.T("Work")).Key("cat-name").Label(i18n.T("Category name")).AutoFocus()
@@ -106,7 +106,7 @@ func (a *app) categoryDialogs() {
 		})
 	}
 	if cat := d.delCat; cat != nil {
-		open := modelDialogOpen(func() { d.delCat = nil })
+		open := draftDialogOpen(func() { d.delCat = nil })
 		dialogFrame("cat-del", open, i18n.T("Delete “%s”?", cat.Name), "", 400, func() {
 			if d.listFor != "" || slices.ContainsFunc(d.list, func(t store.Term) bool { return t.Category == cat.ID }) {
 				ui.Text(i18n.T("Its terms move to Default."))
