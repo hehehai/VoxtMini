@@ -20,12 +20,10 @@ type proc struct {
 	exited chan struct{}
 	ids    atomic.Int64
 
-	mu      sync.Mutex
-	pending map[string]*call
-	closed  bool
-	// intentional: stopped on purpose (idle, Stop), not a failure.
-	intentional atomic.Bool
-	killReason  string
+	mu         sync.Mutex
+	pending    map[string]*call
+	closed     bool
+	killReason string
 }
 
 type call struct {
