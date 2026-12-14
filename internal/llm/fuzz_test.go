@@ -48,3 +48,23 @@ func TestThinkingEverySplit(t *testing.T) {
 		}
 	}
 }
+
+func TestThinkingFragmentedPrefix(t *testing.T) {
+	var out strings.Builder
+	f := thinkFilter{emit: func(s string) { out.WriteString(s) }}
+	const space = " \t\r\n"
+	for _, rest := range []string{"<think>plan</think> answer", "<|channel>thought<channel|>日本語", "<thin", "<thing>literal", "中文", ""} {
+		out.Reset()
+		f.reset()
+		for range 1024 {
+			f.write(space)
+		}
+		for i := 0; i < len(rest); i++ {
+			f.write(rest[i : i+1])
+		}
+		f.flush()
+		if want := StripThinking(strings.Repeat(space, 1024) + rest); out.String() != want {
+			t.Fatalf("%q: got %d bytes, want %d", rest, out.Len(), len(want))
+		}
+	}
+}

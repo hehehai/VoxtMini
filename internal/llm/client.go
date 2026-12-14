@@ -314,6 +314,7 @@ func StripThinking(s string) string {
 type thinkFilter struct {
 	emit    func(string)
 	buf     strings.Builder // only while deciding if this is a reasoning block
+	skipped int             // leading whitespace already checked
 	closing string          // closing tag still to match
 	matched int             // bytes matched at the end of the last delta
 	passing bool
@@ -328,10 +329,19 @@ func (f *thinkFilter) write(s string) {
 		return
 	}
 	if f.closing == "" && !f.trim {
-		f.buf.WriteString(s)
-		s = f.buf.String()
-		tag, undecided := thinkOpen(strings.TrimLeft(s, " \t\r\n"))
+		// A server may stream the leading whitespace one token at a time.
+		// Inspect only the new suffix, keeping the original for plain replies.
+		if f.buf.Len() != 0 {
+			f.buf.WriteString(s)
+			s = f.buf.String()
+		}
+		prefix := strings.TrimLeft(s[f.skipped:], " \t\r\n")
+		tag, undecided := thinkOpen(prefix)
 		if undecided {
+			if f.buf.Len() == 0 {
+				f.buf.WriteString(s)
+			}
+			f.skipped = len(s) - len(prefix)
 			return
 		}
 		f.buf.Reset()
@@ -340,6 +350,7 @@ func (f *thinkFilter) write(s string) {
 			f.emit(s)
 			return
 		}
+		s = prefix
 		f.closing = tag[1]
 	}
 	// Neither closing tag contains a second '<'. On a mismatch only a
