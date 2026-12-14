@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hehehai/VoxtMini/internal/appctx"
 	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/helper/proto"
 	"github.com/hehehai/VoxtMini/internal/settings"
@@ -46,11 +45,7 @@ func TestDeliverWhereTyping(t *testing.T) {
 			h := newHarness(t, &fakeFile{text: "hello"}, &fakeLLM{text: "Hello."}, func(c *Config, s *settings.Settings) {
 				c.Select = &fakeSelector{text: tc.selection}
 				c.Self = 77 // no Activate: VoxtMini in front stays so
-				c.Scene = &SceneConfig{
-					Rules:     func() (appctx.Rules, bool) { return sceneRules(), true },
-					IsBrowser: func(string) bool { return false },
-					URL:       (&fakeURL{}).read,
-				}
+				c.Scene = &SceneConfig{Rules: sceneRules, URL: (&fakeURL{}).read}
 				c.LLMFirstToken, c.LLMTimeout = time.Second, time.Second
 			})
 			h.text.focus = tc.focus

@@ -46,7 +46,7 @@ func (r *run) termsIn(group string) []store.Term {
 	sc := r.m.cfg.Scene
 	var rules appctx.Rules
 	if sc != nil && sc.Rules != nil {
-		rules, _ = sc.Rules()
+		rules = sc.Rules()
 	}
 	if r.scope.matches(group, rules.Groups) {
 		return r.scope.terms

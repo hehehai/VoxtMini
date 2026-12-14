@@ -101,12 +101,7 @@ func (r *run) retryScene(e store.Entry) {
 	r.req.Target = app
 	global := appctx.Match{Source: appctx.SourceGlobal, App: app}
 	cfg := r.m.cfg.Scene
-	if cfg == nil || cfg.Rules == nil || e.AppBundle == "" {
-		r.setScene(global, false)
-		return
-	}
-	rules, on := cfg.Rules()
-	if !on {
+	if cfg == nil || cfg.Rules == nil || e.AppBundle == "" || !r.settings.AppEnhancement.Enabled {
 		r.setScene(global, false)
 		return
 	}
@@ -114,7 +109,7 @@ func (r *run) retryScene(e store.Entry) {
 	if e.URLHost != "" {
 		in.Browser, in.URL = true, "https://"+e.URLHost
 	}
-	r.setScene(appctx.Resolve(rules, in, string(e.Kind)), false)
+	r.setScene(appctx.Resolve(cfg.Rules(), in, string(e.Kind)), false)
 }
 
 // retry is Retry's work: e with its new texts, models and times, or the

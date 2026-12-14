@@ -310,17 +310,8 @@ func TestSceneConfig(t *testing.T) {
 	browserURLs(fs, map[string]string{chromeApp.BundleID: "https://github.com/x"})
 	a.setRules(sampleRules())
 	sc := a.sceneConfig()
-	if r, on := sc.Rules(); !on || len(r.Groups) != 3 {
-		t.Errorf("rules %v %d", on, len(r.Groups))
-	}
-	if !sc.IsBrowser("com.brave.Browser") || sc.IsBrowser("com.tinyspeck.slackmacgap") {
-		t.Error("IsBrowser")
-	}
-	a.updateSettings(func(s *settings.Settings) {
-		s.AppEnhancement.Browsers = []settings.Browser{{BundleID: "org.example.browser"}}
-	})
-	if !sc.IsBrowser("org.example.browser") {
-		t.Error("custom browser")
+	if r := sc.Rules(); len(r.Groups) != 3 {
+		t.Errorf("rules %d", len(r.Groups))
 	}
 	if u, err := sc.URL(context.Background(), chromeApp); err != nil || u != "https://github.com/x" || !a.urlReads[chromeApp.BundleID] {
 		t.Errorf("chrome %q %v %+v", u, err, a.urlReads)

@@ -44,7 +44,7 @@ func TestDictionaryScopeUsesCorrections(t *testing.T) {
 				mu.Unlock()
 				return nil
 			}
-			c.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return sceneRules(), true }}
+			c.Scene = &SceneConfig{Rules: sceneRules}
 		})
 		id, err := h.m.Start(StartRequest{Kind: store.KindTranscribe, Target: slack, Try: try})
 		if err != nil {
@@ -129,7 +129,7 @@ func TestDictionaryScopeChanges(t *testing.T) {
 		{Term: "Deleted", Group: "gone", Enabled: true},
 	}}
 	r.settings.Dictionary.Enabled, r.settings.Dictionary.ASRHints, r.settings.Dictionary.Glossary = true, true, true
-	r.m.cfg.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return rules, true }}
+	r.m.cfg.Scene = &SceneConfig{Rules: func() appctx.Rules { return rules }}
 	r.sc.done = make(chan struct{})
 	r.sc.fallback.Group = &rules.Groups[1]
 	fresh := func(group string) []store.Term {
@@ -222,7 +222,7 @@ func BenchmarkDictionary10K(b *testing.B) {
 		rules.Groups[i].ID = fmt.Sprintf("group-%02d", i)
 	}
 	r := run{m: &Manager{}, terms: make([]store.Term, 10_000)}
-	r.m.cfg.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return rules, true }}
+	r.m.cfg.Scene = &SceneConfig{Rules: func() appctx.Rules { return rules }}
 	r.sc.fallback.Group = &rules.Groups[0]
 	r.settings.Dictionary.Enabled, r.settings.Dictionary.ASRHints = true, true
 	for i := range r.terms {
@@ -254,7 +254,7 @@ func BenchmarkDictionary10K(b *testing.B) {
 func BenchmarkSessionGlossary(b *testing.B) {
 	rules := sceneRules()
 	m := &Manager{}
-	m.cfg.Scene = &SceneConfig{Rules: func() (appctx.Rules, bool) { return rules, true }}
+	m.cfg.Scene = &SceneConfig{Rules: func() appctx.Rules { return rules }}
 	done := make(chan struct{})
 	close(done)
 	for _, n := range []int{12, 10_000} {

@@ -154,15 +154,12 @@ func (a *app) setRules(r appctx.Rules) {
 	})
 }
 
-// sceneConfig is app enhancement for the session manager: the rule book,
-// the settings' switch and browsers, and browser.url through the helper.
+// sceneConfig supplies the live groups and browser.url through the helper.
+// The switch and custom browsers come from the session's settings snapshot.
 func (a *app) sceneConfig() *session.SceneConfig {
-	book, st, sup := a.aeBook, a.settings, a.host.sup
+	sup := a.host.sup
 	return &session.SceneConfig{
-		Rules: func() (appctx.Rules, bool) { return book.get(), st.Get().AppEnhancement.Enabled },
-		IsBrowser: func(id string) bool {
-			return appctx.IsBrowser(id, st.Get().AppEnhancement.Browsers)
-		},
+		Rules: a.aeBook.get,
 		URL: func(ctx context.Context, app proto.App) (string, error) {
 			res, err := readURL(ctx, sup, app)
 			ok := err == nil && res.URL != ""
