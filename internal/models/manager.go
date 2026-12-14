@@ -198,14 +198,13 @@ func (m *Manager) refresh() {
 	m.refreshMu.Lock()
 	defer m.refreshMu.Unlock()
 	tombs, _ := m.store.ApplyTombstones()
-	all, _ := m.store.Claims()
-	survey, repos := m.survey(m.catalog)
+	survey := m.survey(m.catalog)
 	next := make(map[string]Status, len(m.catalog))
-	for _, mod := range m.catalog {
+	for i, mod := range m.catalog {
 		var s Status
-		if f, ok := survey[mod.ID]; ok {
-			s.OnDisk, s.Revision, s.Users = true, f.revision, f.By
-			_, s.Mine = all.Find(mod.Ref(f.revision))
+		f := survey[i]
+		if f.revision != "" {
+			s.OnDisk, s.Revision, s.Users, s.Mine = true, f.revision, f.By, f.mine
 			// VoxtMini's to use: claimed by it, or one of its own models no
 			// other app claims (a borrowed model, or one another app
 			// installed, is VoxtMini's once the user chose to use it).
@@ -213,7 +212,9 @@ func (m *Manager) refresh() {
 		} else if !mod.Borrowed {
 			// A partial auxiliary download or another app's lock can
 			// precede the main repo. Check these independently.
-			if repos[mod.ID] || len(mod.Aux) > 0 {
+			if f.repo || slices.ContainsFunc(mod.Aux, func(a Aux) bool {
+				return mayExist(fammodels.RepoDir(m.store.Hub, a.Repo))
+			}) {
 				if l, err := hfhub.Status(m.store.Hub, mod.Entry("")); err == nil && l.State == hfhub.Partial {
 					s.Done = l.Bytes
 				}

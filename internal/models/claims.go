@@ -5,12 +5,16 @@ package models
 // spec §7.3, §7.6).
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
+	"sync"
 
+	"github.com/hehehai/actnowkit/family"
 	fammodels "github.com/hehehai/actnowkit/models"
 )
 
@@ -140,7 +144,7 @@ func (m *Manager) claim(ctx context.Context, origin string, ids []string) error 
 		if !ok {
 			continue
 		}
-		if rev := find(m.store.Hub, mod); rev != "" {
+		if rev := find(m.store.Hub, mod).revision; rev != "" {
 			claims = append(claims, mod.Claim(rev, origin))
 			claims = append(claims, mod.AuxClaims(origin)...)
 		}
@@ -166,10 +170,11 @@ func (m *Manager) EnsureClaimed(ctx context.Context, id string) error {
 // Found is a model of the catalogue already on this Mac, for the setup
 // guide's reuse card: who installed it (other apps' names, "" none).
 type Found struct {
-	ID       string
-	Bytes    int64
-	By       []string
-	revision string // the snapshot the survey found (Refresh)
+	ID         string
+	Bytes      int64
+	By         []string
+	revision   string // the snapshot the survey found (Refresh)
+	repo, mine bool   // main repo present; claimed by VoxtMini
 }
 
 // Survey lists which of ids are on disk, and which other apps claim them
@@ -181,14 +186,7 @@ func (m *Manager) Survey(ids ...string) []Found {
 			list = append(list, mod)
 		}
 	}
-	survey, _ := m.survey(list)
-	var out []Found
-	for _, id := range ids {
-		if f, ok := survey[id]; ok {
-			out = append(out, f)
-		}
-	}
-	return out
+	return slices.DeleteFunc(m.survey(list), func(f Found) bool { return f.revision == "" })
 }
 
 // mayExist only rules out a missing directory. Leave every other case
@@ -198,43 +196,89 @@ func mayExist(dir string) bool {
 	return !os.IsNotExist(err)
 }
 
-// survey uses the family's disk check for both discovery and Refresh.
-// Most repos are absent. Check once per model, not once per accepted
-// revision and again for partial downloads. Don't cache across refreshes.
-func (m *Manager) survey(list []Model) (found map[string]Found, repos map[string]bool) {
-	repos = map[string]bool{}
-	var want []fammodels.Claim
-	for _, mod := range list {
-		if !mayExist(fammodels.RepoDir(m.store.Hub, mod.Repo)) {
-			continue
-		}
-		repos[mod.ID] = true
-		want = append(want, mod.Claim("", ""))
-		for _, rev := range mod.Accept {
-			want = append(want, mod.Claim(rev, ""))
+// survey returns one row per model, in order, for both discovery and
+// Refresh. Check independent snapshot trees together (at most four disk
+// walks), while reading claims once for all apps, including ours. Nothing
+// carries over to the next refresh.
+func (m *Manager) survey(list []Model) []Found {
+	rows := make([]Found, len(list))
+	var candidates []int
+	for i, mod := range list {
+		if mayExist(fammodels.RepoDir(m.store.Hub, mod.Repo)) {
+			candidates = append(candidates, i)
 		}
 	}
-	if len(want) == 0 {
-		return nil, repos
+	if len(candidates) == 0 {
+		return rows
 	}
-	// Survey returns installed snapshots in request order: pinned first.
-	found = map[string]Found{}
-	for _, f := range m.store.Survey(want...) {
-		id := f.Want.Model
-		if _, ok := found[id]; ok {
+	var wg sync.WaitGroup
+	workers := min(4, len(candidates))
+	for start := range workers {
+		wg.Go(func() {
+			for j := start; j < len(candidates); j += workers {
+				i := candidates[j]
+				rows[i] = find(m.store.Hub, list[i])
+				rows[i].repo = true
+			}
+		})
+	}
+	own, others := m.surveyClaims()
+	wg.Wait()
+	for _, i := range candidates {
+		f := &rows[i]
+		if f.revision == "" {
 			continue
 		}
-		mod, _ := m.Lookup(id)
-		if !auxInstalled(m.store.Hub, mod) {
+		ref := list[i].Ref(f.revision)
+		_, f.mine = own.Find(ref)
+		for _, peer := range others {
+			if _, ok := peer.claims.Find(ref); ok {
+				f.By = append(f.By, peer.name)
+			}
+		}
+	}
+	return rows
+}
+
+type surveyPeer struct {
+	name   string
+	claims fammodels.Claims
+}
+
+// Match actnowkit Store.Survey (TestRefreshSurveyClaims): other users in
+// bundle-id order, unknown apps count as installed, other hubs don't count.
+// Deletion decisions always go through the store, never this snapshot.
+func (m *Manager) surveyClaims() (fammodels.Claims, []surveyPeer) {
+	all, _ := fammodels.ReadAllClaims(m.store.Family)
+	own, ok := all[m.store.BundleID]
+	if !ok { // our file can still be readable if listing the directory failed
+		own, _ = m.store.Claims()
+	}
+	delete(all, m.store.BundleID)
+	if len(all) == 0 {
+		return own, nil
+	}
+	var others []surveyPeer
+	var apps map[string]fammodels.AppState
+	if m.store.Apps != nil {
+		apps = m.store.Apps()
+	}
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		c := all[id]
+		app, known := apps[id]
+		if known && !app.Installed || c.Root != "" && !fammodels.SameHub(c.Root, m.store.Hub) {
 			continue
 		}
-		x := Found{ID: id, revision: f.Want.Revision, Bytes: f.Status.Bytes}
-		for _, u := range f.By {
-			x.By = append(x.By, u.Name)
+		name := cmp.Or(app.Name, id)
+		if a, v, err := family.ParseBundleID(id); err == nil {
+			name = a.Name
+			if v != family.Release {
+				name += " (" + string(v) + ")"
+			}
 		}
-		found[id] = x
+		others = append(others, surveyPeer{name, c})
 	}
-	return found, repos
+	return own, others
 }
 
 // Usage is the disk space of VoxtMini's claimed models: only VoxtMini's,

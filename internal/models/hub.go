@@ -102,16 +102,15 @@ func (m Model) Ref(rev string) fammodels.Ref {
 	return fammodels.Ref{Repo: m.Repo, Revision: rev}
 }
 
-// find is the commit of m on disk under hub: the pinned one, else the
-// first of Accept that is installed (fammodels.FindInstalled); "" when
-// none is, or when an auxiliary repo is missing (the download completes
-// it).
-func find(hub string, m Model) string {
-	rev, _, ok := fammodels.FindInstalled(hub, m.Claim("", ""), m.Accept)
+// find checks m on disk under hub: the pinned commit, else the first
+// of Accept that is installed. The revision stays empty if none is, or
+// if an auxiliary repo is missing (the download completes it).
+func find(hub string, m Model) Found {
+	rev, st, ok := fammodels.FindInstalled(hub, m.Claim("", ""), m.Accept)
 	if !ok || !auxInstalled(hub, m) {
-		return ""
+		return Found{}
 	}
-	return rev
+	return Found{ID: m.ID, revision: rev, Bytes: st.Bytes}
 }
 
 // SnapshotDir is the folder a runtime loads m from when its commit rev is
@@ -124,7 +123,7 @@ func SnapshotDir(hub string, m Model, rev string) string {
 // "" when no commit it accepts is complete. Disk only; for tools and
 // tests (the app asks its Manager, which keeps it in memory).
 func Installed(hub string, m Model) string {
-	rev := find(hub, m)
+	rev := find(hub, m).revision
 	if rev == "" {
 		return ""
 	}
