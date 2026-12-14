@@ -174,3 +174,22 @@ func TestJoinParts(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkLanguagePieces(b *testing.B) {
+	for _, tc := range []struct{ name, text string }{
+		{"short", "今天下午三点开会。请带上周报。"},
+		{"dense", strings.Repeat("明天开会。请带上周报。", 1000)},
+		{"paragraphs", strings.Repeat("We'll meet next week. Please bring the report.\n\n", 300)},
+		{"mixed", strings.Repeat("明天开会。请带上周报。 Let's review it. 来週です。\n", 250)},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			if joinPieces(LanguagePieces(tc.text)) != strings.TrimSpace(tc.text) {
+				b.Fatal("text changed")
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				LanguagePieces(tc.text)
+			}
+		})
+	}
+}
