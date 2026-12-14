@@ -34,6 +34,16 @@ Whisper snapshot is not compatible with the pinned Whisper server.
   preview, missing live preview on Qwen, incomplete recording or error rate
   over 25% fails the probe.
 
+To sample the warm ASR server after the last replay, add
+`VOXTMINI_EVAL_IDLE_SECONDS=10`. Set a positive whole number of seconds
+below the runtime idle timeout and allow enough time in the Go test timeout.
+The probe checks that the same server is present at both ends and sends no
+requests during the window. `cpu_delta` is cumulative CPU time consumed over
+`elapsed` (macOS `ps`, 10 ms resolution); a zero delta is not proof of zero
+CPU use. `rss_bytes` includes file-backed pages, while `footprint_bytes`
+includes Metal buffers. These overlap: do not add them. Neither measurement
+includes the UI, helper, VAD server or language model.
+
 Like [Voxt's replay harness](https://github.com/sgl-project/sglang-omni/pull/4671),
 this pairs a wait after Stop with a check of the text. It does **not** measure
 insertion at the cursor. It uses the session's Try mode with default settings,
