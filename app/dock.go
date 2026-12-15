@@ -91,20 +91,22 @@ func (a *app) setDockPolicy(p mygo.ActivationPolicy) {
 	})
 }
 
-// windowAway runs when the main window hides:
+// windowAway runs when the main window hides or is minimized:
 // what only a shown page needs stops or goes.
 func (a *app) windowAway() {
 	a.winAway = true
 	a.memWatch.Store(nil)
 	a.logsOnScreen.Store(false) // shell.go: new lines redraw nothing
 	a.dropIcons()               // appicons.go
-	a.bump()
 }
 
-// windowBack runs when the main window shows again: the Local models
-// page measures again; the post itself
-// redraws, with the lines that came meanwhile.
+// Show and Restore can overlap, or the window can hide again before
+// this update runs. Refresh once, including the live and relative-time
+// bindings rebuilt with the page.
 func (a *app) windowBack() {
+	if !a.winAway || !a.onScreen() {
+		return
+	}
 	a.winAway = false
 	if a.currentPage() == modelsPath[1:] {
 		a.modelsShown() // models_memory.go
@@ -117,5 +119,5 @@ func (a *app) windowShown() bool {
 	if a.winShown != nil {
 		return a.winShown()
 	}
-	return a.win != nil && a.win.IsVisible()
+	return a.win != nil && a.win.IsVisible() && !a.win.IsMinimized()
 }

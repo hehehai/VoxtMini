@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/hehehai/VoxtMini/internal/core"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/models"
 	"github.com/hehehai/VoxtMini/internal/session"
@@ -138,5 +139,48 @@ func TestDownloadProgressIsLive(t *testing.T) {
 	}
 	if liveOnly(session.Snapshot{ID: "a", State: session.Recording}, session.Snapshot{ID: "a", State: session.Composing}) {
 		t.Error("a new state: live only")
+	}
+}
+
+// A try can keep recording after the window goes away. Even without
+// drawing frames the reactive writes alone used to rebuild its controls.
+func TestHiddenTryCatchesUpOnce(t *testing.T) {
+	a, tt := trTester(t)
+	readyModels(a)
+	s := trySnapshot(a, session.Recording)
+	a.sessionChanged(s)
+	frames(tt)
+	// The surface alone can go out of sight under another window.
+	tt.SetWindowHidden(true)
+	rev := a.rev.Peek()
+	a.bump()
+	if a.rev.Peek() != rev+1 {
+		t.Fatal("occlusion suspended the main window")
+	}
+	tt.SetWindowHidden(false)
+	for round := range 3 {
+		old := s.Partial
+		rev, live, minute := a.rev.Peek(), a.liveRev.Peek(), a.minuteRev.Peek()
+		a.windowAway()
+		for i := range 100 {
+			s.Rev++
+			s.Partial = "sample " + itoa(100*round+i)
+			a.postSession(s)
+			a.noticePosted(core.Notification{ID: "status", Title: "Notice " + s.Partial})
+			a.bump() // the sidebar changed too
+		}
+		a.bumpMinute()
+		if a.rev.Peek() != rev || a.liveRev.Peek() != live || a.minuteRev.Peek() != minute {
+			t.Fatalf("hidden: %d full, %d live, %d minute updates", a.rev.Peek()-rev, a.liveRev.Peek()-live, a.minuteRev.Peek()-minute)
+		}
+		if a.sess.Partial != s.Partial || !slices.Contains(tt.Texts(), old) {
+			t.Fatal("expected the latest snapshot but the original view")
+		}
+		a.windowBack()
+		tt.Frame()
+		texts := tt.Texts()
+		if a.rev.Peek() != rev+1 || !slices.Contains(texts, s.Partial) || !slices.Contains(texts, "Notice "+s.Partial) {
+			t.Fatalf("first frame: %d updates, want one showing %q in Try and the sidebar: %q", a.rev.Peek()-rev, s.Partial, firstTexts(tt))
+		}
 	}
 }
