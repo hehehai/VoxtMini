@@ -91,10 +91,25 @@ func (a *app) setDockPolicy(p mygo.ActivationPolicy) {
 	})
 }
 
+// A restored window can draw before the queued Show or Restore runs.
+// MyGo holds frames out of sight; catch up before the first one's layout.
+// Tests without a window or its fake resume only by calling windowBack.
+func (a *app) syncResumeFrame() {
+	if a.resumeFrame == nil {
+		return // not mounted yet
+	}
+	if a.winAway && (a.win != nil || a.winShown != nil) {
+		a.resumeFrame.Start()
+	} else {
+		a.resumeFrame.Stop()
+	}
+}
+
 // windowAway runs when the main window hides or is minimized:
 // what only a shown page needs stops or goes.
 func (a *app) windowAway() {
 	a.winAway = true
+	a.syncResumeFrame()
 	a.memWatch.Store(nil)
 	a.logsOnScreen.Store(false) // shell.go: new lines redraw nothing
 	a.dropIcons()               // appicons.go
@@ -108,6 +123,7 @@ func (a *app) windowBack() {
 		return
 	}
 	a.winAway = false
+	a.syncResumeFrame()
 	if a.currentPage() == modelsPath[1:] {
 		a.modelsShown() // models_memory.go
 	}

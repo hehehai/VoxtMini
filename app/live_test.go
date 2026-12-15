@@ -150,6 +150,8 @@ func TestHiddenTryCatchesUpOnce(t *testing.T) {
 	s := trySnapshot(a, session.Recording)
 	a.sessionChanged(s)
 	frames(tt)
+	shown, reads := true, 0
+	a.winShown = func() bool { reads++; return shown }
 	// The surface alone can go out of sight under another window.
 	tt.SetWindowHidden(true)
 	rev := a.rev.Peek()
@@ -161,6 +163,8 @@ func TestHiddenTryCatchesUpOnce(t *testing.T) {
 	for round := range 3 {
 		old := s.Partial
 		rev, live, minute := a.rev.Peek(), a.liveRev.Peek(), a.minuteRev.Peek()
+		shown = false
+		tt.SetWindowHidden(true)
 		a.windowAway()
 		for i := range 100 {
 			s.Rev++
@@ -170,17 +174,29 @@ func TestHiddenTryCatchesUpOnce(t *testing.T) {
 			a.bump() // the sidebar changed too
 		}
 		a.bumpMinute()
-		if a.rev.Peek() != rev || a.liveRev.Peek() != live || a.minuteRev.Peek() != minute {
+		if round == 1 {
+			tt.Frame() // a frame arrives while still minimized
+		}
+		if !a.winAway || a.rev.Peek() != rev || a.liveRev.Peek() != live || a.minuteRev.Peek() != minute {
 			t.Fatalf("hidden: %d full, %d live, %d minute updates", a.rev.Peek()-rev, a.liveRev.Peek()-live, a.minuteRev.Peek()-minute)
 		}
 		if a.sess.Partial != s.Partial || !slices.Contains(tt.Texts(), old) {
 			t.Fatal("expected the latest snapshot but the original view")
 		}
-		a.windowBack()
-		tt.Frame()
+		shown = true
+		if round == 2 {
+			a.windowBack() // the queued Restore wins this time
+		}
+		tt.SetWindowHidden(false) // includes the first frame; don't advance again
 		texts := tt.Texts()
 		if a.rev.Peek() != rev+1 || !slices.Contains(texts, s.Partial) || !slices.Contains(texts, "Notice "+s.Partial) {
 			t.Fatalf("first frame: %d updates, want one showing %q in Try and the sidebar: %q", a.rev.Peek()-rev, s.Partial, firstTexts(tt))
+		}
+		before := reads
+		a.windowBack() // a late Show or Restore
+		frames(tt)
+		if a.rev.Peek() != rev+1 || reads != before {
+			t.Fatalf("after resume: %d extra updates, %d visibility checks", a.rev.Peek()-rev-1, reads-before)
 		}
 	}
 }
