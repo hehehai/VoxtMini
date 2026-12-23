@@ -187,6 +187,81 @@ final class HotkeyRecognizerTests: XCTestCase {
         XCTAssertFalse(r.handle(.flagsChanged(keyCode: 56, flags: fn | shift, t: 10)).swallow)
         XCTAssertTrue(r.handle(.flagsChanged(keyCode: 63, flags: shift, t: 20)).swallow)
     }
+
+    // MARK: fn bound only in chords (FB-1015)
+
+    /// Translate on fn+⇧, nothing on fn alone.
+    func chordsOnly() -> HotkeyRecognizer {
+        HotkeyRecognizer(config: HotkeyConfig(bindings: [
+            Binding(id: "transcribe", modifiers: [.option: .right], behavior: .tap),
+            Binding(id: "translate", modifiers: [.fn: .any, .shift: .any], behavior: .tap),
+        ], swallowFn: true))
+    }
+
+    /// Feeds inputs; what fired and which were swallowed.
+    func feed(_ r: inout HotkeyRecognizer, _ inputs: [KeyInput]) -> (fired: [String], swallowed: [Bool]) {
+        let res = inputs.map { r.handle($0) }
+        return (res.flatMap(\.events).map(\.binding), res.map(\.swallow))
+    }
+
+    func globe(_ t: Double, flags: UInt64 = 0) -> [KeyInput] {
+        [.keyDown(keyCode: 179, flags: flags, isRepeat: false, t: t), .keyUp(keyCode: 179, flags: flags, t: t + 1)]
+    }
+
+    func testFnAlonePassesWhenOnlyChordsAreBound() {
+        var r = chordsOnly()
+        let tap = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 0), .flagsChanged(keyCode: 63, flags: 0, t: 80)] + globe(81))
+        XCTAssertEqual(tap.fired, [])
+        XCTAssertEqual(tap.swallowed, [false, false, false, false])
+    }
+
+    func testGlobeAfterBoundChordIsSwallowed() {
+        // ⇧ released first, fn last.
+        var r = chordsOnly()
+        let a = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 0), .flagsChanged(keyCode: 56, flags: fn | shift, t: 40),
+                          .flagsChanged(keyCode: 56, flags: fn, t: 100), .flagsChanged(keyCode: 63, flags: 0, t: 120)] + globe(121))
+        XCTAssertEqual(a.fired, ["translate"])
+        XCTAssertEqual(a.swallowed, [false, false, false, false, true, true])
+        // fn alone right after it is macOS's again.
+        let b = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 200), .flagsChanged(keyCode: 63, flags: 0, t: 260)] + globe(261))
+        XCTAssertEqual(b.swallowed, [false, false, false, false])
+        // fn released first: 🌐 comes while ⇧ is still down.
+        let c = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 1000), .flagsChanged(keyCode: 56, flags: fn | shift, t: 1040),
+                          .flagsChanged(keyCode: 63, flags: shift, t: 1100)] + globe(1101, flags: shift)
+                     + [.flagsChanged(keyCode: 56, flags: 0, t: 1150)])
+        XCTAssertEqual(c.fired, ["translate"])
+        XCTAssertEqual(c.swallowed, [false, false, false, true, true, false])
+    }
+
+    func testGlobePassesAfterOtherChords() {
+        var r = chordsOnly()
+        // fn+⌃ is not bound.
+        let a = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 0), .flagsChanged(keyCode: 59, flags: fn | ctrl, t: 40),
+                          .flagsChanged(keyCode: 59, flags: fn, t: 100), .flagsChanged(keyCode: 63, flags: 0, t: 120)] + globe(121))
+        XCTAssertEqual(a.swallowed, [false, false, false, false, false, false])
+        // fn+⇧+→ selects text: the chord is spoiled.
+        let b = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 1000), .flagsChanged(keyCode: 56, flags: fn | shift, t: 1040),
+                          .keyDown(keyCode: 124, flags: fn | shift, isRepeat: false, t: 1060), .keyUp(keyCode: 124, flags: fn | shift, t: 1080),
+                          .flagsChanged(keyCode: 56, flags: fn, t: 1100), .flagsChanged(keyCode: 63, flags: 0, t: 1120)] + globe(1121))
+        XCTAssertEqual(b.fired, [])
+        XCTAssertFalse(b.swallowed.contains(true))
+        // A 🌐 event long after the chord is not its own.
+        let c = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 2000), .flagsChanged(keyCode: 56, flags: fn | shift, t: 2040),
+                          .flagsChanged(keyCode: 56, flags: fn, t: 2100), .flagsChanged(keyCode: 63, flags: 0, t: 2120)] + globe(3000))
+        XCTAssertEqual(c.swallowed.suffix(2), [false, false])
+    }
+
+    /// fn alone bound in any behaviour is VoxtMini's, chords beside it or not.
+    func testFnAloneBoundIsSwallowed() {
+        for b in [Behavior.tap, .doubleTap, .longPress] {
+            var r = HotkeyRecognizer(config: HotkeyConfig(bindings: [
+                Binding(id: "fn", modifiers: [.fn: .any], behavior: b),
+                Binding(id: "translate", modifiers: [.fn: .any, .shift: .any], behavior: .tap),
+            ], swallowFn: true))
+            let tap = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 0), .flagsChanged(keyCode: 63, flags: 0, t: 80)] + globe(81))
+            XCTAssertEqual(tap.swallowed, [true, true, true, true], "\(b)")
+        }
+    }
 }
 
 final class PCMFramerTests: XCTestCase {

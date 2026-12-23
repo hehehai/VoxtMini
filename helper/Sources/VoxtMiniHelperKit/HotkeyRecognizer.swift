@@ -13,7 +13,7 @@ import Foundation
 // fn. A non-modifier key during the session (fn+→, ⌘C, right ⌥+E typing é)
 // spoils it, and so does a mouse button (⌥-click, ⌥-drag): the
 // modifier was used for something else. Modifier-only chords are never
-// swallowed (fn's own events aside, with swallowFn), so a modifier the
+// swallowed (fn's own events aside, with swallowFn and fn alone bound), so a modifier the
 // user holds to type or click works as usual: the shortcut just does not
 // fire. Sides are told apart by the device bits of the flags: a binding
 // for right ⌥ ignores left ⌥, so ⌥-characters typed with the left key are
@@ -102,8 +102,13 @@ public struct HotkeyRecognizer: Sendable {
     private var chordBindings: [CompiledBinding] = []
     private var keyBindings: [CompiledBinding] = []
     private var mouseBindings: [CompiledBinding] = []
-    /// swallowFn, and an fn chord is bound.
+    /// swallowFn, and fn alone is bound: every fn press is VoxtMini's, the
+    /// 🌐 key's events with it.
     private var swallowsFn = false
+    /// swallowFn, and fn is bound only with other modifiers (fn+⇧): fn
+    /// itself passes, so that a press of fn alone still switches the input
+    /// source (FB-1015); only the 🌐 events after such a chord are swallowed.
+    private var swallowsGlobeAfterChord = false
 
     // Chord session.
     private var pressed = ModKeys.empty
@@ -112,6 +117,10 @@ public struct HotkeyRecognizer: Sendable {
     private var spoiled = false
     private var longPressFired: Binding?
     private var longPressDeadline: (binding: CompiledBinding, at: Double)?
+    /// The last chord released unspoiled, and when: the 🌐 key's events
+    /// follow fn's release.
+    private var lastChord: (keys: ModKeys, at: Double)?
+    private static let globeFollowsMs = 500.0
     // Double tap.
     private var doubleArm: (chord: ModKeys, until: Double)?
     private var pendingTap: (binding: Binding, at: Double, heldMs: Double)?
@@ -137,7 +146,9 @@ public struct HotkeyRecognizer: Sendable {
         chordBindings = sorted.filter { $0.binding.key == nil && $0.binding.mouseButton == nil }
         keyBindings = sorted.filter { $0.binding.key != nil }
         mouseBindings = sorted.filter { $0.binding.key == nil && $0.binding.mouseButton != nil }
-        swallowsFn = config.swallowFn && chordBindings.contains { $0.binding.modifiers[.fn] != nil }
+        let fnChords = config.swallowFn ? chordBindings.filter { $0.binding.modifiers[.fn] != nil } : []
+        swallowsFn = fnChords.contains { $0.binding.modifiers.count == 1 }
+        swallowsGlobeAfterChord = !swallowsFn && !fnChords.isEmpty
     }
 
     /// Sets the config. Changing only the timings or "active" keeps a
@@ -162,6 +173,7 @@ public struct HotkeyRecognizer: Sendable {
         spoiled = false
         longPressFired = nil
         longPressDeadline = nil
+        lastChord = nil
         doubleArm = nil
         pendingTap = nil
         keyDoubleArm = nil
@@ -197,12 +209,18 @@ public struct HotkeyRecognizer: Sendable {
         case .flagsChanged(let keyCode, let flags, let t):
             if keyCode == KeyCode.capsLock { break }
             swallow = handleFlags(keyCode: keyCode, flags: flags, t: t, &out)
-        case .keyDown(let keyCode, _, _, _) where keyCode == KeyCode.globe,
-             .keyUp(let keyCode, _, _) where keyCode == KeyCode.globe:
-            // The 🌐 key's own key events, sent as fn is released; macOS runs
-            // the 🌐 action (emoji, input source) on them. Swallowed with
-            // swallowFn; they never spoil a chord.
+        // The 🌐 key's own key events, sent as fn is released; macOS runs
+        // the 🌐 action (emoji, input source) on them. With swallowFn they
+        // are swallowed when fn alone is bound, else only after a bound fn
+        // chord; they never spoil a chord.
+        case .keyDown(let keyCode, _, _, let t) where keyCode == KeyCode.globe:
             swallow = swallowsFn
+            if !swallow, endsFnChord(t: t) {
+                swallowedKeys.insert(keyCode)
+                swallow = true
+            }
+        case .keyUp(let keyCode, _, _) where keyCode == KeyCode.globe:
+            swallow = swallowedKeys.remove(keyCode) || swallowsFn
         case .keyDown(let keyCode, let flags, let isRepeat, let t):
             if !pressed.isEmpty { spoiled = true; longPressDeadline = nil }
             swallow = handleKeyDown(keyCode: keyCode, flags: flags, isRepeat: isRepeat, t: t, &out)
@@ -246,6 +264,25 @@ public struct HotkeyRecognizer: Sendable {
         return out
     }
 
+    /// The 🌐 event at t belongs to a bound fn chord: the one still held (fn
+    /// released before ⇧) or the one just released.
+    private func endsFnChord(t: Double) -> Bool {
+        guard swallowsGlobeAfterChord else { return false }
+        var chord = ModKeys.empty
+        if !pressed.isEmpty {
+            if !spoiled { chord = chordMax }
+        } else if let last = lastChord, t - last.at <= Self.globeFollowsMs {
+            chord = last.keys
+        }
+        guard chord.contains(.fn) else { return false }
+        var i = 0
+        while i < chordBindings.count {
+            if chordBindings[i].matches(chord) { return true }
+            i += 1
+        }
+        return false
+    }
+
     private mutating func handleFlags(keyCode: UInt16, flags: UInt64, t: Double, _ out: inout [HotkeyEvent]) -> Bool {
         var now = RawFlags.pressedKeys(flags)
         // fn's own event decides fn (some keyboards jitter the flag on others).
@@ -265,6 +302,7 @@ public struct HotkeyRecognizer: Sendable {
             spoiled = false
             longPressFired = nil
             longPressDeadline = nil
+            lastChord = nil
             doubleArm = nil
             pendingTap = nil
             var before = now
@@ -303,6 +341,7 @@ public struct HotkeyRecognizer: Sendable {
     }
 
     private mutating func release(t: Double, _ out: inout [HotkeyEvent]) {
+        lastChord = spoiled ? nil : (chordMax, t)
         defer {
             chordStart = nil
             chordMax = .empty

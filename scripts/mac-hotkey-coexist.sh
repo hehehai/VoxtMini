@@ -16,7 +16,10 @@
 #     through unjudged; ⌃⌥V marked "AURA" (another app's posted keys) is
 #     judged: VoxtMini's paste-last fires and the V is swallowed;
 #   - no modifier event is swallowed: a tap appended after every other one
-#     sees them all.
+#     sees them all;
+#   - with fn ⇧ bound and fn alone not, fn and the 🌐 key's events pass, and
+#     only the 🌐 events after fn ⇧ are swallowed; with fn alone bound they
+#     all are (FB-1015).
 #
 # Only modifier events reach the app in front (they do nothing there); the
 # ⌃⌥V is swallowed. fn is never posted unmarked: that would start a
@@ -138,6 +141,26 @@ else
 fi
 check "right ⌥ tap (VoxtMini's mark)" "" "f:61 f:61" f:61:0x80140:$VOXT s:90 f:61:0x100:$VOXT
 check "⌃⌥V (Auralink's mark)" "paste-last" "" d:9:0xc0121:$AURA s:40 u:9:0xc0121:$AURA
+
+# fn as a shortcut. fn alone reaches macOS here, so as above only when the
+# 🌐 key does nothing, or when asked (it may switch the input source).
+if [[ "${VOXTMINI_COEXIST_FN:-}" == 1 || "$(defaults read com.apple.HIToolbox AppleFnUsageType 2>/dev/null || echo 1)" == 0 ]]; then
+  FN_TAP=(f:63:0x800100:$AURA s:90 f:63:0x100:$AURA d:179:0x100:$AURA u:179:0x100:$AURA)
+  FN_SHIFT=(f:63:0x800100:$AURA s:30 f:56:0x820102:$AURA s:60 f:56:0x800100:$AURA s:20 f:63:0x100:$AURA d:179:0x100:$AURA u:179:0x100:$AURA)
+  echo "== fn ⇧ bound, fn alone not"
+  send '{"id":"f1","method":"hotkey.configure","params":{"bindings":[{"id":"translate/0","modifiers":{"fn":"any","shift":"any"},"behavior":"tap"}],"swallowFn":true}}'
+  wait_for f1 >/dev/null
+  check "fn tap" "" "f:63 f:63 d:179 u:179" "${FN_TAP[@]}"
+  check "fn ⇧" "translate/0" "f:63 f:56 f:56 f:63" "${FN_SHIFT[@]}"
+  check "fn tap after fn ⇧" "" "f:63 f:63 d:179 u:179" "${FN_TAP[@]}"
+  echo "== fn alone bound"
+  send '{"id":"f2","method":"hotkey.configure","params":{"bindings":[{"id":"transcribe/0","modifiers":{"fn":"any"},"behavior":"tap"},{"id":"translate/0","modifiers":{"fn":"any","shift":"any"},"behavior":"tap"}],"swallowFn":true}}'
+  wait_for f2 >/dev/null
+  check "fn tap" "transcribe/0" "" "${FN_TAP[@]}"
+  check "fn ⇧" "translate/0" "f:56 f:56" "${FN_SHIFT[@]}"
+else
+  echo "  skip fn shortcuts (VOXTMINI_COEXIST_FN=1 runs them)"
+fi
 
 send '{"id":"c3","method":"hotkey.status"}'
 echo "   helper: $(wait_for c3 | jq -c '.result | {installed, events, missedEvents, maxCallbackMicros, maxLagMs, pointer}')"
