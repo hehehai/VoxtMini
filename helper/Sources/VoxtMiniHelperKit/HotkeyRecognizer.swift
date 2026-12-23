@@ -50,6 +50,9 @@ struct CompiledBinding: Sendable {
     let required: [ModKeys]
     /// A key binding's families as CGEventFlags (fn aside).
     let familyFlags: UInt64
+    /// secondaryFn when the binding names fn, else 0. A binding without fn
+    /// does not look at it: arrows and F-keys always carry the flag.
+    let fnFlag: UInt64
 
     init(_ b: Binding) {
         binding = b
@@ -68,6 +71,7 @@ struct CompiledBinding: Sendable {
         self.allowed = allowed
         self.required = required
         familyFlags = flags
+        fnFlag = b.modifiers[.fn] == nil ? 0 : RawFlags.secondaryFn
     }
 
     /// Exactly this binding's chord: every key allowed, every family there.
@@ -82,9 +86,12 @@ struct CompiledBinding: Sendable {
         return true
     }
 
-    /// A key event's families (fn aside) are exactly this binding's.
+    /// A key event's families are exactly this binding's, and fn is down
+    /// when the binding names it (Fn+Space is not Space).
     @inline(__always)
-    func matches(flags: UInt64) -> Bool { flags & RawFlags.families == familyFlags }
+    func matches(flags: UInt64) -> Bool {
+        flags & RawFlags.families == familyFlags && flags & fnFlag == fnFlag
+    }
 }
 
 public struct HotkeyRecognizer: Sendable {

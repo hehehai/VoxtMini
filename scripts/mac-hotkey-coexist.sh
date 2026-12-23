@@ -19,7 +19,8 @@
 #     sees them all;
 #   - with fn ⇧ bound and fn alone not, fn and the 🌐 key's events pass, and
 #     only the 🌐 events after fn ⇧ are swallowed; with fn alone bound they
-#     all are (FB-1015).
+#     all are (FB-1015); a key bound with fn needs fn (F18, which types
+#     nothing, stands for it).
 #
 # Only modifier events reach the app in front (they do nothing there); the
 # ⌃⌥V is swallowed. fn is never posted unmarked: that would start a
@@ -158,6 +159,11 @@ if [[ "${VOXTMINI_COEXIST_FN:-}" == 1 || "$(defaults read com.apple.HIToolbox Ap
   wait_for f2 >/dev/null
   check "fn tap" "transcribe/0" "" "${FN_TAP[@]}"
   check "fn ⇧" "translate/0" "f:56 f:56" "${FN_SHIFT[@]}"
+  echo "== fn F18 bound"
+  send '{"id":"f3","method":"hotkey.configure","params":{"bindings":[{"id":"transcribe/0","modifiers":{"fn":"any"},"key":79,"behavior":"tap"}],"swallowFn":true}}'
+  wait_for f3 >/dev/null
+  check "F18 alone" "" "d:79 u:79" d:79:0x100:$AURA s:40 u:79:0x100:$AURA
+  check "fn F18" "transcribe/0" "" d:79:0x800100:$AURA s:40 u:79:0x800100:$AURA
 else
   echo "  skip fn shortcuts (VOXTMINI_COEXIST_FN=1 runs them)"
 fi

@@ -188,6 +188,26 @@ final class HotkeyRecognizerTests: XCTestCase {
         XCTAssertTrue(r.handle(.flagsChanged(keyCode: 63, flags: shift, t: 20)).swallow)
     }
 
+    /// Fn+Space is not Space: the bare key types, and only fn's fires.
+    func testFnKeyBindingNeedsFn() {
+        var r = HotkeyRecognizer(config: HotkeyConfig(bindings: [
+            Binding(id: "fnSpace", modifiers: [.fn: .any], key: 49, behavior: .tap),
+            Binding(id: "fnMouse", modifiers: [.fn: .any], mouseButton: 2, behavior: .tap),
+            Binding(id: "f6", modifiers: [:], key: 97, behavior: .tap),
+        ], swallowFn: true))
+        let bare = feed(&r, [.keyDown(keyCode: 49, flags: 0, isRepeat: false, t: 0), .keyUp(keyCode: 49, flags: 0, t: 40),
+                             .mouseButton(button: 2, down: true, flags: 0, t: 100), .mouseButton(button: 2, down: false, flags: 0, t: 140)])
+        XCTAssertEqual(bare.fired, [])
+        XCTAssertFalse(bare.swallowed.contains(true))
+        let held = feed(&r, [.flagsChanged(keyCode: 63, flags: fn, t: 200), .keyDown(keyCode: 49, flags: fn, isRepeat: false, t: 240),
+                             .keyUp(keyCode: 49, flags: fn, t: 280), .mouseButton(button: 2, down: true, flags: fn, t: 300),
+                             .mouseButton(button: 2, down: false, flags: fn, t: 340), .flagsChanged(keyCode: 63, flags: 0, t: 400)])
+        XCTAssertEqual(held.fired, ["fnSpace", "fnMouse"])
+        XCTAssertEqual(held.swallowed, [false, true, true, true, true, false])
+        // An F-key's own fn flag does not matter to a binding without fn.
+        XCTAssertEqual(feed(&r, [.keyDown(keyCode: 97, flags: fn, isRepeat: false, t: 500)]).fired, ["f6"])
+    }
+
     // MARK: fn bound only in chords (FB-1015)
 
     /// Translate on fn+⇧, nothing on fn alone.
