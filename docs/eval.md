@@ -114,6 +114,25 @@ normal full-decode path.
   - "UI" in `mix-4` sometimes comes out as 友爱.
 - **The speech sample** `testdata/speech/sample-zh-en.wav` was made again the same way. The old take said "Auralink"; the new one says "VoxtMini", as its golden text does, though its voice says it close to "Fox New", which is what both models write, even with the dictionary.
 
+### Text-only cases (`testdata/eval/texts.json`)
+
+89 more cases test the wording of the built-in prompts. They have no audio and are kept apart from the clips: only `TestEvalPrompts` runs them, on what a speech model would have written. Each has its text, a right answer, and checks (`eval.CheckText`): phrases it must have, must not have or must have once, numbers it must have digit for digit, its language and its shape.
+
+| group | cases | what |
+|---|---|---|
+| `thinking` | 10 | thinking aloud (哎, 怎么说呢, "let me think") and repeated words |
+| `correction` | 7 | a correction with its cue (哦不是, 我是说, "actually no", "wait, no") |
+| `spelling` | 7 | a name and how it is written (弓长张, "J-O-N, no H") |
+| `number` | 13 | counts, money, times; words such as 一下 and 一五一十 that are not numbers; phone, card and order numbers that must keep every digit |
+| `instruction` | 14 | short dictations that read like an instruction (简洁一点, "make it shorter"): neither carried out nor answered with the example |
+| `translate` | 9 | spoken English into Chinese with Chinese as the main language, and the reverse |
+| `structure` | 7 | with Structure on: transitions (paragraphs), enumerated items (a list), one sentence (as it is) |
+| `question` | 7 | Rewrite asked about the selection (这句话什么意思, "is this right"): an answer in the instruction's language |
+| `rewrite` | 4 | an instruction that does want the selection rewritten |
+| `control` | 11 | 那个, 然后, 就是, "like", "let me think" where they mean something, 看看, and a comparison that is no correction |
+
+No case shares five words in a row with a prompt (`TestPromptTexts`).
+
 ### Scores (`internal/eval`)
 
 - **Error rate.** Both texts are normalised first: full-width characters, case, Chinese numerals as digits ("三百五十" = "350"), English number words ("twelve" = 12), and punctuation and fillers dropped from both sides. The error rate is then edits over the reference's tokens. A token is a Chinese character or a Latin word. So the rate is a CER on Chinese, a WER on English, and both on mixed speech.
@@ -152,8 +171,18 @@ The tests are:
 - `TestEvalLLM` and `TestEvalGlossary`: `eval_llm_test.go` and `eval_glossary_test.go`;
 - `TestEvalLong` (the long clips: Transcribe whole and in pieces, the prompt cache's hits, long spoken Translate; the full eval only): `eval_long_test.go`;
 - `TestEvalRewrite` (Rewrite on 8 cases, F1): `eval_rewrite_test.go`;
+- `TestEvalPrompts` (the prompts' wording on the text-only cases): `eval_prompts_test.go`;
 - `TestEvalAppEnhancement` and `TestEvalDictionary`: `eval_e2e_test.go`;
 - `TestEvalDictASR` and `TestEvalDictLLM` (the dictionary's echo and worth, #24; `VOXTMINI_EVAL_ASR` picks the speech models): `eval_dictasr_test.go`, `eval_dictllm_test.go`, with the dictionaries in `eval_dict_test.go`.
+
+To compare two wordings of the prompts, run `TestEvalPrompts` on each commit, with a folder of its own:
+
+```sh
+… VOXTMINI_EVAL=1 VOXTMINI_LLM=$HOME/voxtmini-runtime/llm/voxtmini-llm VOXTMINI_EVAL_LLM=llm.balanced,llm.fast \
+  VOXTMINI_EVAL_REPEAT=3 VOXTMINI_EVAL_OUT=build/eval-new go test -count=1 -timeout 2h -run '^TestEvalPrompts$' -v ./app
+```
+
+`VOXTMINI_EVAL_REPEAT` asks each case that many times, each with another seed (default 1). It matters where the model samples (Rewrite); Qwen3.5's clean-up and translation are greedy and answer the same again. `VOXTMINI_EVAL_ONLY` takes case ids or groups. `prompts.md` has a row for each group and every answer; `prompts.json` has each request with its case, model, run, answer, verdict (`ok`, `faults` by kind) and times, and a digest of the prompts (`prompts`) that tells the wordings apart. No floor: a case is a comparison, not a target.
 
 The language-model tests also write the process's memory after each model's chats (`llm.md`: load time, footprint and its peak, MLX's peak).
 
