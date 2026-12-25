@@ -4,6 +4,16 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+
+- **Prompts:** Transcribe, Translate and Rewrite now show the whole prompt that is sent to the language model, read-only. Click **Edit** to change it layer by layer: the role, the clean-up rules, structure or format, and the task. Each layer has its own reset, and existing custom prompts keep working. The input and output rules, your dictionary and App enhancement's scene are still added by VoxtMini.
+
+### 中文
+
+#### 变更
+
+- **提示词：** 转录、翻译和转写页现在直接显示发给语言模型的完整提示词，默认只读。点“编辑”后可以逐层修改：角色、清理规则、结构或格式、任务；每一层可以单独恢复默认，以前自定义的提示词继续有效。输入说明、输出格式、词典和应用增强的场景仍由 VoxtMini 自动加上。
+
 ## [0.1.1] - 2026-12-24
 
 ### Added
