@@ -116,7 +116,7 @@ normal full-decode path.
 
 ### Text-only cases (`testdata/eval/texts.json`)
 
-89 more cases test the wording of the built-in prompts. They have no audio and are kept apart from the clips: only `TestEvalPrompts` runs them, on what a speech model would have written. Each has its text, a right answer, and checks (`eval.CheckText`): phrases it must have, must not have or must have once, numbers it must have digit for digit, its language and its shape.
+112 more cases test the wording of the built-in prompts. They have no audio and are kept apart from the clips: only `TestEvalPrompts` runs them, on what a speech model would have written. Each has its text, a right answer, and checks (`eval.CheckText`): phrases it must have, must not have or must have once, numbers it must have digit for digit, its language and its shape.
 
 | group | cases | what |
 |---|---|---|
@@ -278,6 +278,23 @@ The faults without the example were the self-corrections kept and "uh" left in. 
 - `llm.balanced`'s translations go from 4 to 6 of 6. Its clean-ups stay at 18 of 20, a little closer to the expected text.
 - It costs about 80–160 ms more of the first token: the example is about 60 more prompt tokens.
 - compose's golden prompts show the turn (`internal/compose/testdata/golden`).
+
+### The prompts' wording (2026-12-25, `TestEvalPrompts`)
+
+Voxt's clean-up rules in sglang-omni, tried on our local models, and a wrong time. Mac mini M4, 112 text-only cases, three times each. Transcribe and Translate are greedy, so the three answers are nearly always the same: read this as 112 cases, where a few more or fewer right may be chance.
+
+| wording | `llm.balanced` | `llm.fast` | wrong clock times |
+| --- | --- | --- | --- |
+| before | 88.7 | 66.3 | `llm.balanced`: 1 |
+| the example time written as 下午2:30, not 14:30 | 88.7 | 64.3 | `llm.fast`: 2 |
+| **clock times kept as said** | **88.7** | **67.3** | **none** |
+| the same, with Voxt's rules for thinking aloud, repeats, numbers and questions about a selection | 91.7 | 66.0 | none |
+
+- **The wrong time**: the Chinese rules had the example “下午两点半”写成“14:30”, and `llm.balanced` wrote 下午三点四十到五点半 as 14:30 到 17:30. With another example `llm.fast`, which had left times alone, wrote 上午九点十分 as 9:50 and 下午一点到三点半 as 1:30. So times are no longer converted.
+- **Voxt's rules are left out**: the gain on `llm.balanced` is within chance, and it then kept "um" and "you know" in English speech with Chinese as the main language (8 of 8 clips without a fault, then 6). Voxt measured its gain on a cloud model.
+- **The example in the system prompt** (an earlier round, 89 cases) made `llm.balanced` keep more fillers, and `llm.fast` wrote `</think>` and the text twice on four cases. Neither model ever copied the example, which is what the move is for.
+- **The rule for spelled-out names** (the same round) removed the spelling but often kept the wrong name (Caitlin, C-A-I-T-L-Y-N → Caitlin).
+- **Still wrong**: `llm.fast` garbles a phone number said digit by digit in one case of three, and with Chinese as the main language it translates about half of the English clips.
 
 ### Long dictation (two clips, 95–104 s; M3b, `TestEvalLong`)
 
