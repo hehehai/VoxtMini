@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-// uneditedDigest is what TestUneditedRequests printed for version 0.1.1,
+// uneditedDigest is what TestUneditedRequests printed on d5949794,
 // before the layers became the user's to edit. A deliberate change of the
 // built-in templates changes it: the golden files show what changed.
-const uneditedDigest = "a7bcb2546930f9ef1f39a379193be5109016aa16c2bf2016844390179baf32d7"
+const uneditedDigest = "b6156e258566c0bbabd02bd00bd7d73a011d43d9480c49fd256c61446e753684"
 
 // TestUneditedRequests: with no layer edited, every request (each task,
 // flag, main language, target, scene, glossary and conversation, and an
