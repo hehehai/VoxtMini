@@ -347,7 +347,7 @@ func TestPromptTexts(t *testing.T) {
 	if md := promptsReport(back); !strings.Contains(md, "| fake | thinking |") || !strings.Contains(md, "copied") {
 		t.Errorf("report:\n%.600s", md)
 	}
-	if got := pickTexts(cases, "ask-zh-1,control", false); len(got) != 12 || len(pickTexts(cases, "", true)) != 10 {
+	if got := pickTexts(cases, "ask-zh-1,control", false); len(got) != 17 || len(pickTexts(cases, "", true)) != 11 {
 		t.Errorf("picked %d", len(got))
 	}
 }
