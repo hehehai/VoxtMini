@@ -1,8 +1,9 @@
 # The README's screenshots
 
-The pictures in `docs/images/` that README.md (English) and README.zh-CN.md
-(Chinese) show: real captures of VoxtMini's windows on a Mac, put on a
-desktop picture the user chose.
+The pictures in `docs/images/` that README.md (English), README.zh-CN.md
+(Chinese) and README.ar.md (Arabic, with the English pictures) show: real
+captures of VoxtMini's windows on a Mac, put on a desktop picture the user
+chose.
 
 | File | What it shows | Real or composed |
 |---|---|---|

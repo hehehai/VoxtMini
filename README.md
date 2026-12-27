@@ -6,7 +6,7 @@
 
 Voice input for macOS on local models: press a shortcut in any app, speak, and the text appears at your cursor.
 
-**English** · [简体中文](./README.zh-CN.md) · [Report Issues][github-issues-link]
+**English** · [简体中文](./README.zh-CN.md) · [العربية](./README.ar.md) · [Report Issues][github-issues-link]
 
 [![][website-shield]][website-link]
 [![][github-release-shield]][github-release-link]

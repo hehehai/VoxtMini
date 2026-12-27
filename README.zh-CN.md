@@ -6,7 +6,7 @@
 
 以本地模型为主的 macOS 语音输入：在任意 App 里按下快捷键说话，文字出现在光标处。
 
-[English](./README.md) · **简体中文** · [反馈问题][github-issues-link]
+[English](./README.md) · **简体中文** · [العربية](./README.ar.md) · [反馈问题][github-issues-link]
 
 [![][website-shield]][website-link]
 [![][github-release-shield]][github-release-link]
