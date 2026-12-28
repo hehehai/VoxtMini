@@ -18,6 +18,8 @@
 
 </div>
 
+> **ملاحظة:** لا يدعم VoxtMini اللغة العربية حاليًا، لا في واجهة التطبيق ولا في الإدخال الصوتي. الإدخال الصوتي متاح بالإنجليزية والصينية واليابانية.
+
 > [!NOTE]
 > يخلف VoxtMini تطبيق Voxt، وهو في المستودع (repository) نفسه: إعادة كتابة بلغة Go تحافظ على سلوك Voxt مع إعدادات أقل. ويستمر Voxt تحت اسم [SGLang Omni Voxt](https://github.com/sgl-project/sglang-omni/tree/main/Voxt)؛ وعند الوسم (tag) `voxt-final` ينتهي تاريخه هنا.
 
