@@ -4,6 +4,8 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-29
+
 ### Fixed
 
 - In VS Code, Cursor and other editors built on VS Code, a result could be inserted twice, and a card then said it was not inserted. It now goes in once (#180).
