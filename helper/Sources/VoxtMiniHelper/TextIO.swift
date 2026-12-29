@@ -336,8 +336,8 @@ final class TextIO: @unchecked Sendable {
     }
 
     /// The classes of e's node in a web page or an Electron app, which
-    /// Chromium and WebKit give as AXDOMClassList; none elsewhere. Not yet
-    /// tried on a real app: where the attribute is missing, the paste is
+    /// Chromium and WebKit give as AXDOMClassList (read in VS Code 1.149:
+    /// its editor and its terminal); none elsewhere, where the paste is
     /// checked as before.
     private func domClasses(_ e: AXUIElement) -> [String] {
         var v: CFTypeRef?
