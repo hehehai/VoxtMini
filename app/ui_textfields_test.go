@@ -179,6 +179,25 @@ func TestFieldKeepsCaret(t *testing.T) {
 	})
 }
 
+// TestDialogOpensInItsField: the term dialog opens with the focus in its
+// first field, also when the window updates again before its first frame.
+func TestDialogOpensInItsField(t *testing.T) {
+	for _, updates := range []int{0, 1, 3} {
+		a, _, tt := newTestApp(t)
+		a.navigate("/dictionary")
+		frames(tt)
+		a.openTerm(store.Term{Term: "VoxtMini"})
+		for range updates {
+			a.bump()
+		}
+		frames(tt)
+		tt.Type("!")
+		if got := a.dv.edit.name.Peek(); got != "VoxtMini!" {
+			t.Errorf("%d updates: typed into something else: %q", updates, got)
+		}
+	}
+}
+
 // TestTextFieldsLeave: the fields' register holds no more than what shows.
 func TestTextFieldsLeave(t *testing.T) {
 	eachField(t, func(t *testing.T, fc fieldCase, a *app, tt *ui.Tester) {

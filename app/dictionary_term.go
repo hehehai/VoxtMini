@@ -110,7 +110,7 @@ func (a *app) termDialog() {
 	a.dialogFrame("term-dlg", open, title, "", 460, func() {
 		fieldInfo(i18n.T("Term"), "", func() {
 			in := e.input(a, save).Placeholder("VoxtMini").Key("term-term").Label(i18n.T("Term as written"))
-			if firstShown(e.name) {
+			if opensFocused(e.name) {
 				in.AutoFocus()
 			}
 		})

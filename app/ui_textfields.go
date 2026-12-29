@@ -73,12 +73,22 @@ func newTextField(value *ui.Signal[string], f *textField) {
 	})
 }
 
-// firstShown says whether the field of value, just made, is new to the
-// window: the one to give the focus to (AutoFocus) as a dialog opens. One
-// made anew would take it from the field typed in.
-func firstShown(value *ui.Signal[string]) bool {
+// opensFocused says whether the field of value, just made, is to take the
+// focus (AutoFocus), as the one its dialog opens in: when it is new, or
+// while no field of the window has the focus. The one it takes the place
+// of may have gone before the frame that would have focused it; and one
+// made anew must not take the focus from another field typed in.
+func opensFocused(value *ui.Signal[string]) bool {
 	f := textFields[value]
-	return f == nil || f.first
+	if f == nil || f.first {
+		return true
+	}
+	for _, o := range textFields {
+		if o.c == f.c && ui.Untrack(o.Focused) {
+			return false
+		}
+	}
+	return true
 }
 
 // forgetFields makes the fields of values start afresh as they are made
