@@ -78,13 +78,15 @@ type PasteParams struct {
 	// 25 ms after it, for up to VerifyMS, until it changed. Inserted:
 	// Press follows and the clipboard is restored as soon as the change
 	// showed. Unchanged: Press is skipped and the clipboard keeps Text
-	// (Kept). Unknown (the element tells nothing): as without VerifyMS.
+	// (Kept). Unknown (the element tells nothing, or is a web editor's
+	// hidden input): as without VerifyMS.
 	VerifyMS int `json:"verifyMs,omitempty"`
 	// RetryMS, with VerifyMS: when the element still reads as before
 	// RetryMS after ⌘V (the same element focused in the same app, the
-	// clipboard still Text's, no secure input), ⌘V is posted once more and
-	// the check goes on for VerifyMS after it (PasteResult.RetryMS,
-	// RetrySkipped). A ⌘V the app took late would then paste twice.
+	// clipboard still Text's, no secure input) and had text before, ⌘V is
+	// posted once more and the check goes on for VerifyMS after it
+	// (PasteResult.RetryMS, RetrySkipped). A ⌘V the app took late would
+	// then paste twice.
 	RetryMS int `json:"retryMs,omitempty"`
 }
 
@@ -134,6 +136,7 @@ const (
 	RetryFocusMoved  = "focusMoved"  // another element has the focus
 	RetryNotFront    = "notFront"    // the app is not in front any more
 	RetryUnreadable  = "unreadable"  // the element could not be read then
+	RetryEmpty       = "empty"       // the element read as empty: it may hide its text
 	RetryClipboard   = "clipboard"   // someone wrote to the clipboard
 	RetrySecureInput = "secureInput" // an app has secure event input on
 )
@@ -179,7 +182,7 @@ type FieldState struct {
 const (
 	CheckInserted  = "inserted"  // the focused element changed after ⌘V
 	CheckUnchanged = "unchanged" // it did not change within VerifyMS
-	CheckUnknown   = "unknown"   // it has no value or selection to read, or another element took the focus
+	CheckUnknown   = "unknown"   // it has no value or selection to read or hides them, or another element took the focus
 )
 
 // ---- browser.url ----

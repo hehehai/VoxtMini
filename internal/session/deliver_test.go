@@ -145,6 +145,31 @@ func TestDeliverUnconfirmed(t *testing.T) {
 	}
 }
 
+// TestDeliverHiddenText: a session in VS Code, whose editor hides its text
+// from Accessibility (issue #180), inserts without a check: the reading
+// that never changes is not asked for, so no card and no second ⌘V.
+func TestDeliverHiddenText(t *testing.T) {
+	code := proto.App{PID: 640, BundleID: "com.microsoft.VSCode", Name: "Code"}
+	h := newHarness(t, &fakeFile{text: "hello"}, nil, nil)
+	h.text.focus = proto.FocusResult{PID: code.PID, App: &code, Role: "AXTextArea", Editable: true}
+	h.text.check = proto.CheckUnchanged // what a check would say
+	id, err := h.m.Start(StartRequest{Kind: store.KindTranscribe, Target: code})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.speak(id, 3)
+	end := h.rec.wait(t)
+	h.text.mu.Lock()
+	verify := h.text.verify
+	h.text.mu.Unlock()
+	if len(verify) != 1 || verify[0] != 0 {
+		t.Errorf("verify %v, want one unchecked paste", verify)
+	}
+	if es := h.hist.all(); !end.Inserted || end.Card || len(es) != 1 || es[0].Delivery != "insert" {
+		t.Errorf("end %+v, entries %+v", end, es)
+	}
+}
+
 // TestKeepClipboard: a pasted result stays on the clipboard unless the
 // settings restore the earlier content.
 func TestKeepClipboard(t *testing.T) {

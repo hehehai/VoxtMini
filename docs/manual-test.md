@@ -266,14 +266,27 @@
 - **做**：
   1. Arc 输入框里连续转录 10 次（每次说一句、等文字出现），中间不碰鼠标键盘。
   2. 内存紧张时再做一遍：开着平时那些 App（swap 接近满的状态，不要特意制造），在 Arc 里转录 10 次。
-  3. 本地页面拦截粘贴的输入框里转录一句。
+  3. 本地页面拦截粘贴的输入框里先手打几个字，再转录一句。然后清空它，再转录一句。
   4. 在 textarea 里转录，⌘V 发出后马上（半秒内）点到页面别处或切到别的 App。
 - **应看到**：
   - 第 1、2 步：每次文字都进去，而且只进去一遍；没有卡片。日志 `delivery:` 行一般是 `⌘V posted, check inserted after N ms`；如果有 `⌘V posted, again after 5xx ms, check inserted …`，说明第一次丢了、第二次进去了——看那行的 before → after：value 增加的长度应等于这次文字的长度（不是两倍）。增加了两倍就是重复粘贴，把这一行和前后的日志发回来。
-  - 第 3 步：卡片照旧出现，日志 `⌘V posted, again after 5xx ms, check unchanged after 15xx ms`（两次都被拦），按 ⌘V 粘出的是这次的结果。
+  - 第 3 步：卡片照旧出现，日志 `⌘V posted, again after 5xx ms, check unchanged after 15xx ms`（两次都被拦），按 ⌘V 粘出的是这次的结果。清空后的那次不重发，1 秒后进卡片，日志 `no second ⌘V (empty)`。
   - 第 4 步：不重发（日志 `no second ⌘V (focusMoved)` 或 `(notFront)`，或已经 `check inserted`），文字不会进到别的地方。
   - 每行 `delivery:` 末尾的诊断：`held …`（发 ⌘V 时按着的修饰键，正常没有）、`the hotkey tap saw N own keys`（正常没有这一段：键发在 tap 之后）、`hotkey tap last disabled X s before`、`slowest read N ms`。
 - **不对时看**：`voxtmini.log` 的 `delivery:` 行，和同一文件里来源 helper 的 `textio.paste: no change … posted it again`、`the keyboard event tap was disabled`（对一下时间，看是不是就在那次 ⌘V 前后）。出现 `the hotkey tap saw N own keys` 说明 annotated session 层发的键仍经过 tap，告诉 main。
+
+**2.8c VS Code 和 Monaco：只插入一遍，不弹卡片**（2026-12-29，issue #180）
+- **准备**：VS Code（不开屏幕阅读器：设置 `editor.accessibilitySupport` 为 `auto`，没开 VoiceOver），有 Cursor 等分支也装上。浏览器打开 `https://microsoft.github.io/monaco-editor/playground.html`。先复制一段别的文字。
+- **做**：
+  1. VS Code 的编辑器：空文件里转录一句，已有内容的行中间转录一句，选中几个字再转录一句。
+  2. VS Code 的终端里转录一句；聊天输入框（Copilot Chat 等）里转录一句。
+  3. 有 Cursor 等分支时，编辑器里转录一句。
+  4. VS Code 编辑器里按 ⌃⌥V 粘贴最近结果；再让一个结果进卡片（在桌面上转录），点回编辑器后点卡片的“插入”。
+  5. 浏览器的 Monaco 编辑器里转录一句（空的和有内容的各一次）；有网页终端（xterm.js）时也试一句。
+- **应看到**：
+  - 每次文字都进去，而且只有一遍；没有“没有插入”的卡片；约半秒后按 ⌘V 粘出的是准备时复制的文字（开了“恢复剪贴板”时）。
+  - 第 1–4 步日志 `⌘V posted, not checked`；第 5 步 `⌘V posted, check unknown (…: unreadable → unreadable)`。
+- **不对时看**：第 5 步如果是 `check unchanged`，说明 `AXDOMClassList` 没读到或类名不同：用 Accessibility Inspector 看焦点元素的这个属性，连同 `delivery:` 行发回来。
 
 **2.9 粘贴最近结果**
 - **做**：按 ⌃⌥V。然后退出 VoxtMini（菜单栏 → 退出），重新打开，再按一次 ⌃⌥V。

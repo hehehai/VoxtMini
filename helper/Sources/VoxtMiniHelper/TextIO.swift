@@ -206,14 +206,16 @@ final class TextIO: @unchecked Sendable {
         let verifyMs = Double(max(0, p.verifyMs ?? 0))
         // The element the text should go into, as it reads before ⌘V.
         var watched: AXUIElement?
-        var before = FieldReading(length: nil, selection: nil)
+        var before = FieldReading.nothing
         if verifyMs > 0 {
             if frontPid == 0 { frontPid = await front.current().pid }
             watched = focusedElement(pid: pid_t(frontPid))
             if let e = watched {
                 // A hung app must not hold the check up: 0.25 s a read.
                 AXUIElementSetMessagingTimeout(e, 0.25)
-                before = reading(e)
+                // A web editor's hidden input tells nothing: no check, no
+                // second ⌘V (PasteChecker.hidesText).
+                if !PasteChecker.hidesText(domClasses: domClasses(e)) { before = reading(e) }
             }
         }
         let restore = !(p.keepClipboard ?? false)
@@ -331,6 +333,16 @@ final class TextIO: @unchecked Sendable {
                            check: check, checkMs: checkMs, field: field, secureInput: secure,
                            pressSkipped: pressSkipped ? true : nil, kept: kept ? true : nil,
                            retryMs: retryMs, retrySkipped: retrySkipped, diag: diag)
+    }
+
+    /// The classes of e's node in a web page or an Electron app, which
+    /// Chromium and WebKit give as AXDOMClassList; none elsewhere. Not yet
+    /// tried on a real app: where the attribute is missing, the paste is
+    /// checked as before.
+    private func domClasses(_ e: AXUIElement) -> [String] {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(e, "AXDOMClassList" as CFString, &v) == .success else { return [] }
+        return v as? [String] ?? []
     }
 
     /// What a paste's check reads of e: the value's length and digest

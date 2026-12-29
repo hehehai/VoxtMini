@@ -27,7 +27,8 @@
 // shows the card (ReasonUnconfirmed; ReasonSecureInput when another app
 // had secure event input on, which may keep posted keys away). An element
 // that tells nothing (no value nor selection, a web area) is trusted as
-// before.
+// before; so is one whose text Accessibility never shows, in VS Code and
+// its forks (editors.go): neither check nor second ⌘V there.
 //
 // The text is sanitized first (sanitize.go): no control characters nor
 // terminal escapes, and into a terminal no trailing line break nor auto
@@ -133,7 +134,7 @@ type Request struct {
 	Replace bool
 	// VerifyMS checks the paste for up to that long (DefaultVerifyMS;
 	// 0: no check), with a second ⌘V after DefaultRetryMS when nothing
-	// changed.
+	// changed. Not in apps that hide their text (HidesText).
 	VerifyMS int
 }
 
@@ -226,6 +227,9 @@ func insert(ctx context.Context, io TextIO, r Request) Result {
 		if strings.Contains(r.Text, "\n") {
 			press = nil
 		}
+	}
+	if HidesText(res.To.BundleID) {
+		r.VerifyMS = 0 // editors.go
 	}
 	retry := 0
 	if r.VerifyMS > 0 {

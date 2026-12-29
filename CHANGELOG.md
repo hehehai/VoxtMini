@@ -4,6 +4,16 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+
+- In VS Code, Cursor and other editors built on VS Code, a result could be inserted twice, and a card then said it was not inserted. It now goes in once (#180).
+
+### 中文
+
+#### 修复
+
+- 在 VS Code、Cursor 等基于 VS Code 的编辑器里，结果可能被插入两遍，还弹出“没有插入”的卡片。现在只插入一遍（#180）。
+
 ## [0.1.2] - 2026-12-25
 
 ### Changed

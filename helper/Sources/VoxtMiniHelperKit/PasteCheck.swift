@@ -20,6 +20,9 @@ public struct FieldReading: Equatable, Sendable {
         self.marker = marker
     }
 
+    /// The reading of an element that tells nothing.
+    public static let nothing = FieldReading(length: nil, selection: nil)
+
     /// The element tells something a paste would change.
     public var readable: Bool { length != nil || selection != nil || marker != nil }
 
@@ -46,6 +49,17 @@ public enum PasteChecker {
         if let count, count >= 0 { return count }
         return value()?.utf16.count ?? 0
     }
+
+    /// The classes of the hidden inputs in which web editors take their
+    /// keys: Monaco's (VS Code's editor) two, xterm.js's and Ace's.
+    static let hiddenInputs: Set<String> = ["native-edit-context", "inputarea", "xterm-helper-textarea", "ace_text-input"]
+
+    /// Whether an element with these DOM classes is such an input. The text
+    /// shows elsewhere on the page: the input reads the same (empty, unless
+    /// a screen reader is on) before and after a paste, which tells nothing
+    /// about it (issue #180). Whole names only: a page's own class that
+    /// merely contains one is another field.
+    public static func hidesText(domClasses: [String]) -> Bool { domClasses.contains(where: hiddenInputs.contains) }
 
     /// Whether after differs from before in what both could read: the
     /// value's length or digest, the selection, or the text marker (a caret
@@ -87,7 +101,11 @@ public enum PasteChecker {
     /// (PasteRetrySkip). Only when nothing else happened since the first:
     /// the same element has the focus in the same app, it reads as before,
     /// the clipboard still holds the text, and no app has secure input on
-    /// (the second ⌘V would be kept away too). A first ⌘V the app takes
+    /// (the second ⌘V would be kept away too). Never into an element that
+    /// read as empty: one that hides its text reads so too, the first ⌘V
+    /// may well have gone in, and the text twice is worse than a card (the
+    /// retry was made for a field with text: 217 characters, then 217). A
+    /// first ⌘V the app takes
     /// late would make the text go in twice: that is the price of the
     /// retry, which only comes after retryMs (a web text area shows a
     /// paste within 50–200 ms).
@@ -96,6 +114,7 @@ public enum PasteChecker {
         if !sameElement { return PasteRetrySkip.focusMoved }
         if !targetInFront { return PasteRetrySkip.notFront }
         if compare(before, now) != .same { return PasteRetrySkip.unreadable }
+        if before.length == 0 { return PasteRetrySkip.empty }
         if !clipboardOurs { return PasteRetrySkip.clipboard }
         if secureInput { return PasteRetrySkip.secureInput }
         return nil

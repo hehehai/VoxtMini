@@ -72,6 +72,34 @@ func TestSessionPasteChecked(t *testing.T) {
 	}
 }
 
+// TestPasteHiddenText: in VS Code, whose editor hides its text from
+// Accessibility (issue #180), every way in pastes once and unchecked: the
+// session, the card's Insert and "paste the last result".
+func TestPasteHiddenText(t *testing.T) {
+	ev := script(t, hotkeyLine(0, "transcribe/0", proto.PhaseTrigger), hotkeyLine(400, "transcribe/0", proto.PhaseTrigger))
+	a := newSessionApp(t, "front=com.microsoft.VSCode,paste-check=unchanged,"+ev, func(s *settings.Settings) {
+		s.Features.Transcribe.Enhance = false
+	}, &fakeLocal{ASRP: fakeStreamer{final: "你好"}})
+	a.pump("the end", func() bool { return a.sess.State.Ended() })
+	if end := a.sess; end.State != session.Done || !end.Inserted || end.Card || a.answer.open {
+		t.Fatalf("end %+v, card %v", end, a.answer.open)
+	}
+	code := proto.App{PID: 700, BundleID: "com.microsoft.VSCode", Name: "Code"}
+	a.answer = answerCard{open: true, id: "c1", text: "Answer", target: code}
+	a.insertAnswer()
+	a.pump("the card's paste", func() bool { return len(a.pasted()) == 2 && !a.answer.inserting })
+	if a.answer.open {
+		t.Errorf("the card stays: %q", a.answer.msg)
+	}
+	a.pasteLast(code)
+	a.pump("the last result again", func() bool { return len(a.pasted()) == 3 })
+	for i, p := range a.pasted() {
+		if p.TargetPID != code.PID || p.VerifyMS != 0 || p.RetryMS != 0 {
+			t.Errorf("paste %d: %+v, want no check and no second ⌘V", i, p)
+		}
+	}
+}
+
 // logText is the app's log so far, one entry a line.
 func (s *sessionApp) logText() string {
 	var b strings.Builder

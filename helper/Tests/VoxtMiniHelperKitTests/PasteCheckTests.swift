@@ -86,6 +86,28 @@ final class PasteCheckTests: XCTestCase {
                      "a web area whose caret did not move")
     }
 
+    /// An element that read as empty may hide its text (VS Code's editor,
+    /// issue #180): a second ⌘V could put the text in twice.
+    func testNoRetryIntoEmpty() {
+        let empty = FieldReading(length: 0, digest: PasteChecker.digest(""), selection: caret0)
+        XCTAssertEqual(PasteChecker.retryBlock(before: empty, now: empty, sameElement: true, targetInFront: true, clipboardOurs: true, secureInput: false),
+                       PasteRetrySkip.empty)
+        XCTAssertEqual(PasteChecker.retryBlock(before: empty, now: empty, sameElement: false, targetInFront: true, clipboardOurs: true, secureInput: false),
+                       PasteRetrySkip.focusMoved, "what ends the check comes first")
+    }
+
+    func testHidesText() {
+        for classes in [["native-edit-context"], ["inputarea", "monaco-mouse-cursor-text"], ["xterm-helper-textarea"], ["ace_text-input"]] {
+            XCTAssertTrue(PasteChecker.hidesText(domClasses: classes), "\(classes)")
+        }
+        for classes in [[], ["cm-content"], ["inputarea-box", "my-inputarea"], ["InputArea"], ["native-edit-context inputarea"]] {
+            XCTAssertFalse(PasteChecker.hidesText(domClasses: classes), "\(classes)")
+        }
+        let nothing = FieldReading.nothing
+        XCTAssertFalse(nothing.readable)
+        XCTAssertEqual(PasteChecker.outcome(sawChange: false, before: nothing, last: nil, focusMoved: false), PasteCheck.unknown)
+    }
+
     func testModifierNames() {
         XCTAssertEqual(PasteChecker.modifierNames(0x100), [])
         XCTAssertEqual(PasteChecker.modifierNames(RawFlags.option | 0x40), ["option"], "right ⌥ still down")

@@ -445,6 +445,8 @@ func TestAllowCopy(t *testing.T) {
 		"com.apple.TextEdit": true, "com.tinyspeck.slackmacgap": true, "": true,
 		"com.microsoft.VSCode": false, "com.todesktop.230313mzl4w4u92": false, "com.jetbrains.goland": false,
 		"md.obsidian": false, "dev.zed.Zed": false, "com.example.MyVSCodeFork": false,
+		"com.microsoft.VSCodeExploration": false, "com.visualstudio.code.oss": false, "com.vscodium": false, "com.google.antigravity": false,
+		"com.exafunction.windsurf": false, "com.trae.solo.app": false, "cn.trae.app": false, "com.qoder.app": false, "com.sublimetext.4": false,
 	} {
 		if got := AllowCopy(id); got != want {
 			t.Errorf("AllowCopy(%q) = %v", id, got)

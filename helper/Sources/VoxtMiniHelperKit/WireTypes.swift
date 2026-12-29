@@ -442,6 +442,7 @@ public enum PasteRetrySkip {
     public static let focusMoved = "focusMoved"
     public static let notFront = "notFront"
     public static let unreadable = "unreadable"
+    public static let empty = "empty"
     public static let clipboard = "clipboard"
     public static let secureInput = "secureInput"
 }

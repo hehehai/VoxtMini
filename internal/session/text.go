@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"github.com/hehehai/VoxtMini/internal/compose"
+	"github.com/hehehai/VoxtMini/internal/deliver"
 	"github.com/hehehai/VoxtMini/internal/lang"
 	"github.com/hehehai/VoxtMini/internal/settings"
 )
@@ -105,10 +106,7 @@ func ScopeLanguages(s *settings.Settings) {
 // would be a line the user never chose. Obsidian is one of them.
 func AllowCopy(bundleID string) bool {
 	id := strings.TrimSpace(bundleID)
-	if id == "" {
-		return true
-	}
-	if copiesLine[id] {
+	if copiesLine[id] || deliver.HidesText(id) {
 		return false
 	}
 	for _, p := range copiesLinePrefixes {
@@ -116,20 +114,16 @@ func AllowCopy(bundleID string) bool {
 			return false
 		}
 	}
-	l := strings.ToLower(id)
-	return !strings.Contains(l, "vscode") && !strings.Contains(l, "vscodium")
+	return true
 }
 
 // copiesLine are apps whose ⌘C copies the current line on an empty
-// selection (Voxt's list, SelectedTextSystemSelectionSupport).
+// selection (Voxt's list, SelectedTextSystemSelectionSupport), besides VS
+// Code and its forks (deliver.HidesText).
 var copiesLine = map[string]bool{
-	"com.microsoft.VSCode": true, "com.microsoft.VSCodeInsiders": true, "com.microsoft.VSCodeExploration": true,
-	"com.visualstudio.code.oss": true, "com.visualstudio.code": true, "com.vscodium": true,
-	"com.google.antigravity": true, "com.sublimetext.3": true, "com.sublimetext.4": true,
-	"dev.zed.Zed": true, "dev.zed.Zed-Preview": true, "com.trae.app": true, "com.trae.solo.app": true,
-	"cn.trae.app": true, "com.qoder.app": true, "md.obsidian": true,
+	"com.sublimetext.3": true, "com.sublimetext.4": true, "dev.zed.Zed": true, "dev.zed.Zed-Preview": true, "md.obsidian": true,
 }
 
-// copiesLinePrefixes are families of such apps: Cursor and other
-// ToDesktop builds, JetBrains, Windsurf (Exafunction), Trae, Qoder.
-var copiesLinePrefixes = []string{"com.todesktop.", "com.jetbrains.", "com.exafunction.", "com.trae.", "cn.trae.", "com.qoder."}
+// copiesLinePrefixes are families of such apps: ToDesktop builds (any of
+// them may be an editor; Cursor is one) and JetBrains.
+var copiesLinePrefixes = []string{"com.todesktop.", "com.jetbrains."}
