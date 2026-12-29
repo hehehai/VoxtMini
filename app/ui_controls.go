@@ -29,12 +29,18 @@ func uiPrimaryButton[V ui.StringValue](label V) ui.Element {
 func uiTextInput(value *ui.Signal[string]) *ui.TextInputElement {
 	el := ui.TextInput(value)
 	el.Style(controlRadius())
+	newTextField(value, &textField{textElement: el, // ui_textfields.go: the caret outlives a bump
+		sel:     func(start, end int) { el.SetTextSelection(start, end) },
+		replace: func(start, end int, s string) { el.ReplaceText(start, end, s) }})
 	return el
 }
 
 func uiTextArea(value *ui.Signal[string]) *ui.TextAreaElement {
 	el := ui.TextArea(value)
 	el.Style(controlRadius())
+	newTextField(value, &textField{textElement: el,
+		sel:     func(start, end int) { el.SetTextSelection(start, end) },
+		replace: func(start, end int, s string) { el.ReplaceText(start, end, s) }})
 	return el
 }
 

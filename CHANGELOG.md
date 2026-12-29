@@ -7,12 +7,14 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 ### Fixed
 
 - In VS Code, Cursor and other editors built on VS Code, a result could be inserted twice, and a card then said it was not inserted. It now goes in once (#180).
+- While typing in a scene prompt, a group's name, a prompt or another text field, the caret could jump to the end, and a word being composed with an input method (such as Pinyin) could disappear. Both now stay (#57).
 
 ### 中文
 
 #### 修复
 
 - 在 VS Code、Cursor 等基于 VS Code 的编辑器里，结果可能被插入两遍，还弹出“没有插入”的卡片。现在只插入一遍（#180）。
+- 在场景提示词、分组名称、提示词等输入框里打字时，光标可能跳到末尾，输入法正在拼写的字也可能消失。现在都会保留（#57）。
 
 ## [0.1.2] - 2026-12-25
 

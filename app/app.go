@@ -60,9 +60,10 @@ type app struct {
 	minuteRev *ui.Signal[uint64]
 	// liveOnlyPost: the function post runs changed only live parts.
 	liveOnlyPost bool
-	inView       bool        // true while a.view()'s Dynamic is building
-	uiCtx        *ui.Context // main window's UI context (for thread-safe Post in tests)
-	ovCtx        *ui.Context // overlay window's UI context (for thread-safe Post in tests)
+	heldRev      *ui.Memo[uint64] // rev as the main window follows it (ui_textfields.go)
+	inView       bool             // true while a.view()'s Dynamic is building
+	uiCtx        *ui.Context      // main window's UI context (for thread-safe Post in tests)
+	ovCtx        *ui.Context      // overlay window's UI context (for thread-safe Post in tests)
 	// sigs caches persistent signals bound to struct fields by pointer.
 	sigs     map[any]any
 	syncSigs []func()

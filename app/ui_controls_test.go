@@ -356,7 +356,7 @@ func TestNoBareMyGoControlsInApp(t *testing.T) {
 		"Collapsible":   true,
 	}
 
-	entries, err := os.ReadDir(".")
+	entries, err := os.ReadDir("app") // the tests run from the module's root
 	if err != nil {
 		t.Fatalf("read app dir: %v", err)
 	}
@@ -367,7 +367,7 @@ func TestNoBareMyGoControlsInApp(t *testing.T) {
 		if ent.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == "ui_controls.go" {
 			continue
 		}
-		file, err := parser.ParseFile(fset, name, nil, 0)
+		file, err := parser.ParseFile(fset, filepath.Join("app", name), nil, 0)
 		if err != nil {
 			t.Fatalf("parse %s: %v", name, err)
 		}
@@ -393,5 +393,70 @@ func TestNoBareMyGoControlsInApp(t *testing.T) {
 	}
 	if len(violations) > 0 {
 		t.Fatalf("bare MyGo control calls found (use ui_controls.go wrappers or collapsible instead):\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// TestTextFieldSignalsLast: a text field is told apart by its signal, so
+// that its caret outlives the window made anew (ui_textfields.go): none
+// edits one made by the function that makes the field.
+func TestTextFieldSignalsLast(t *testing.T) {
+	arg := map[string]int{"uiTextInput": 0, "uiTextArea": 0, "searchField": 1} // which one is the signal
+	files, err := filepath.Glob("app/*.go")                                    // the tests run from the module's root
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		newSignal := func(e ast.Expr) bool {
+			call, ok := e.(*ast.CallExpr)
+			if !ok {
+				return false
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			return ok && sel.Sel.Name == "NewSignal"
+		}
+		for _, d := range file.Decls {
+			made := map[string]bool{} // the function's own signals
+			ast.Inspect(d, func(n ast.Node) bool {
+				if as, ok := n.(*ast.AssignStmt); ok && as.Tok == token.DEFINE && len(as.Lhs) == len(as.Rhs) {
+					for i, l := range as.Lhs {
+						if id, ok := l.(*ast.Ident); ok && newSignal(as.Rhs[i]) {
+							made[id.Name] = true
+						}
+					}
+				}
+				return true
+			})
+			ast.Inspect(d, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				fn, ok := call.Fun.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				i, ok := arg[fn.Name]
+				if !ok || i >= len(call.Args) {
+					return true
+				}
+				fields++
+				if id, ok := call.Args[i].(*ast.Ident); ok && made[id.Name] || newSignal(call.Args[i]) {
+					t.Errorf("%s: %s of a signal made in the view: keep it in the page's state, or use bindSig", fset.Position(call.Pos()), fn.Name)
+				}
+				return true
+			})
+		}
+	}
+	if fields < 15 {
+		t.Errorf("only %d text fields found: did their constructors change?", fields)
 	}
 }

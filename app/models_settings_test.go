@@ -99,8 +99,8 @@ func TestModelSettingsDialog(t *testing.T) {
 		t.Errorf("out of range: %q", tt.Texts())
 	}
 	click(t, tt, "Reset to default")
-	if !a.settings.Get().Models.ParamsOf(models.LLMBalanced).IsZero() || a.modelSet.vals[knobs.Temperature] != "" || has(tt, "is out of range.") {
-		t.Errorf("reset %+v %q", a.settings.Get().Models.Params, a.modelSet.vals)
+	if !a.settings.Get().Models.ParamsOf(models.LLMBalanced).IsZero() || a.modelSet.vals[knobs.Temperature].Peek() != "" || has(tt, "is out of range.") {
+		t.Errorf("reset %+v %q", a.settings.Get().Models.Params, a.modelSet.vals[knobs.Temperature].Peek())
 	}
 	eventually(t, "the runtime's reset", func() bool { return a.llmrt.Tuning(models.LLMBalanced).Temperature == nil })
 	// A change elsewhere shows.
@@ -108,8 +108,8 @@ func TestModelSettingsDialog(t *testing.T) {
 		s.Models.Params = s.Models.WithParams(models.LLMBalanced, settings.ModelParams{MaxTokens: 512})
 	})
 	frames(tt)
-	if a.modelSet.vals[knobs.MaxTokens] != "512" {
-		t.Errorf("from the settings: %q", a.modelSet.vals)
+	if a.modelSet.vals[knobs.MaxTokens].Peek() != "512" {
+		t.Errorf("from the settings: %q", a.modelSet.vals[knobs.MaxTokens].Peek())
 	}
 	click(t, tt, "Done")
 	if a.modelSet != nil {

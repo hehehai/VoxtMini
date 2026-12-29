@@ -109,7 +109,10 @@ func (a *app) termDialog() {
 	save := func() { a.submitTerm(e) }
 	a.dialogFrame("term-dlg", open, title, "", 460, func() {
 		fieldInfo(i18n.T("Term"), "", func() {
-			e.input(a, save).Placeholder("VoxtMini").Key("term-term").Label(i18n.T("Term as written")).AutoFocus()
+			in := e.input(a, save).Placeholder("VoxtMini").Key("term-term").Label(i18n.T("Term as written"))
+			if firstShown(e.name) {
+				in.AutoFocus()
+			}
 		})
 		fieldInfo(i18n.T("Aliases"), i18n.T("Misrecognitions to replace, separated by commas: Vox Tunew, 沃克斯牛."), func() {
 			uiTextInput(e.aliases).Placeholder(i18n.T("Vox Tunew, 沃克斯牛")).Key("term-aliases").Label(i18n.T("Aliases of the term"))

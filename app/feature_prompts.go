@@ -8,6 +8,7 @@ package main
 import (
 	"cmp"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -108,14 +109,10 @@ func featureTask(feature string) compose.Task {
 
 // promptEdit is one layer of a feature's prompt in the editor: its text
 // as typed, seen what it was last set from (the saved text, or the
-// built-in one), dirty while an edit is not saved yet, and the text
-// area's last selection, in runes, where a variable goes (caretSet once
-// it was focused).
+// built-in one), and dirty while an edit is not saved yet.
 type promptEdit struct {
 	text, seen string
 	dirty      bool
-	caret      [2]int
-	caretSet   bool
 }
 
 // prompt is the edit state of the layer key.
@@ -266,19 +263,11 @@ func (a *app) typePrompt(feature, key, text string) {
 // Task layer's end when none was), replacing a selection, and saves.
 func (a *app) insertVariable(feature, token string) {
 	u := a.fui(feature)
-	key := cmp.Or(u.layer, compose.LayerTask)
-	e := u.prompt(key)
-	r := []rune(e.text)
-	start, end := len(r), len(r)
-	if e.caretSet {
-		start, end = min(e.caret[0], len(r)), min(e.caret[1], len(r))
-		if start > end {
-			start, end = end, start
-		}
+	sig := bindSig(a, &u.prompt(cmp.Or(u.layer, compose.LayerTask)).text)
+	if f := textFields[sig]; f != nil {
+		start, end := f.TextSelection()
+		f.replace(start, end, token)
 	}
-	a.typePrompt(feature, key, string(r[:start])+token+string(r[end:]))
-	at := start + len([]rune(token))
-	e.caret, e.caretSet = [2]int{at, at}, true
 	a.savePrompts()
 }
 
@@ -413,26 +402,23 @@ func (a *app) layerEditor(feature, key, title string) {
 	t := curTheme(c)
 	u := a.fui(feature)
 	e := u.prompt(key)
+	sig := bindSig(a, &e.text)
 	ui.Column().Key("layer-"+key).Style(style.Gap(px(t, sp1)), style.NoShrink(true)).Children(func() {
 		ui.Row().Style(style.Align(style.Center)).Children(func() {
 			sectionTitleText(title)
 			ui.Spacer()
 			if customPrompt(feature, key, e.text) {
 				rowEndButton(icons.Refresh, i18n.T("Reset to default")).Key("reset").Label(i18n.T("Reset %s to default", title)).OnClick(func() {
-					a.typePrompt(feature, key, "")
+					if f := textFields[sig]; f != nil {
+						f.replace(0, math.MaxInt, a.defaultPrompt(feature, key))
+					}
 					a.settlePrompts()
 					a.bump()
 				})
 			}
 		})
-		sig := bindSig(a, &e.text)
 		in := uiTextArea(sig).Lines(2, 20)
-		mark := func() {
-			start, end := in.TextSelection()
-			e.caret, e.caretSet = [2]int{start, end}, true
-		}
 		in.Key("text").Label(i18n.T("Prompt for %s", title)).Style(style.MinHeight(0), style.FontSize(px(t, fsCaption)), style.Font("monospace")).OnFocus(func(focused bool) {
-			mark()
 			if focused {
 				u.layer = key
 				return
@@ -444,7 +430,6 @@ func (a *app) layerEditor(feature, key, title string) {
 		})
 		in.OnChange(func() {
 			a.typePrompt(feature, key, sig.Get())
-			mark()
 			u.promptSeq++
 			if seq := u.promptSeq; a.win != nil {
 				time.AfterFunc(promptSaveDelay, func() {

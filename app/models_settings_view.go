@@ -21,11 +21,12 @@ import (
 )
 
 // modelSettingsForm is the open dialog: its model, the numbers as typed
-// (by knob), the saved values they were last set from (seen) and the
+// (by knob; the fields' signals, kept here so that a field made anew is
+// the same one), the saved values they were last set from (seen) and the
 // label of the field that does not read as a number in range.
 type modelSettingsForm struct {
 	id   string
-	vals map[knobs.Knob]string
+	vals map[knobs.Knob]*ui.Signal[string]
 	seen settings.ModelParams
 	bad  *ui.Signal[string]
 }
@@ -65,13 +66,13 @@ func (f *modelSettingsForm) sync(p settings.ModelParams) {
 		return
 	}
 	f.seen, f.bad = p, ui.NewSignal("")
-	f.vals = map[knobs.Knob]string{
-		knobs.Temperature:       floatText(p.Temperature),
-		knobs.TopP:              floatText(p.TopP),
-		knobs.MinP:              floatText(p.MinP),
-		knobs.RepetitionPenalty: floatText(p.RepetitionPenalty),
-		knobs.TopK:              intText(p.TopK),
-		knobs.MaxTokens:         intText(p.MaxTokens),
+	f.vals = map[knobs.Knob]*ui.Signal[string]{
+		knobs.Temperature:       ui.NewSignal(floatText(p.Temperature)),
+		knobs.TopP:              ui.NewSignal(floatText(p.TopP)),
+		knobs.MinP:              ui.NewSignal(floatText(p.MinP)),
+		knobs.RepetitionPenalty: ui.NewSignal(floatText(p.RepetitionPenalty)),
+		knobs.TopK:              ui.NewSignal(intText(p.TopK)),
+		knobs.MaxTokens:         ui.NewSignal(intText(p.MaxTokens)),
 	}
 }
 
@@ -94,7 +95,7 @@ func (f *modelSettingsForm) parse(saved settings.ModelParams, fields []knobs.Fie
 		if fl.Knob.Switch() {
 			continue
 		}
-		v, ok := modelNumber(f.vals[fl.Knob], fl.Min, fl.Max)
+		v, ok := modelNumber(f.vals[fl.Knob].Peek(), fl.Min, fl.Max)
 		if !ok || v != nil && fl.Knob.Whole() && *v != float64(int(*v)) {
 			return p, knobLabel(fl.Knob)
 		}
@@ -222,11 +223,9 @@ func (a *app) modelSettingsDialog() {
 					continue
 				}
 				knob := fl.Knob
-				vSig := ui.NewSignal(f.vals[knob])
 				ui.Column().Style(style.Grow(1), style.Basis(px(t, 200))).Children(func() { // two by two
 					fieldInfo(knobLabel(knob), knobInfo(fl), func() {
-						uiTextInput(vSig).Placeholder(i18n.T("Automatic")).OnChange(func() {
-							f.vals[knob] = vSig.Get()
+						uiTextInput(f.vals[knob]).Placeholder(i18n.T("Automatic")).OnChange(func() {
 							p, bad := f.parse(a.prefs.Models.ParamsOf(id), fields)
 							f.bad.Set(bad)
 							if bad == "" {
@@ -245,12 +244,14 @@ func (a *app) modelSettingsDialog() {
 	}, func() {
 		typed := false
 		for _, fl := range fields {
-			typed = typed || f.vals[fl.Knob] != ""
+			typed = typed || !fl.Knob.Switch() && f.vals[fl.Knob].Peek() != ""
 		}
 		ghostButton(i18n.T("Reset to default")).Key("model-set-reset").Disabled(func() bool {
 			return saved.IsZero() && !typed && f.bad.Get() == ""
 		}).OnClick(func() {
-			clear(f.vals)
+			for _, v := range f.vals {
+				v.Set("")
+			}
 			f.bad.Set("")
 			save(settings.ModelParams{})
 		})

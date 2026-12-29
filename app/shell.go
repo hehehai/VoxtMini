@@ -260,6 +260,7 @@ func startHidden(atLogin bool, g settings.General) bool {
 func (a *app) view() {
 	c := ui.Current()
 	a.uiCtx = c
+	a.holdRev() // ui_textfields.go: before what follows it
 	a.resumeFrame = ui.OnFrame(func(ui.Frame) bool {
 		a.windowBack()
 		return a.winAway
@@ -270,7 +271,7 @@ func (a *app) view() {
 	a.toastsView()  // registered once on the window; renders above dialogs
 	a.minuteTicks() // live.go: the history's relative times
 	ui.Effect(func() {
-		_ = a.rev.Get()
+		_ = a.heldRev.Get()
 		a.applyTheme(c)
 	})
 	ui.Effect(func() {
@@ -290,11 +291,12 @@ func (a *app) view() {
 	// composed goes, a scroll container goes back to its top):
 	//   - the frame (the sidebar or the rail beside the page, the split
 	//     between them) only as the layout, the rail or the theme change;
-	//   - the sidebar, the page and each dialog on a.rev, apart;
+	//   - the sidebar, the page and each dialog on a.rev, apart (heldRev:
+	//     not while an input method composes, ui_textfields.go);
 	//   - a session's levels and live text, a download's progress, the
 	//     history's relative times on liveRev and minuteRev (live.go).
 	ui.Effect(func() {
-		_ = a.rev.Get()
+		_ = a.heldRev.Get()
 		_ = a.router.Path()
 		a.syncNav()
 		a.logsOnScreen.Store(!a.winAway && (a.logsPanel || section(a.router.Path()) == "/logs"))
@@ -306,7 +308,7 @@ func (a *app) view() {
 		locale string
 	}
 	ui.DynamicOn(func() frameKey {
-		_ = a.rev.Get()
+		_ = a.heldRev.Get()
 		return frameKey{layout: layout.Get(), rail: a.railMode(), theme: c.Theme(), locale: i18n.Locale()}
 	}, func(frame frameKey) {
 		a.building(c, func() {
@@ -314,7 +316,7 @@ func (a *app) view() {
 			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 				a.sidebarFrame(frame.layout, func() { // shell_nav.go: the sidebar or the icon rail
 					ui.Dynamic(func() {
-						_ = a.rev.Get()
+						_ = a.heldRev.Get()
 						_ = a.router.Path()
 						a.building(c, func() {
 							a.pages()
@@ -337,7 +339,7 @@ func (a *app) view() {
 		})
 	})
 	ui.Dynamic(func() {
-		_ = a.rev.Get()
+		_ = a.heldRev.Get()
 		_ = c.Theme()
 		_ = a.setRouter.Path()
 		a.building(c, func() {
@@ -537,7 +539,7 @@ func (a *app) pageFits(need float32) bool {
 func (a *app) onRev(fn func()) {
 	c := ui.Current()
 	ui.Dynamic(func() {
-		_ = a.rev.Get()
+		_ = a.heldRev.Get()
 		_ = a.router.Path()
 		a.syncNav()
 		a.building(c, fn)

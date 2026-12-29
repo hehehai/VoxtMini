@@ -33,6 +33,7 @@ func (a *app) aeSyncFields(g appctx.Group) {
 		p.name = g.Name
 		p.urlIn, p.urlErr = "", ""
 		p.keyCustom, p.keyErr = false, ""
+		forgetFields(bindSig(a, &p.name), bindSig(a, &p.prompt), bindSig(a, &p.urlIn))
 	} else if strings.TrimSpace(p.name) != g.Name {
 		p.name = g.Name
 	}
