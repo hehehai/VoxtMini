@@ -422,7 +422,18 @@ Three of the user's 832 recordings over 10 s came out as "嗯。" alone (24, 24 
 - **Clearly more** (half of the floor and 5% of the text it replaces): two recognitions of one recording differ by a few percent anyway.
 - **What it cannot see:** a text that stops half way and is still over the floor.
 
-`TestEvalShortFinal` (`eval_short_test.go`) runs the repair on real models: it replaces the first answer of each request by "嗯。" and checks that the text ends up complete (at most 10 points worse than the usual run), and that the usual runs are left alone. The live sessions play in real time: 2½ minutes of audio a model in quick mode (the 25 and 44 s clips), 9 with the long clips too. Not run yet.
+`TestEvalShortFinal` (`eval_short_test.go`) runs the repair on real models: it replaces the first answer of each request by "嗯。" and checks that the text ends up complete (at most 10 points worse than the usual run), and that the usual runs are left alone. The live sessions play in real time: 2½ minutes of audio a model in quick mode (the 25 and 44 s clips), 9 with the long clips too.
+
+Mac mini (M4), 2026-12-31, `asr.accurate`, the Mac short of memory (23–36% free), so read the waits as upper bounds. Error and wait for the text, usual → first answer forced to "嗯。":
+
+| clip | file | live |
+|---|---|---|
+| 28 s | 1.3% → 1.3%, 2.5 → 6.6 s | 1.3% → 1.3%, 2.9 → 6.8 s |
+| 45 s | 1.7% → 1.7%, 3.9 → 10.3 s | 1.7% → 1.7%, 3.9 → 8.9 s |
+| long-zh, 95 s | 1.6% → 2.4%, 11.9 → 20.0 s | 3.2% → 2.8%, 1.2 → 6.2 s |
+| long-all, 104 s | 2.9% → 2.9%, 9.5 → 23.2 s | 2.9% → 2.9%, 2.3 → 2.9 s |
+
+Every forced run was repaired by the recognition in pieces, and no usual run set the guard off. This shows that the repair works on good audio, not that the model would answer in pieces on a recording it really fails on.
 
 ```sh
 VOXTMINI_EVAL=1 VOXTMINI_EVAL_QUICK=1 VOXTMINI_OMNI_RUNTIME=$HOME/voxtmini-runtime/omni VOXTMINI_EVAL_OUT=build/eval \
