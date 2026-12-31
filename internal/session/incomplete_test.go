@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/asr"
+	"github.com/hehehai/VoxtMini/internal/settings"
 	"github.com/hehehai/VoxtMini/internal/store"
 )
 
@@ -110,4 +111,73 @@ func TestRetryIncomplete(t *testing.T) {
 			t.Fatalf("entry %+v, %v", out, err)
 		}
 	})
+}
+
+// TestRewriteNoInstruction: an instruction that stays only fillers from
+// seconds of speech never reaches the language model, with a selection or
+// without: the session fails, the entry keeps the recording and the
+// selection for Retry. Any word, the live text and a short "嗯" go on.
+func TestRewriteNoInstruction(t *testing.T) {
+	short := &fakeStreamer{final: "嗯。", short: true}
+	for _, tc := range []struct {
+		name, sel string
+		prov      *fakeStreamer
+		stops     bool
+	}{
+		{"a selection", "Hey team.", short, true},
+		{"no selection", "", short, true},
+		{"a word", "Hey team.", &fakeStreamer{final: "嗯，短。", short: true}, false},
+		{"the live text", "Hey team.", &fakeStreamer{final: "改短一点。", short: true, live: true}, false},
+		{"a short 嗯", "Hey team.", &fakeStreamer{final: "嗯。"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := &fakeLLM{text: "Team."}
+			h := newHarness(t, tc.prov, model, func(c *Config, _ *settings.Settings) {
+				c.Select = &fakeSelector{text: tc.sel, delay: 100 * time.Millisecond} // later than the recognition
+			})
+			id, err := h.m.Start(StartRequest{Kind: store.KindRewrite, Target: slack})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.speak(id, 5)
+			end := h.rec.wait(t)
+			es := h.hist.all()
+			if len(es) != 1 || len(h.text.pastes()) != 0 {
+				t.Fatalf("entries %+v, pasted %q", es, h.text.pastes())
+			}
+			if n := len(model.requests()); (n == 0) != tc.stops {
+				t.Errorf("%d requests to the language model", n)
+			}
+			if !tc.stops {
+				if end.State != Done || end.Result != "Team." || !end.Card {
+					t.Errorf("end %+v", end)
+				}
+				return
+			}
+			if p := end.Problem; end.State != Failed || end.Card || end.Result != "" || !end.Recording || p == nil || !p.Degraded || asr.KindOf(p.Err) != asr.KindIncomplete {
+				t.Fatalf("end %+v", end)
+			}
+			e := es[0]
+			if e.Status != store.StatusFailed || e.Audio == "" || e.AudioUntil.IsZero() || e.SourceText != tc.sel || e.PromptText != "嗯。" || e.Result != "" {
+				t.Fatalf("entry %+v", e)
+			}
+			// Retry: still no instruction, then one.
+			h.asr = &fakeFile{text: "嗯。", short: true}
+			e, err = h.m.Retry(t.Context(), RetryRequest{Entry: e})
+			if asr.KindOf(err) != asr.KindIncomplete || e.Audio == "" || len(model.requests()) != 0 {
+				t.Fatalf("retried %+v, %v", e, err)
+			}
+			h.asr = &fakeFile{text: "改短一点。"}
+			e, err = h.m.Retry(t.Context(), RetryRequest{Entry: e})
+			if err != nil || e.Status != store.StatusDone || e.Result != "Team." || e.PromptText != "改短一点。" || e.Audio != "" || len(model.requests()) != 1 {
+				t.Fatalf("retried %+v, %v", e, err)
+			}
+		})
+	}
+	// Nor when the entry had no text at all.
+	h, e := retryHarness(t, &fakeFile{text: "嗯。", short: true}, &fakeLLM{text: "x"}, false)
+	e.Kind = store.KindRewrite
+	if out, err := h.m.Retry(t.Context(), RetryRequest{Entry: e}); asr.KindOf(err) != asr.KindIncomplete || out.Result != "" || out.Audio == "" {
+		t.Errorf("entry %+v, %v", out, err)
+	}
 }

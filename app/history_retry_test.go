@@ -207,6 +207,14 @@ func TestIncompleteNotice(t *testing.T) {
 			t.Errorf("kept %v: notice %+v", kept, n)
 		}
 	}
+	// Rewrite without an instruction ends failed: the same notice, no card.
+	a.notice = nil
+	snap(a, session.Snapshot{ID: "i2", Kind: store.KindRewrite, State: session.Recording})
+	snap(a, session.Snapshot{ID: "i2", Kind: store.KindRewrite, State: session.Failed, Recording: true,
+		Problem: &session.Problem{Code: session.ProblemASR, Err: &asr.Error{Kind: asr.KindIncomplete}, Degraded: true}})
+	if n := a.notice; n == nil || n.text != "Some speech may be missing." || n.action != actionRetry || n.entry != "i2" || a.answer.open {
+		t.Errorf("rewrite: notice %+v, card %v", n, a.answer.open)
+	}
 }
 
 // snapshotHistoryRetry saves History with a failed entry that kept its

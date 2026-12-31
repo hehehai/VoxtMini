@@ -220,6 +220,9 @@ func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, 
 		return recordingPCM(wav)
 	})
 	if p != nil {
+		if r.noInstruction(p, raw) {
+			return e, p.Err
+		}
 		if had := e.RawText + e.PromptText; asr.SpokenUnits(raw) <= asr.SpokenUnits(had) && strings.TrimSpace(had) != "" {
 			return e, p.Err // the entry's own text is no worse
 		}

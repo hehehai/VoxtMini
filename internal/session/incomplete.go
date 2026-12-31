@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/hehehai/VoxtMini/internal/asr"
+	"github.com/hehehai/VoxtMini/internal/store"
 	"github.com/hehehai/VoxtMini/internal/vad"
 )
 
@@ -36,6 +37,13 @@ func (r *run) incomplete(res asr.Result, raw string, pcm func() ([]byte, error))
 	r.recognitionFailed = true
 	r.logf("warning", "%v: %d words in %v of audio, from %s", err, asr.SpokenUnits(raw), r.audioLen.Round(time.Millisecond), r.svc.ASRInfo.ID)
 	return &Problem{Code: ProblemASR, Err: err, Degraded: true}
+}
+
+// noInstruction: Rewrite lost what was said (p, incomplete's) and raw, its
+// instruction, is only fillers: there is nothing to ask the language model,
+// with a selection or without.
+func (r *run) noInstruction(p *Problem, raw string) bool {
+	return r.req.Kind == store.KindRewrite && p != nil && asr.KindOf(p.Err) == asr.KindIncomplete && asr.SpokenUnits(raw) == 0
 }
 
 // wordless: raw is only fillers, though many seconds were spoken.

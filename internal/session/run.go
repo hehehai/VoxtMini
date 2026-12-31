@@ -182,6 +182,12 @@ func (r *run) main() {
 			return
 		}
 	}
+	if r.noInstruction(r.asrDegraded, raw) {
+		// The selection is read by now: the entry has it for Retry.
+		r.logf("warning", "no instruction but fillers was recognised: the language model is not asked")
+		r.endFailed(r.asrDegraded, nil)
+		return
+	}
 	r.write(text, sel)
 }
 
