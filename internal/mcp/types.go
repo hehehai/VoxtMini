@@ -282,11 +282,13 @@ type TranscribeRequest struct {
 
 // TranscribeResult is returned by transcribe_audio.
 type TranscribeResult struct {
-	Text      string `json:"text"`
-	RawText   string `json:"rawText,omitempty"`
-	Model     string `json:"model"`
-	Source    string `json:"source"`
-	LatencyMS int64  `json:"latencyMs"`
+	Text    string `json:"text"`
+	RawText string `json:"rawText,omitempty"`
+	// Incomplete: the text is far too short for the speech in the file.
+	Incomplete bool   `json:"incomplete,omitempty" jsonschema:"The text is far too short for the speech in the file: some of it is missing"`
+	Model      string `json:"model"`
+	Source     string `json:"source"`
+	LatencyMS  int64  `json:"latencyMs"`
 }
 
 // TranslateRequest invokes VoxtMini's translation pipeline.

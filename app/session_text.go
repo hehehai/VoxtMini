@@ -34,6 +34,9 @@ func sessionProblemText(p *session.Problem) (text, more, action string) {
 	case session.ProblemASR:
 		msg, more := uitext.ModelErrorText(p.Err)
 		if p.Degraded {
+			if asr.KindOf(p.Err) == asr.KindIncomplete {
+				return msg, more, actionNone
+			}
 			if asr.KindOf(p.Err) == asr.KindTimeout {
 				return i18n.T("Used the live text: full recognition took too long."), more, actionNone
 			}

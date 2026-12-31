@@ -112,11 +112,12 @@ func (h mcpHost) TranscribeAudio(ctx context.Context, req mcp.TranscribeRequest)
 	}
 
 	return mcp.TranscribeResult{
-		Text:      text,
-		RawText:   raw,
-		Model:     mod.ID,
-		Source:    modelSource(mod),
-		LatencyMS: time.Since(start).Milliseconds(),
+		Text:       text,
+		RawText:    raw,
+		Incomplete: asrRes.Short,
+		Model:      mod.ID,
+		Source:     modelSource(mod),
+		LatencyMS:  time.Since(start).Milliseconds(),
 	}, nil
 }
 

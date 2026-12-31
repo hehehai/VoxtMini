@@ -1075,6 +1075,7 @@
   "Slower answers. Off by default.": "回答更慢。默认关闭。",
   "Slower, and it may cost more. Transcribe and Translate never search.": "更慢，也可能更贵。转录和翻译从不搜索。",
   "Some devices cannot be muted by software.": "有些设备不能由软件静音。",
+  "Some speech may be missing.": "可能漏掉了部分语音。",
   "Some services search the web only through Responses.": "有些服务只能通过 Responses 搜索网页。",
   "Something went wrong: %s": "出错了：%s",
   "Sort terms": "词条排序",

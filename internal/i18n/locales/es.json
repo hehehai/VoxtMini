@@ -1075,6 +1075,7 @@
   "Slower answers. Off by default.": "Respuestas más lentas. Desactivado por defecto.",
   "Slower, and it may cost more. Transcribe and Translate never search.": "Más lento y puede costar más. Transcripción y Traducción nunca buscan.",
   "Some devices cannot be muted by software.": "Algunos dispositivos no se pueden silenciar por software.",
+  "Some speech may be missing.": "Puede faltar parte de lo dicho.",
   "Some services search the web only through Responses.": "Algunos servicios solo buscan en la web mediante Responses.",
   "Something went wrong: %s": "Algo salió mal: %s",
   "Sort terms": "Ordenar términos",

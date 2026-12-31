@@ -55,9 +55,9 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 	if err != nil {
 		return e, fmt.Errorf("%w: %v", ErrNoRecording, err)
 	}
-	pcm, rate, ch, err := asr.ReadWAV(raw)
-	if err != nil || rate != asr.SampleRate || ch != 1 {
-		return e, fmt.Errorf("%w: not a 16 kHz mono recording (%v)", ErrNoRecording, err)
+	pcm, err := recordingPCM(raw)
+	if err != nil {
+		return e, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -81,8 +81,10 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 		r.logf("warning", "retry failed: %v", err)
 		out.Status, out.Error = store.StatusFailed, err.Error()
 	} else {
-		out.Status = store.StatusDone // Error: a clean-up's failure, the text going on as recognised
-		if !out.AudioUntil.IsZero() {
+		// Error: a clean-up's failure, the text going on as recognised, or a
+		// text still far too short for the speech, which keeps the recording.
+		out.Status = store.StatusDone
+		if !out.AudioUntil.IsZero() && !(retire && r.recognitionFailed) {
 			if retire {
 				out.Audio = ""
 			}
@@ -110,6 +112,15 @@ func (m *Manager) Retry(ctx context.Context, req RetryRequest) (store.Entry, err
 		}
 	}
 	return out, err
+}
+
+// recordingPCM is a recording's audio (aliasing the WAV).
+func recordingPCM(wav []byte) ([]byte, error) {
+	pcm, rate, ch, err := asr.ReadWAV(wav)
+	if err != nil || rate != asr.SampleRate || ch != 1 {
+		return nil, fmt.Errorf("%w: not a 16 kHz mono recording (%v)", ErrNoRecording, err)
+	}
+	return pcm, nil
 }
 
 // A move makes a new inode, but never changes the recording's bytes.
@@ -201,6 +212,19 @@ func (r *run) retry(e store.Entry, pcm []byte, stage func(State)) (store.Entry, 
 	}
 	raw := r.heard(strings.TrimSpace(res.Text))
 	r.logf("info", "retry: recognised %s in %v", r.logText(raw), time.Duration(e.ASRMS)*time.Millisecond)
+	p := r.incomplete(res, raw, func() ([]byte, error) {
+		wav, err := os.ReadFile(cfg.History.AudioPath(e.Audio)) // pcm is processed by now
+		if err != nil {
+			return nil, err
+		}
+		return recordingPCM(wav)
+	})
+	if p != nil {
+		if had := e.RawText + e.PromptText; asr.SpokenUnits(raw) <= asr.SpokenUnits(had) && strings.TrimSpace(had) != "" {
+			return e, p.Err // the entry's own text is no worse
+		}
+		e.Error = p.Err.Error()
+	}
 	if raw == "" {
 		return e, errors.New("nothing was recognised in the recording")
 	}

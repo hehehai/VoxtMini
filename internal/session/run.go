@@ -47,11 +47,13 @@ type run struct {
 	target string
 	// audioLen sets recognition's limit after Stop and on Retry (Config.asrLimit).
 	audioLen time.Duration
-	// recognitionFailed: the Final failed or found no text; the history
-	// entry keeps the recording for a while (keep), for Retry.
+	// recognitionFailed: the Final failed, or found no text or far too
+	// little for the speech (incomplete.go); the history entry keeps the
+	// recording for a while (keep), for Retry.
 	recognitionFailed bool
-	// asrDegraded: the Final failed and the session goes on with the
-	// text the stream had (listen); its notice wins over a clean-up's.
+	// asrDegraded: the Final failed, or stayed far too short, and the
+	// session goes on with the text there is (listen); its notice wins
+	// over a clean-up's.
 	asrDegraded *Problem
 	// micOn: the microphone gave its first audio (capture.started);
 	// heardCh closes then.

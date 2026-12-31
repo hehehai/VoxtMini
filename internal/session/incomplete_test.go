@@ -1,0 +1,113 @@
+package session
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/hehehai/VoxtMini/internal/asr"
+	"github.com/hehehai/VoxtMini/internal/store"
+)
+
+// TestIncomplete: a text far too short for its speech goes on, with a
+// warning that says so (or that the live text is used), and the entry
+// keeps the recording for Retry. The local models judge their own texts;
+// of the others' only fillers from many seconds of speech are.
+func TestIncomplete(t *testing.T) {
+	live := "明天下午三点我们开会，讨论预算。"
+	speechy := &fakeVAD{speaks: func(int) bool { return true }}
+	for _, tc := range []struct {
+		name   string
+		prov   asr.Provider
+		vad    *fakeVAD
+		quiet  bool // hardly any speech
+		frames int
+		raw    string
+		result string
+		kind   asr.Kind // the problem's error
+		fine   bool     // no problem at all
+	}{
+		{"still short", &fakeStreamer{final: "嗯。", short: true}, speechy, false, 5, "嗯。", "嗯。", asr.KindIncomplete, false},
+		{"the live text", &fakeStreamer{final: live, short: true, live: true}, speechy, false, 5, live, live, "", false},
+		{"no text of the speech", &fakeStreamer{final: " ", short: true, silent: true}, speechy, false, 5, "", "", asr.KindIncomplete, false},
+		{"a file", &fakeFile{text: "嗯。", short: true}, speechy, false, 5, "嗯。", "嗯。", asr.KindIncomplete, false},
+		{"another model, only a filler", &fakeStreamer{final: "嗯。"}, nil, false, 95, "嗯。", "嗯。", asr.KindIncomplete, false},
+		{"another model, a file, only a filler", &fakeFile{text: "Um."}, nil, false, 95, "Um.", "Um.", asr.KindIncomplete, false},
+		{"another model, a word", &fakeStreamer{final: "好。"}, nil, false, 95, "好。", "好。", "", true},
+		{"another model, hardly any speech", &fakeStreamer{final: "嗯。"}, nil, true, 95, "嗯。", "嗯。", "", true},
+		{"another model, a short recording", &fakeStreamer{final: "嗯。"}, nil, false, 20, "嗯。", "嗯。", "", true},
+		{"the local model found it right", &fakeStreamer{final: "嗯。"}, speechy, false, 95, "嗯。", "嗯。", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.prov, nil, nil)
+			if tc.vad != nil {
+				h.vadModel = &fakeVAD{speaks: tc.vad.speaks}
+			}
+			if tc.quiet {
+				h.audio.speaks = func(n int) bool { return n < 10 }
+			}
+			id := h.start()
+			h.speak(id, tc.frames)
+			end := h.rec.wait(t)
+			if end.State != Done || end.Raw != tc.raw || end.Result != tc.result || end.Inserted != (tc.result != "") || end.Recording == tc.fine {
+				t.Fatalf("end %+v", end)
+			}
+			es := h.hist.all()
+			if len(es) != 1 || es[0].Status != store.StatusDone || (es[0].Error == "") != tc.fine || (es[0].Audio == "") != tc.fine || writeFileForTest(t, h.hist.dir, id+".wav") == tc.fine {
+				t.Fatalf("entries %+v", es)
+			}
+			if tc.fine {
+				if end.Problem != nil {
+					t.Errorf("problem %+v", end.Problem)
+				}
+				return
+			}
+			if p := end.Problem; p == nil || p.Code != ProblemASR || !p.Degraded || asr.KindOf(p.Err) != tc.kind {
+				t.Errorf("problem %+v", p)
+			}
+			if es[0].AudioUntil.IsZero() {
+				t.Error("the recording has no end")
+			}
+		})
+	}
+}
+
+// TestRetryIncomplete: a retry whose text is still far too short keeps
+// the recording, and the entry's own text unless the new one has more.
+func TestRetryIncomplete(t *testing.T) {
+	for _, tc := range []struct {
+		name, had, text, raw string
+		status               store.Status
+	}{
+		{"no better", "明天下午开会。", "嗯。", "明天下午开会。", store.StatusFailed},
+		{"more", "嗯。", "明天下午。", "明天下午。", store.StatusDone},
+		{"the entry had none", "", "嗯。", "嗯。", store.StatusDone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, e := retryHarness(t, &fakeFile{text: tc.text, short: true}, nil, false)
+			e.RawText, e.Result = tc.had, tc.had
+			out, err := h.m.Retry(t.Context(), RetryRequest{Entry: e})
+			if (err != nil) != (tc.status == store.StatusFailed) || err != nil && asr.KindOf(err) != asr.KindIncomplete {
+				t.Fatalf("error %v", err)
+			}
+			if out.Status != tc.status || out.RawText != tc.raw || out.Result != tc.raw || out.Error == "" || out.Audio != e.Audio || !out.AudioUntil.Equal(e.AudioUntil) {
+				t.Fatalf("entry %+v", out)
+			}
+			if !writeFileForTest(t, h.hist.dir, "e1.wav") {
+				t.Error("the recording went")
+			}
+		})
+	}
+	t.Run("another model, only a filler", func(t *testing.T) {
+		h, e := retryHarness(t, &fakeFile{text: "嗯。"}, nil, false)
+		pcm := append(make([]byte, asr.BytesPerSecond), tone(12*asr.BytesPerSecond, 220, 0.14)...)
+		if err := os.WriteFile(filepath.Join(h.hist.dir, "e1.wav"), asr.WAV(pcm, asr.SampleRate), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		e.AudioUntil = time.Now().Add(time.Hour)
+		if out, err := h.m.Retry(t.Context(), RetryRequest{Entry: e}); err != nil || out.Error == "" || out.Audio != e.Audio {
+			t.Fatalf("entry %+v, %v", out, err)
+		}
+	})
+}

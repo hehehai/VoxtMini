@@ -57,3 +57,20 @@ func TestMCPEditedPrompts(t *testing.T) {
 		}
 	}
 }
+
+// TestMCPIncomplete: transcribe_audio says when the text is far too short
+// for the file's speech, and nothing otherwise.
+func TestMCPIncomplete(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	wav := filepath.Join(t.TempDir(), "a.wav")
+	if err := os.WriteFile(wav, asr.WAV(make([]byte, 3200), asr.SampleRate), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, short := range []bool{true, false} {
+		a.local = &fakeLocal{ASRP: &fakeTranscriptions{text: "嗯。", short: short}}
+		res, err := mcpHost{a}.TranscribeAudio(t.Context(), mcp.TranscribeRequest{AudioPath: wav})
+		if err != nil || res.Text != "嗯。" || res.Incomplete != short {
+			t.Errorf("short %v: %+v, %v", short, res, err)
+		}
+	}
+}

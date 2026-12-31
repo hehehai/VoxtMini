@@ -229,12 +229,20 @@ func (r *run) recognize(ctx context.Context, asrStart time.Time, stream asr.Stre
 		r.logf("warning", "going on with the text the live session had: %v", err)
 		res = asr.Result{Text: salvaged}
 	}
-	raw := r.withoutEndWord(r.heard(strings.TrimSpace(res.Text)))
+	raw := r.heard(strings.TrimSpace(res.Text))
+	if r.asrDegraded == nil {
+		r.asrDegraded = r.incomplete(res, raw, r.pcm.read)
+	}
+	raw = r.withoutEndWord(raw)
 	r.logf("info", "recognised %s in %v", r.logText(raw), asrTime.Round(time.Millisecond))
 	r.m.update(r, func(s *Snapshot) { s.Raw, s.Partial, s.Timings.ASR = raw, raw, asrTime })
 	if raw == "" {
 		r.recognitionFailed = true
-		r.finish(&Problem{Code: ProblemNoSpeech}, "", finishOpts{})
+		p := r.asrDegraded // there was speech, but no text of it
+		if p == nil {
+			p = &Problem{Code: ProblemNoSpeech}
+		}
+		r.finish(p, "", finishOpts{})
 		return "", false
 	}
 	return raw, true

@@ -42,6 +42,9 @@ const (
 	// KindTimeout: the model gave no result within the caller's limit,
 	// though it had not stopped answering (Detail says the limit).
 	KindTimeout Kind = "timeout"
+	// KindIncomplete: the model answered, but with far too little text for
+	// the speech in the recording (LeastSpoken).
+	KindIncomplete Kind = "incomplete"
 )
 
 // Error is every error this package and the speech models return.

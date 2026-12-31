@@ -99,7 +99,8 @@ const (
 	ProblemHelper = "helper"
 	// ProblemASR: the speech model failed (Err is an *asr.Error). Degraded:
 	// its Final failed, and the session went on with the text it had (the
-	// live preview's, or the pieces it recognised while it recorded).
+	// live preview's, or the pieces it recognised while it recorded), or
+	// with a text far too short for the speech (asr.KindIncomplete).
 	ProblemASR = "asr"
 	// ProblemLLM: the language model failed or timed out. Transcribe: the
 	// raw text went on (Degraded); Translate and Rewrite: the answer card

@@ -228,6 +228,8 @@ func TestSessionProblemTexts(t *testing.T) {
 		{session.Problem{Code: session.ProblemMicrophone, Err: errors.New("x")}, "VoxtMini may not use the microphone.", actionPermissions},
 		{session.Problem{Code: session.ProblemHelper}, "The helper stopped: try again in a moment.", actionHelper},
 		{session.Problem{Code: session.ProblemNoSpeech}, "Nothing was heard.", actionNone},
+		{session.Problem{Code: session.ProblemASR, Err: &asr.Error{Kind: asr.KindIncomplete}, Degraded: true}, "Some speech may be missing.", actionNone},
+		{session.Problem{Code: session.ProblemASR, Err: errors.New("x"), Degraded: true}, "Used the live text: full recognition failed.", actionNone},
 		{session.Problem{Code: session.ProblemTooShort}, "", actionNone},
 		{session.Problem{Code: session.ProblemInternal, Err: errors.New("boom")}, "Something went wrong: boom", actionNone},
 	} {
@@ -396,6 +398,9 @@ func overlayShots(t *testing.T, a *app, out, suffix string, dark bool) {
 			Problem: &session.Problem{Code: session.ProblemLLM, Err: errors.New("llm.balanced: the language model process stopped (signal 9)")}}, nil, nil},
 		// The Mac short of memory (memory_notice.go), after an insert.
 		{"overlay-memory", session.Snapshot{State: session.Done, Result: "x", Inserted: true}, nil, func(string) { n := memoryNotice(); a.notice = &n }},
+		// Far too little text for the speech: the recording is kept.
+		{"overlay-incomplete", session.Snapshot{State: session.Done, Result: "嗯。", Inserted: true, Recording: true,
+			Problem: &session.Problem{Code: session.ProblemASR, Err: &asr.Error{Kind: asr.KindIncomplete}, Degraded: true}}, nil, nil},
 	}
 	desk, line := style.RGB(246, 246, 248), style.RGB(150, 156, 166)
 	if dark {

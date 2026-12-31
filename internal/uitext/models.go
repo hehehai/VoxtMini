@@ -42,6 +42,8 @@ func ModelErrorText(err error) (msg, more string) {
 			return i18n.T("The speech model stopped or did not answer. Try again in a moment."), more
 		case asr.KindTimeout:
 			return i18n.T("The speech model took too long."), more
+		case asr.KindIncomplete:
+			return i18n.T("Some speech may be missing."), more
 		case asr.KindAudio:
 			return i18n.T("The speech model did not accept the audio."), more
 		case asr.KindCancelled:

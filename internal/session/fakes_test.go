@@ -188,6 +188,8 @@ type fakeStreamer struct {
 	silent   bool          // no partials
 	salvage  string        // the text its streams salvage (asr.Salvager), "" for none
 	partial  string        // the partials' text, "partial" when ""
+	short    bool          // the final is far too short for the speech (asr.Result.Short)
+	live     bool          // …and is the live preview's (asr.Result.Live)
 
 	mu      sync.Mutex
 	streams []*fakeStream
@@ -271,7 +273,7 @@ func (s *fakeStream) Finish() error {
 	case s.f.finalErr != nil:
 		s.emit(asr.Event{Kind: asr.EventError, Err: s.f.finalErr})
 	default:
-		s.emit(asr.Event{Kind: asr.EventFinal, Text: s.f.final, Result: asr.Result{Text: s.f.final, Model: "fake-stream"}})
+		s.emit(asr.Event{Kind: asr.EventFinal, Text: s.f.final, Result: asr.Result{Text: s.f.final, Model: "fake-stream", Short: s.f.short, Live: s.f.live}})
 	}
 	return nil
 }
@@ -291,9 +293,10 @@ func (s *fakeStream) Events() <-chan asr.Event { return s.events }
 
 // fakeFile transcribes whole recordings.
 type fakeFile struct {
-	text string
-	err  error
-	hang bool
+	text  string
+	err   error
+	hang  bool
+	short bool // the text is far too short for the speech (asr.Result.Short)
 
 	mu    sync.Mutex
 	calls int
@@ -317,7 +320,7 @@ func (f *fakeFile) Transcribe(ctx context.Context, req asr.FileRequest) (asr.Res
 		<-ctx.Done()
 		return asr.Result{}, &asr.Error{Kind: asr.KindCancelled, Detail: ctx.Err().Error()}
 	}
-	return asr.Result{Text: f.text, Model: "fake-file"}, f.err
+	return asr.Result{Text: f.text, Model: "fake-file", Short: f.short}, f.err
 }
 
 // fakeLLM answers chats: text, or texts in turn (the last repeats),

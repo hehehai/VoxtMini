@@ -95,7 +95,7 @@ VoxtMini.app/Contents/Helpers/voxtmini-mcp   ← 独立轻量二进制（约 3�
 #### C. 模型调用（需开启「调用本地模型」；使用远程模型需另开子开关）
 | 工具名 | 参数 | 返回与用途 |
 |---|---|---|
-| `transcribe_audio` | `audio_path`（本机 `.wav`/`.m4a`/`.mp3` 路径）、`model_id`（可选，默认自动选本地）、`cleanup`（bool，是否用 LLM 润色）、`language`（可选） | 调用 VoxtMini 语音识别管线（自动应用词典 hints 与简体中文规范化、日文保护），返回识别文本与耗时 |
+| `transcribe_audio` | `audio_path`（本机 `.wav`/`.m4a`/`.mp3` 路径）、`model_id`（可选，默认自动选本地）、`cleanup`（bool，是否用 LLM 润色）、`language`（可选） | 调用 VoxtMini 语音识别管线（自动应用词典 hints 与简体中文规范化、日文保护），返回识别文本与耗时；文字远少于录音里的语音、重新识别后仍然如此时带 `incomplete: true`（[behavior.md](behavior.md) 3.7b） |
 | `translate_text` | `text`、`target_language`（en/zh-Hans/ja）、`model_id`（可选） | 调用 VoxtMini 翻译管线（含词典术语表、简中规范化、日文保护） |
 | `rewrite_text` | `instruction`、`text`（可选）、`model_id`（可选） | 调用 VoxtMini 转写管线，按指令改写或生成文本 |
 | `chat_model` | `prompt`、`system`（可选）、`model_id`（可选，默认本地推荐语言模型） | 直接调用 VoxtMini 管理的模型进行单次推理，复用已常驻的本地 MLX 运行时，避免 Agent 重复加载大模型 |
