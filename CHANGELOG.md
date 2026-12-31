@@ -4,6 +4,8 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-31
+
 ### Fixed
 
 - A long dictation could end up as a single word, such as “嗯。”, with the rest lost. Why the speech model sometimes stops early is not known yet. VoxtMini now notices when there is far too little text for the speech and recognises the recording again in parts, or uses the live text if that has more. If the text is still too short, it warns you and keeps the recording for Retry. Rewrite does not ask the language model when no word of the instruction was recognised.
