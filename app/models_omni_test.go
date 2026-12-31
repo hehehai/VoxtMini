@@ -54,7 +54,7 @@ func fakeOmni(t *testing.T, o omnitest.Opts) string {
 // the speech model) gates the stream; deleting the model unloads it;
 // quitting stops the servers.
 func TestSessionOmni(t *testing.T) {
-	log := fakeOmni(t, omnitest.Opts{Text: "来自 Omni 的文本"})
+	log := fakeOmni(t, omnitest.Opts{Text: "这是来自 Omni 的文本，长度和录音里说的话差不多"})
 	ev := script(t, hotkeyLine(0, "transcribe/0", proto.PhaseTrigger), hotkeyLine(2500, "transcribe/0", proto.PhaseTrigger))
 	a := newSessionApp(t, ev, func(s *settings.Settings) {
 		s.Features.Transcribe.Enhance = false
@@ -66,7 +66,7 @@ func TestSessionOmni(t *testing.T) {
 		return a.sess.State.Ended()
 	})
 	end := a.sess
-	if end.State != session.Done || end.Raw != "来自 Omni 的文本" || end.ASR.ID != models.ASRFast {
+	if end.State != session.Done || end.Raw != "这是来自 Omni 的文本，长度和录音里说的话差不多" || end.ASR.ID != models.ASRFast {
 		t.Fatalf("end %s %+v %q", end.State, end.Problem, end.Raw)
 	}
 	if !partial {
@@ -100,7 +100,7 @@ func TestSessionOmni(t *testing.T) {
 // the model removes its links, never $HUB's tokenizer files of a model
 // that shares them.
 func TestSessionWhisper(t *testing.T) {
-	log := fakeOmni(t, omnitest.Opts{Text: "Hello from Whisper."})
+	log := fakeOmni(t, omnitest.Opts{Text: "Hello from Whisper, with about as many words as the twelve seconds of speech have."})
 	ev := script(t, hotkeyLine(0, "transcribe/0", proto.PhaseTrigger), hotkeyLine(2500, "transcribe/0", proto.PhaseTrigger))
 	a := newSessionApp(t, ev, func(s *settings.Settings) {
 		s.Features.Transcribe.Enhance = false
@@ -114,7 +114,7 @@ func TestSessionWhisper(t *testing.T) {
 		return a.sess.State.Ended()
 	})
 	end := a.sess
-	if end.State != session.Done || end.Raw != "Hello from Whisper." || end.ASR.ID != models.ASRWhisperTurbo {
+	if end.State != session.Done || end.Raw != "Hello from Whisper, with about as many words as the twelve seconds of speech have." || end.ASR.ID != models.ASRWhisperTurbo {
 		t.Fatalf("end %s %+v %q", end.State, end.Problem, end.Raw)
 	}
 	if partial || !recognizing {

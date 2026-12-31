@@ -56,7 +56,7 @@ func (a *app) loadedModel(t *testing.T, id string) (famruntime.Loaded, bool) {
 // The fake servers cannot be measured (procMemory: on a Mac the test's
 // own process would be, a few MB), so their sizes are written.
 func TestFamilyRuntimeOmni(t *testing.T) {
-	fakeOmni(t, omnitest.Opts{Text: "hello from omni"})
+	fakeOmni(t, omnitest.Opts{Text: "hello from omni, with about as many words as the twelve seconds of speech have"})
 	(&fakeProcMemory{mem: map[int]int64{}}).install(t)
 	ev := script(t, hotkeyLine(0, "transcribe/0", proto.PhaseTrigger), hotkeyLine(2500, "transcribe/0", proto.PhaseTrigger))
 	a := newSessionApp(t, ev, func(s *settings.Settings) {
@@ -79,7 +79,7 @@ func TestFamilyRuntimeOmni(t *testing.T) {
 		return a.sess.State.Ended()
 	})
 	end := a.sess
-	if end.State != session.Done || end.Raw != "hello from omni" {
+	if end.State != session.Done || end.Raw != "hello from omni, with about as many words as the twelve seconds of speech have" {
 		t.Fatalf("end %s %+v %q", end.State, end.Problem, end.Raw)
 	}
 	if !busy {
