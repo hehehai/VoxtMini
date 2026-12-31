@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"unicode"
+
+	"github.com/hehehai/VoxtMini/internal/asr"
 )
 
 // listMarks may stand between the terms of an echoed list; sentenceEnds
@@ -86,37 +88,6 @@ func echoTail(text string, terms []string, cutOff bool) (cut int, found []string
 	return len(string(rs[:c])), found, certain
 }
 
-// spokenTokens counts text's words: a Chinese, Japanese or Korean
-// character each, a run of letters or digits of other scripts each;
-// fillers (嗯, 呃, um…) do not count.
-func spokenTokens(text string) int {
-	n, word := 0, []rune{}
-	flush := func() {
-		if len(word) > 0 && !fillers[strings.ToLower(string(word))] {
-			n++
-		}
-		word = word[:0]
-	}
-	for _, r := range text {
-		switch {
-		case !latinWord(r) && (unicode.IsLetter(r) || unicode.IsDigit(r)):
-			flush()
-			if !fillers[string(r)] {
-				n++
-			}
-		case latinWord(r):
-			word = append(word, r)
-		default:
-			flush()
-		}
-	}
-	flush()
-	return n
-}
-
-var fillers = map[string]bool{"嗯": true, "呃": true, "啊": true, "额": true, "唔": true, "哦": true, "噢": true, "呣": true,
-	"um": true, "uh": true, "hmm": true, "mm": true, "ah": true, "er": true, "eh": true}
-
 // foldRune folds case and full width.
 func foldRune(r rune) rune {
 	if r >= 0xFF01 && r <= 0xFF5E {
@@ -150,13 +121,11 @@ func matchBack(folded []rune, end int, key []rune) (int, bool) {
 		}
 		i--
 	}
-	if i > 0 && latinWord(key[0]) && latinWord(folded[i-1]) {
+	if i > 0 && asr.LatinWord(key[0]) && asr.LatinWord(folded[i-1]) {
 		return 0, false
 	}
 	return i, true
 }
-
-func latinWord(r rune) bool { return r < 0x2E80 && (unicode.IsLetter(r) || unicode.IsDigit(r)) }
 
 // trimEcho is a request's text without the context's terms echoed at
 // its end (echoTail; cutOff: the token budget ended the text). The
@@ -184,9 +153,9 @@ func (a *ASR) trimEcho(ctx context.Context, l *lease, req finalRequest, text str
 	case !certain:
 		said := 0
 		for _, f := range found {
-			said += spokenTokens(f)
+			said += asr.SpokenTokens(f)
 		}
-		drop = 2*spokenTokens(plain.text) < 2*spokenTokens(kept)+said || a.noSpeech(ctx, req.pcm)
+		drop = 2*asr.SpokenTokens(plain.text) < 2*asr.SpokenTokens(kept)+said || a.noSpeech(ctx, req.pcm)
 	}
 	if !drop {
 		return text

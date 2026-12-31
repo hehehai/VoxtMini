@@ -67,17 +67,6 @@ func TestEchoTailCutOff(t *testing.T) {
 	}
 }
 
-func TestSpokenTokens(t *testing.T) {
-	t.Parallel()
-	for text, want := range map[string]int{
-		"嗯。": 0, "": 0, "Um, okay.": 1, "好的。S G Lang。": 5, "我们用 Omni 和 SGLang。": 6, "Hugging Face": 2, "3.5 GB": 3,
-	} {
-		if got := spokenTokens(text); got != want {
-			t.Errorf("spokenTokens(%q) = %d, want %d", text, got, want)
-		}
-	}
-}
-
 // TestFinalEcho: the terms the model echoed after the speech go when the
 // same audio without the context has none of them; terms the speech has
 // stay.
