@@ -20,6 +20,8 @@ type ASR struct {
 	spec Spec
 	dir  string
 	vad  *VAD // the voice activity model beside it, nil for none
+	// firstText replaces a request's first answer (WithFirstText).
+	firstText string
 }
 
 var (
@@ -88,6 +90,17 @@ func (a *ASR) WithPieces(p Pieces) *ASR {
 	return &c
 }
 
+// WithFirstText is a copy of a whose model answers every request of a
+// Final with text at first, whatever was said, when it has 16 s of audio
+// or more (less may hold too little speech to judge); what follows (a
+// repair, short.go) is real: the eval's and tests' way to a text far too
+// short, which no known audio gives.
+func (a *ASR) WithFirstText(text string) *ASR {
+	c := *a
+	c.firstText = text
+	return &c
+}
+
 // VAD is the voice activity model that comes with it, nil for none.
 func (a *ASR) VAD() vad.Model {
 	if a.vad == nil {
@@ -123,11 +136,11 @@ func (a *ASR) Transcribe(ctx context.Context, req asr.FileRequest) (asr.Result, 
 	}
 	defer l.release()
 	start := time.Now()
-	text, language, err := a.final(ctx, l, pcm, a.hint(req.Lang, req.Others), a.spec.ASR.contextBias(req.Hints, req.Prompt), "")
+	r, err := a.final(ctx, l, pcm, a.hint(req.Lang, req.Others), a.spec.ASR.contextBias(req.Hints, req.Prompt), "")
 	if err != nil {
 		return asr.Result{}, err
 	}
-	return asr.Result{Text: text, Lang: language, Duration: asr.Duration(pcm, sampleRate), Model: a.spec.ID, Latency: time.Since(start)}, nil
+	return asr.Result{Text: r.text, Lang: r.language, Duration: asr.Duration(pcm, sampleRate), Model: a.spec.ID, Latency: time.Since(start), Short: r.owed > 0}, nil
 }
 
 // filePCM is a request's audio as PCM16 mono at 16 kHz.
@@ -154,36 +167,38 @@ func filePCM(req asr.FileRequest) ([]byte, error) {
 // final is Voxt's Qwen3-ASR Final (transcribeQwenFinal) with language,
 // the model's ("" detects), and the context bias: the chunks share one
 // token budget, and the first chunk's detected language is forced on the
-// rest. It returns the text and the language. Qwen3-ASR's chunks are
+// rest. Each request is checked (recognise). It returns the text, the
+// language and what the text still owes. Qwen3-ASR's chunks are
 // joined as they come (its text carries its own spaces); the trimmed
 // texts of the others are joined as their server joins its windows
 // (joinParts: a space between words of spaced scripts).
-func (a *ASR) final(ctx context.Context, l *lease, pcm []byte, language string, b bias, session string) (string, string, error) {
+func (a *ASR) final(ctx context.Context, l *lease, pcm []byte, language string, b bias, session string) (finalResult, error) {
 	t := a.spec.ASR
 	budget := t.tokenBudget(asr.Duration(pcm, sampleRate))
 	var parts []string
+	owed := 0
 	for _, c := range t.splitChunks(pcm) {
 		if budget <= 0 {
 			break
 		}
 		req := finalRequest{kind: a.spec.Kind, pcm: c.pcm, language: language, context: b.context, maxTokens: budget,
 			layout: t.AudioLayout, temperature: a.temperature(), session: session}
-		r, err := transcribe(ctx, l, req, a.rt.cfg.StallTimeout)
+		r, err := a.recognise(ctx, l, req, b.terms)
 		if err != nil {
-			return "", "", err
+			return finalResult{}, err
 		}
-		req.session, session = "", "" // never replay a handoff for an echo check or another chunk
-		r.text = a.trimEcho(ctx, l, req, r.text, r.length, b.terms)
+		session = "" // never replay a handoff for another chunk
 		budget -= r.tokens
-		if language == "" {
+		owed += r.owed
+		if language == "" && r.owed == 0 { // a lone filler tells no language
 			language = r.language
 		}
 		parts = append(parts, r.text)
 	}
 	if a.spec.Kind != kindQwen3ASR {
-		return joinParts(parts), language, nil
+		return finalResult{text: joinParts(parts), language: language, owed: owed}, nil
 	}
-	return strings.TrimSpace(strings.Join(parts, "")), language, nil
+	return finalResult{text: strings.TrimSpace(strings.Join(parts, "")), language: language, owed: owed}, nil
 }
 
 // Open starts a live session: partial text while audio comes in, then

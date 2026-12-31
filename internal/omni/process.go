@@ -57,7 +57,8 @@ type process struct {
 	exited chan struct{} // closed when it exited (exitErr set)
 	// exitErr is the process's end (cmd.Wait), set before exited closes.
 	exitErr error
-	token   string // the launch's (endpoint.token)
+	ready   time.Time // when the server said so (waitReady)
+	token   string    // the launch's (endpoint.token)
 	tail    *tail
 	halting atomic.Bool // stop or kill asked for it: its exit is expected
 	once    sync.Once
@@ -166,6 +167,7 @@ func (p *process) waitReady(ready <-chan readyEvent, timeout time.Duration) erro
 			if p.ep.host == "" {
 				p.ep.host = "127.0.0.1"
 			}
+			p.ready = time.Now()
 			return nil
 		case ev.Event == "failed":
 			p.kill()

@@ -44,6 +44,9 @@ type finalResult struct {
 	tokens   int    // generated
 	language string // detected (or the hint), "" when none
 	length   bool   // the budget ended it
+	// owed: the text is far too short for the speech, which has at least
+	// this many words (short.go); 0: it is not.
+	owed int
 }
 
 // audioUpload borrows the PCM for the duration of the call. HTTP may

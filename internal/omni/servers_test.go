@@ -184,3 +184,16 @@ func TestNoServer(t *testing.T) {
 		t.Error("a server started")
 	}
 }
+
+// TestWhisperShort: Whisper's texts have the same guard (short.go).
+func TestWhisperShort(t *testing.T) {
+	f := newServersFake(t, omnitest.Opts{Texts: []string{"Um.", strings.Repeat("word ", 30)}}, false)
+	v, err := NewVAD(f.rt, f.model(VADSilero))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.asr(t, testWhisper).WithVAD(v).Transcribe(t.Context(), asr.FileRequest{Audio: dictation(2)})
+	if err != nil || res.Short || asr.SpokenUnits(res.Text) < 60 {
+		t.Errorf("%+v, %v", res, err)
+	}
+}

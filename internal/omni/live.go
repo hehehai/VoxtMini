@@ -337,7 +337,7 @@ func (s *live) Finish() error {
 		start := time.Now()
 		language := s.language
 		var texts []string
-		done, startAt, busy := 0, 0, time.Duration(0)
+		done, startAt, busy, owed := 0, 0, time.Duration(0), 0
 		if pc := s.pc; pc != nil {
 			select {
 			case pc.wake <- struct{}{}:
@@ -345,7 +345,7 @@ func (s *live) Finish() error {
 			}
 			<-pc.exited
 			s.mu.Lock()
-			done, startAt, texts, busy = pc.done, pc.start, slices.Clone(pc.texts), pc.busy
+			done, startAt, texts, busy, owed = pc.done, pc.start, slices.Clone(pc.texts), pc.busy, pc.owed
 			if pc.language != "" {
 				language = pc.language
 			}
@@ -354,10 +354,10 @@ func (s *live) Finish() error {
 		// The in-flight piece may have compacted audio while we waited.
 		tail := s.audio[startAt:]
 		s.audio = nil
-		text := ""
+		r := finalResult{language: language}
 		var err error
 		if len(tail) > 0 {
-			text, language, err = s.a.final(s.ctx, s.l, tail, language, s.bias, session)
+			r, err = s.a.final(s.ctx, s.l, tail, language, s.bias, session)
 		}
 		took := time.Since(start)
 		s.logFinal(len(tail), done, len(texts), busy, took, err)
@@ -368,11 +368,31 @@ func (s *live) Finish() error {
 			s.end(asr.Event{Kind: asr.EventError, Err: err})
 			return
 		}
-		text = joinParts(append(texts, text))
-		res := asr.Result{Text: text, Lang: language, Duration: pcmDuration(done + len(tail)), Model: s.a.spec.ID, Latency: took}
+		text, live := s.fullest(joinParts(append(texts, r.text)), owed+r.owed)
+		res := asr.Result{Text: text, Lang: r.language, Duration: pcmDuration(done + len(tail)), Model: s.a.spec.ID, Latency: took,
+			Short: owed+r.owed > 0, Live: live}
 		s.end(asr.Event{Kind: asr.EventFinal, Text: text, Result: res})
 	}()
 	return nil
+}
+
+// fullest is text, the Final's, or, when it still lacks owed words of the
+// speech (short.go), the live preview's if that is clearly more complete
+// (true then).
+func (s *live) fullest(text string, owed int) (string, bool) {
+	if owed == 0 {
+		return text, false
+	}
+	s.mu.Lock()
+	preview := s.asm.text()
+	s.mu.Unlock()
+	had, got := asr.SpokenUnits(text), asr.SpokenUnits(preview)
+	live := fuller(got, had, owed)
+	s.a.rt.logf("warning", "%s: the text is still too short: %d words, the live preview has %d; using the preview: %v", s.a.spec.ID, had, got, live)
+	if live {
+		return preview, true
+	}
+	return text, false
 }
 
 // slowFinal: a Final after Stop this long gets the Mac's memory in its
@@ -405,13 +425,17 @@ func (s *live) logFinal(tail, done, pieces int, busy, took time.Duration, err er
 
 // Salvage is the best text the stream has when its Final failed or took
 // too long (asr.Salvager): the pieces' when they cover at least what the
-// preview heard, else the preview's; "" for none.
+// preview heard and lack no speech the preview has, else the preview's; ""
+// for none.
 func (s *live) Salvage() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	preview := s.asm.text()
 	if s.pc != nil && len(s.pc.texts) > 0 && (preview == "" || s.pc.done >= s.previewed) {
-		return joinParts(s.pc.texts)
+		text := joinParts(s.pc.texts)
+		if s.pc.owed == 0 || !fuller(asr.SpokenUnits(preview), asr.SpokenUnits(text), s.pc.owed) {
+			return text
+		}
 	}
 	return preview
 }

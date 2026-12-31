@@ -26,6 +26,7 @@ type pieces struct {
 	texts    []string
 	language string
 	busy     time.Duration // the time the pieces' requests took
+	owed     int           // what their texts still lack (finalResult.owed)
 }
 
 // samplesOf is d of audio in samples.
@@ -91,10 +92,7 @@ func (s *live) recognisePieces(language string, b bias) {
 		begin := time.Now()
 		req := finalRequest{pcm: padPiece(piece, t), language: language, context: b.context,
 			maxTokens: t.tokenBudget(asr.Duration(piece, sampleRate)), layout: t.AudioLayout}
-		r, err := transcribe(s.ctx, s.l, req, s.a.rt.cfg.StallTimeout)
-		if err == nil {
-			r.text = s.a.trimEcho(s.ctx, s.l, req, r.text, r.length, b.terms)
-		}
+		r, err := s.a.recognise(s.ctx, s.l, req, b.terms)
 		took := time.Since(begin)
 		if err != nil {
 			if s.ctx.Err() == nil {
@@ -102,7 +100,7 @@ func (s *live) recognisePieces(language string, b bias) {
 			}
 			return
 		}
-		if language == "" {
+		if language == "" && r.owed == 0 { // a lone filler tells no language
 			language = r.language
 		}
 		s.mu.Lock()
@@ -110,6 +108,7 @@ func (s *live) recognisePieces(language string, b bias) {
 		pc.texts = append(pc.texts, r.text)
 		pc.language = language
 		pc.busy += took
+		pc.owed += r.owed
 		n := len(pc.texts)
 		s.mu.Unlock()
 		looked = 0

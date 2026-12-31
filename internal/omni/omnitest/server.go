@@ -218,6 +218,9 @@ func final(o Opts, kind string, w http.ResponseWriter, r *http.Request) {
 			language = nil
 		}
 	}
+	if len(o.Texts) > 0 {
+		o.Text = o.Texts[min(n, len(o.Texts))-1]
+	}
 	text := strings.ReplaceAll(o.Text, "{n}", strconv.Itoa(n))
 	if o.Echo && fields["prompt"] != "" {
 		text += strings.Join(strings.Split(fields["prompt"], "\n"), "，") + "。"
@@ -276,7 +279,11 @@ func realtime(o Opts, w http.ResponseWriter, r *http.Request) {
 			samples += len(pcm) / 2
 			if samples >= next {
 				next = samples + 16000
-				send(map[string]any{"type": "transcription.segment", "segment_id": 0, "text": fmt.Sprintf("partial %d", samples/1600), "is_final": false})
+				text := o.Preview
+				if text == "" {
+					text = fmt.Sprintf("partial %d", samples/1600)
+				}
+				send(map[string]any{"type": "transcription.segment", "segment_id": 0, "text": text, "is_final": false})
 			}
 		case "input_audio_buffer.commit":
 			send(map[string]any{"type": "transcription.segment", "segment_id": 0, "text": "live final", "is_final": true})

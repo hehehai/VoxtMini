@@ -76,6 +76,11 @@ type Result struct {
 	Duration time.Duration // of the audio, when the speech model reported it
 	Model    string
 	Latency  time.Duration // from the end of the audio to the final text
+	// Short: the model's text is far too short for the speech in the
+	// recording (LeastSpoken), and recognising it again did not help: some
+	// of the speech is missing. Text is the best there is; Live says it is
+	// the live preview's, which had more.
+	Short, Live bool
 }
 
 // FileTranscriber transcribes a whole recording and returns its text.
