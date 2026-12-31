@@ -170,6 +170,7 @@ The tests are:
 - `TestEvalASR`: `eval_asr_test.go`;
 - `TestEvalLLM` and `TestEvalGlossary`: `eval_llm_test.go` and `eval_glossary_test.go`;
 - `TestEvalLong` (the long clips: Transcribe whole and in pieces, the prompt cache's hits, long spoken Translate; the full eval only): `eval_long_test.go`;
+- `TestEvalShortFinal` (a Final far too short, forced, and its repair): `eval_short_test.go`;
 - `TestEvalRewrite` (Rewrite on 8 cases, F1): `eval_rewrite_test.go`;
 - `TestEvalPrompts` (the prompts' wording on the text-only cases): `eval_prompts_test.go`;
 - `TestEvalAppEnhancement` and `TestEvalDictionary`: `eval_e2e_test.go`;
@@ -403,6 +404,30 @@ The user's 4m51s dictation failed after 30 s of recognition and lost everything 
 - **Quality.** The pieces are cut in Silero's pauses, so no word is cut. On `long-all` and the synthetic clip the error rate is the whole Final's; on `long-zh` one run of two was 0.8 points worse (a few characters), with the same cuts: noise between runs (the server's one worker interleaves the preview's decodes).
 - **The preview.** The server decodes one request at a time, so a piece holds the preview's next decode: under this memory pressure its longest gap went from 3–4.5 s to 6–16 s (the synthetic clip had 18 s gaps without pieces too). On a Mac with free memory a piece takes 1–3 s.
 - **Memory.** The pieces add no model and little memory: the speech server's largest footprint over the synthetic clip was 9.9 GB with one Final and 10.2 GB with pieces. That footprint is large either way. #20 found the cause in MLX's buffer cache and capped it: see [the next section](#speech-server-memory-10-1718-20).
+
+### A Final far too short (2026-12-31)
+
+Three of the user's 832 recordings over 10 s came out as "嗯。" alone (24, 24 and 44 s of clear speech, `asr.accurate`). The cause is unknown and 140 synthetic clips did not reproduce it, so there is no failing audio to tune on. The guard (behavior.md 3.7b, `internal/asr/spoken.go`) is set from what correct texts look like:
+
+| | words a second |
+|---|---|
+| the 29 clips, per second of **speech** (the energy detector; `TestLeastSpokenEval -v` lists them) | 1.7 to 5.3 (English 1.7–3.4) |
+| the user's long recordings, characters per second of **recording** | median 4.2; with long pauses down to 0.8–1.4, and correct |
+| the three failures | 0 |
+| **the guard's floor, per second of speech** | **0.5** |
+
+- **Speech, not the recording's length.** By length, the correct recordings with long pauses come near the failures; by speech they do not.
+- **0.5** is under a third of the slowest clip. A false alarm costs a second recognition and perhaps a needless notice, a miss is what happened before.
+- **At least 8 s of speech.** A few seconds may really be one "嗯", and the floor would be two or three words. The shortest failure was 24 s of recording.
+- **Clearly more** (half of the floor and 5% of the text it replaces): two recognitions of one recording differ by a few percent anyway.
+- **What it cannot see:** a text that stops half way and is still over the floor.
+
+`TestEvalShortFinal` (`eval_short_test.go`) runs the repair on real models: it replaces the first answer of each request by "嗯。" and checks that the text ends up complete (at most 10 points worse than the usual run), and that the usual runs are left alone. The live sessions play in real time: 2½ minutes of audio a model in quick mode (the 25 and 44 s clips), 9 with the long clips too. Not run yet.
+
+```sh
+VOXTMINI_EVAL=1 VOXTMINI_EVAL_QUICK=1 VOXTMINI_OMNI_RUNTIME=$HOME/voxtmini-runtime/omni VOXTMINI_EVAL_OUT=build/eval \
+  go test -count=1 -timeout 1h -run '^TestEvalShortFinal$' -v ./app
+```
 
 ### Speech server memory (10-17/18, #20)
 

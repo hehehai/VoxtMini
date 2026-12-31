@@ -36,7 +36,7 @@ github.com/hehehai/VoxtMini
 │   │                     heard); the system's web proxies (CFNetwork);
 │   │                     a process's memory (proc_pid_rusage)
 │   ├── asr/              the shape of speech recognition: FileTranscriber, Streamer/Stream, error
-│   │   │                 kinds, WAV/PCM helpers; the remote services' Config, HTTP and WebSocket
+│   │   │                 kinds, WAV/PCM helpers, how many words speech must give (spoken.go); the remote services' Config, HTTP and WebSocket
 │   │   │                 clients and endpoint policy (Auralink's)
 │   │   ├── openai/       OpenAI-compatible uploads (OpenAI, StepFun, Z.ai GLM-ASR)
 │   │   ├── doubao/       Doubao (Volcengine) streaming, its binary protocol
@@ -90,7 +90,8 @@ github.com/hehehai/VoxtMini
 │   │                     start timeout, idle unload (SetIdleTimeout), Unload, restart after death,
 │   │                     stall kill, Close; OnModel, BeforeLoad), ASR (asr.FileTranscriber + asr.Streamer: Voxt's
 │   │                     Qwen3-ASR Final policy, the /v1/realtime preview; file-only servers without it:
-│   │                     Caps.Stream false, Whisper's policy in models_whisper.go; WithVAD), VAD
+│   │                     Caps.Stream false, Whisper's policy in models_whisper.go; WithVAD; a text far too
+│   │                     short for its speech recognised again: short.go), VAD
 │   │                     (vad.Model: Silero), the curated models and their tuning (models.go)
 │   │   └── omnitest/     a fake qwen3_asr_server (and whisper_server, through a link of that name)
 │   │                     for tests (the test binary re-runs itself)

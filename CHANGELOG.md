@@ -4,6 +4,16 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+
+- A long dictation could end up as a single word, such as “嗯。”, with the rest lost. Why the speech model sometimes stops early is not known yet. VoxtMini now notices when there is far too little text for the speech and recognises the recording again in parts, or uses the live text if that has more. If the text is still too short, it warns you and keeps the recording for Retry.
+
+### 中文
+
+#### 修复
+
+- 一段长口述有时只识别出一个“嗯。”，其余内容丢失。语音模型为什么会提前停下还不清楚。现在 VoxtMini 发现文字远少于语音时，会把录音分段重新识别，或改用内容更多的实时文字；如果仍然太短，会提示你，并保留录音供重试。
+
 ## [0.1.3] - 2026-12-29
 
 ### Fixed
