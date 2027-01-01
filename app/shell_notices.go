@@ -107,12 +107,16 @@ func (a *app) setProblem(id, code string, n *core.Notification) {
 }
 
 // checkModels shows a card while no speech model or no language model
-// is installed (what the status bar said).
+// is installed (what the status bar said). The user's own speech model
+// counts only while a feature uses it: Automatic never does.
 func (a *app) checkModels() {
 	if a.notes == nil {
 		return
 	}
-	asrOK := len(a.installed(local.ASR)) > 0
+	asrOK := slices.ContainsFunc(a.installed(local.ASR), func(m local.Model) bool {
+		f := a.prefs.Features
+		return !m.Manual || f.Transcribe.ASR == m.ID || f.Translate.ASR == m.ID || f.Rewrite.ASR == m.ID
+	})
 	llmOK := len(a.installed(local.LLM)) > 0
 	var n *core.Notification
 	code := ""

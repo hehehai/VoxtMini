@@ -95,7 +95,11 @@ func (a *app) beforeLoad() func(ctx context.Context, id string) {
 		return nil
 	}
 	return func(ctx context.Context, id string) {
-		rt.Reserve(ctx, id, lookupModel(mgr, id).Size())
+		size := lookupModel(mgr, id).Size()
+		if id == models.ASRCustom {
+			size = customASRSize(a.readyCustomASR())
+		}
+		rt.Reserve(ctx, id, size)
 	}
 }
 
