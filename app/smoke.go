@@ -89,6 +89,11 @@ func runSmoke(dir string) int {
 		}
 		if want, wantLLM, ok := strings.Cut(os.Getenv("VOXTMINI_SMOKE_MODELS"), ","); ok {
 			asrs, llms = []local.Model{{ID: want}}, []local.Model{{ID: wantLLM}}
+		} else if speech, ok := local.Choose(asrs, ""); ok {
+			asrs = []local.Model{speech}
+		} else {
+			done <- result{err: fmt.Errorf("no automatic speech model available")}
+			return
 		}
 		t0 := time.Now()
 		p, _, err := a.local.ASR(ctx, asrs[0].ID)

@@ -42,6 +42,10 @@ const (
 	GGUF Runtime = "gguf" // voxtmini-llm, llama.cpp
 )
 
+// ASRCustom identifies the user's own Qwen3-ASR folder. It has no
+// catalogue entry, download, claim or deletion policy.
+const ASRCustom = "asr.custom-qwen3"
+
 // The catalogue's ids.
 const (
 	ASRAccurate  = "asr.accurate"

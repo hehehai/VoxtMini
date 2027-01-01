@@ -51,6 +51,8 @@ type Model struct {
 	// Features are the only features it serves ("translate"), nil for
 	// every one (ForFeature).
 	Features []string
+	// Manual models run only when explicitly selected, never as a fallback.
+	Manual bool
 	// Remote: a remote service the user set up (internal/remote), not a
 	// model on this Mac; Name is the service's, Detail its model id.
 	// Choose never picks one for automatic.
@@ -115,7 +117,7 @@ func NotInstalledError(kind Kind, id string) error {
 }
 
 // Choose is the model a feature uses among the installed list: want
-// when it is there, else the first local one (a remote service only when
+// when it is there, else the first automatic local one (a remote service only when
 // the user chose it: audio and text leave the Mac by choice only); false
 // when there is none.
 func Choose(list []Model, want string) (Model, bool) {
@@ -128,7 +130,7 @@ func Choose(list []Model, want string) (Model, bool) {
 		}
 	}
 	for _, m := range list {
-		if !m.Remote {
+		if !m.Remote && !m.Manual {
 			return m, true
 		}
 	}

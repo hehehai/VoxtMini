@@ -99,7 +99,9 @@ func (h mcpHost) ListModels(_ context.Context, kind string) ([]mcp.ModelInfo, er
 	}
 	var out []mcp.ModelInfo
 	add := func(lk local.Kind, label string) {
-		for i, m := range h.a.local.Installed(lk) {
+		list := h.a.local.Installed(lk)
+		auto, ok := local.Choose(list, "")
+		for _, m := range list {
 			src := modelSource(m)
 			out = append(out, mcp.ModelInfo{
 				ID:        m.ID,
@@ -109,7 +111,7 @@ func (h mcpHost) ListModels(_ context.Context, kind string) ([]mcp.ModelInfo, er
 				Installed: true,
 				Ready:     true,
 				Features:  append([]string(nil), m.Features...),
-				Default:   i == 0 && !m.Remote,
+				Default:   ok && m.ID == auto.ID,
 			})
 		}
 	}

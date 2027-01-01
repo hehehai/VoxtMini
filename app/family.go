@@ -146,6 +146,7 @@ func (a *app) familyActivated() {
 		return
 	}
 	a.famReadAt = time.Now()
+	a.refreshCustomASR()
 	fam, m := a.fam, a.models
 	a.async(func() {
 		defer a.famReading.Store(false)

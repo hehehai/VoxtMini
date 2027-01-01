@@ -96,5 +96,8 @@ func (a *app) modelsAdvanced() {
 				a.updateSettings(func(s *settings.Settings) { s.Models.KeepLoaded = v })
 			})
 		})
+		if a.mdTab == 0 {
+			a.customASRRow()
+		}
 	}).Key("models-adv")
 }

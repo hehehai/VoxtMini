@@ -34,9 +34,10 @@ var newLocalServices = func(a *app) local.Services {
 // localOpeners are the runtimes this build has.
 func (a *app) localOpeners() local.Openers {
 	return local.Openers{
-		ASR:    a.openOmniASR, // models_omni.go
-		LLM:    a.openLLM,     // llm_link.go
-		Unload: a.unloadModel,
+		CustomASRDir: a.readyCustomASR,
+		ASR:          a.openOmniASR, // models_omni.go
+		LLM:          a.openLLM,     // llm_link.go
+		Unload:       a.unloadModel,
 	}
 }
 

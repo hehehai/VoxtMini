@@ -8,6 +8,9 @@ import (
 // Models: how the local models' runtimes keep what they loaded (the
 // Models page's Advanced section), and the models the user hid.
 type Models struct {
+	// CustomASRDir is a user-selected MLX Qwen3-ASR folder outside the
+	// managed catalogue. Forgetting it never touches its files.
+	CustomASRDir string `json:"customASRDir,omitempty"`
 	// KeepLoaded is how long a loaded model stays in memory unused: one
 	// of KeepChoices. "" (Automatic), or a value VoxtMini does not know,
 	// keeps each runtime's own idle time (speech 10 min, language 5 min),

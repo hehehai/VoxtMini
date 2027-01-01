@@ -12,8 +12,8 @@ import (
 	fammodels "github.com/hehehai/actnowkit/models"
 )
 
-// ASROpener opens speech model id (a models catalogue id) from dir, its
-// installed and verified folder. It is called off the main thread for
+// ASROpener opens a catalogue or custom speech model from its local
+// folder. It is called off the main thread for
 // each session that needs the model: it may start the runtime and load
 // the model, and should be quick once they are.
 type ASROpener func(ctx context.Context, id, dir string) (asr.Provider, error)
@@ -25,7 +25,9 @@ type LLMOpener func(ctx context.Context, id, dir string) (Chat, error)
 // in this build (ErrNoRuntime).
 type Openers struct {
 	ASR ASROpener
-	LLM LLMOpener
+	// CustomASRDir reads the user's folder from memory, or nil when disabled.
+	CustomASRDir func() string
+	LLM          LLMOpener
 	// Unload stops what a runtime has loaded of model id, before its
 	// files are deleted (Library.Delete); nil: nothing to stop.
 	Unload func(id string)
@@ -63,7 +65,21 @@ func (l *Library) Installed(kind Kind) []Model {
 			out = append(out, l.model(m))
 		}
 	}
+	if kind == ASR && l.customDir() != "" {
+		out = append(out, l.customModel())
+	}
 	return out
+}
+
+func (l *Library) customDir() string {
+	if l.open.CustomASRDir != nil {
+		return l.open.CustomASRDir()
+	}
+	return ""
+}
+
+func (l *Library) customModel() Model {
+	return Model{Kind: ASR, ID: models.ASRCustom, Name: l.name(models.ASRCustom), Manual: true}
 }
 
 // Delete unloads model id from its runtime (Openers.Unload), then
@@ -85,6 +101,24 @@ func (l *Library) model(m models.Model) Model {
 }
 
 func (l *Library) ASR(ctx context.Context, id string) (asr.Provider, Model, error) {
+	if strings.TrimSpace(id) == models.ASRCustom {
+		dir := l.customDir()
+		if dir == "" {
+			return nil, Model{}, NotInstalledError(ASR, id)
+		}
+		if l.open.ASR == nil {
+			return nil, Model{}, ErrNoRuntime
+		}
+		// Only the optional Silero model belongs to the family library.
+		if err := l.models.EnsureClaimed(ctx, models.VADSilero); err != nil {
+			log.Printf("local: claim %s: %v", models.VADSilero, err)
+		}
+		p, err := l.open.ASR(ctx, models.ASRCustom, dir)
+		if err != nil {
+			return nil, Model{}, err
+		}
+		return p, l.customModel(), nil
+	}
 	return open(ctx, l, ASR, id, "speech recognition", l.open.ASR)
 }
 

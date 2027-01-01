@@ -20,6 +20,8 @@ import (
 // others, its id when it is not in the catalogue.
 func ModelName(id string) string {
 	switch id {
+	case models.ASRCustom:
+		return i18n.T("Custom Qwen3-ASR")
 	case models.ASRAccurate:
 		return i18n.T("Accurate speech recognition")
 	case models.ASRFast:

@@ -179,8 +179,11 @@ var specs = []Spec{
 	},
 }
 
-// Lookup finds a curated model by its id.
+// Lookup finds the server and request policy for a speech or VAD model.
 func Lookup(id string) (Spec, bool) {
+	if id == ASRCustom {
+		return Spec{ID: id, Kind: kindQwen3ASR, ASR: qwenTuning()}, true
+	}
 	for _, s := range specs {
 		if s.ID == id {
 			return s.clone(), true

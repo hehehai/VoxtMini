@@ -20,6 +20,8 @@ package main
 // (checkModels, shell_notices.go).
 
 import (
+	"sync/atomic"
+
 	"github.com/hehehai/VoxtMini/internal/apple"
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
@@ -41,6 +43,8 @@ type modelsState struct {
 	mdTab        int
 	mdFilter     int
 	mdShowHidden bool
+	checkingASR  bool                   // validating a custom speech folder
+	customReady  atomic.Pointer[string] // last validated folder, nil when unavailable
 	local        local.Services
 	models       *models.Manager
 	// apples are Apple's models under a.local (apple_link.go), appleSt
@@ -111,6 +115,7 @@ func (a *app) openModels() {
 		a.loadRemoteKeys(remoteAccounts(a.prefs))
 	}
 	a.readModelStatus()
+	a.refreshCustomASR()
 	a.checkModels() // shell_notices.go
 }
 

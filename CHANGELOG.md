@@ -4,6 +4,16 @@ All notable changes to VoxtMini. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+
+- Choose a local quantized MLX Qwen3-ASR folder under Models → Speech models → Advanced, then select Custom Qwen3-ASR for a feature (#174).
+
+### 中文
+
+#### 新增
+
+- 在“模型 → 语音模型 → 高级”中选择本地 MLX 量化版 Qwen3-ASR 文件夹，即可在功能页选用“自定义 Qwen3-ASR”（#174）。
+
 ## [0.1.4] - 2026-12-31
 
 ### Fixed

@@ -240,11 +240,8 @@ func (h mcpHost) resolveModelID(kind local.Kind, wantID string, allowRemote bool
 		}
 		return wantID, nil
 	}
-	// Automatic: always pick a local model first.
-	for _, m := range h.a.local.Installed(kind) {
-		if !m.Remote {
-			return m.ID, nil
-		}
+	if m, ok := local.Choose(h.a.local.Installed(kind), ""); ok {
+		return m.ID, nil
 	}
 	return "", local.NotInstalledError(kind, "")
 }

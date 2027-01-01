@@ -2,6 +2,14 @@
 
 *User request, 2026-11-12 (thread #7): one Models page like Voxt's instead of Local models and Remote models, and Voxt's local models back in the catalogue.*
 
+## Using a local Qwen3-ASR folder
+
+1. In **Models → Speech models → Advanced**, choose **Choose folder**. Select the folder containing the checkpoint itself, such as a local Hugging Face snapshot.
+2. On the Transcribe, Translate or Rewrite page, select **Custom Qwen3-ASR** under **Speech recognition**. Automatic skips this model.
+3. **Forget folder** clears the saved path and returns features using it to Automatic. The files stay in place. Forget the current folder before choosing another.
+
+Use a trusted, converted MLX Qwen3-ASR checkpoint with affine 4-, 6- or 8-bit quantization, a single `model.safetensors`, `config.json`, `vocab.json`, `merges.txt` and `tokenizer_config.json` (plus `tokenizer.json` if the added tokens live there). VoxtMini checks the layout when linking and opening the folder. Only the native server can verify that the tensors load. The app does not download, convert, copy or manage these files. A Transformers checkpoint or a LoRA adapter alone will not work.
+
 ## Voxt's page
 
 Voxt's model settings (`Voxt/Settings/Models/ModelSettingsView.swift`, `ModelCatalogSnapshotBuilder.swift`, `ModelSettingsSupport.swift`) are one catalogue: a tab picker ASR / LLM, a row of filter chips (location: Local, Remote; then status and quality tags; Hidden), and one list of rows, local models and remote providers alike, models in use first. A row's ⋯ hides or shows it (`hiddenModelVisibilityIDs`, keys `model:<id>`); the Hidden chip lists the hidden ones. Voxt never hides an installed model (the action is not offered, and a hidden one shows again once installed). The feature pages' model selector uses the same hidden set.
