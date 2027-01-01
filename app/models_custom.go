@@ -1,6 +1,9 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/hehehai/VoxtMini/internal/hotkey"
 	"github.com/hehehai/VoxtMini/internal/i18n"
 	"github.com/hehehai/VoxtMini/internal/models"
@@ -16,6 +19,19 @@ func (a *app) readyCustomASR() string {
 		return *dir
 	}
 	return ""
+}
+
+// customASRSize is the size of the weights in dir, 0 when unknown: what
+// loading them takes, as a catalogue model's size is.
+func customASRSize(dir string) int64 {
+	if dir == "" {
+		return 0
+	}
+	fi, err := os.Stat(filepath.Join(dir, "model.safetensors"))
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
 }
 
 // Check at startup and when returning to the app, alongside the catalogue.

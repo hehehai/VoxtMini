@@ -226,3 +226,23 @@ func TestCustomASRFolderChange(t *testing.T) {
 		t.Fatal("late result revived a forgotten folder")
 	}
 }
+
+// TestCustomASRNotice: the user's own model alone leaves Automatic without
+// a speech model, and the card says so until a feature uses it.
+func TestCustomASRNotice(t *testing.T) {
+	a, _, _ := newTestApp(t)
+	dir := t.TempDir()
+	writeCustomASR(t, dir)
+	a.importCustomASR(dir)
+	if a.readyCustomASR() != dir || customASRSize(dir) != int64(len("fixture")) || customASRSize("") != 0 {
+		t.Fatal("folder not linked, or its size")
+	}
+	missing := func() bool { c := a.problemCode[problemModels]; return c == "asr" || c == "both" }
+	if !missing() {
+		t.Error("no card, though Automatic has no speech model")
+	}
+	a.updateSettings(func(s *settings.Settings) { s.Features.Translate.ASR = models.ASRCustom })
+	if missing() {
+		t.Error("the card stays, though Translate uses the folder")
+	}
+}
